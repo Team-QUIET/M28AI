@@ -1918,6 +1918,27 @@ local function GetLatchedAirAAIdleAnchor(iAirSubteam, tAnchorCandidate, tAircraf
     return tCurrentAnchor
 end
 
+-- Under air control idle fighters escort the front air experimental: its attack gate counts only fighters
+-- within iStrikeFighterEscortRadius, and it is too slow to outrun interceptors.
+local function GetAirExperimentalEscortPoint(iAirSubteam)
+    local tAirSubteamData = M28Team.tAirSubteamData[iAirSubteam]
+    local oFront = tAirSubteamData[M28Team.refoFrontGunship]
+    if not(tAirSubteamData[M28Team.refbHaveAirControl]) or not(M28UnitInfo.IsUnitValid(oFront))
+            or not(EntityCategoryContains(categories.EXPERIMENTAL, oFront.UnitId)) then return nil end
+    local tPosition = oFront:GetPosition()
+    local tObjective = oFront.M28GunshipObjective
+    if tObjective and M28UnitInfo.IsUnitValid(tObjective.target) and tObjective.untilTime > GetGameTimeSeconds() then
+        -- Lead towards the objective so escorts face the intercept, well inside the cover radius.
+        local tTarget = tObjective.target:GetPosition()
+        local iDistance = M28Utilities.GetDistanceBetweenPositions(tPosition, tTarget)
+        if iDistance > 1 then
+            local iLead = math.min(iStrikeFighterEscortRadius * 0.5, iDistance) / iDistance
+            return {tPosition[1] + (tTarget[1] - tPosition[1]) * iLead, tPosition[2], tPosition[3] + (tTarget[3] - tPosition[3]) * iLead}
+        end
+    end
+    return {tPosition[1], tPosition[2], tPosition[3]}
+end
+
 function IsBomberActiveForEscort(oBomber)
     if not(M28UnitInfo.IsUnitValid(oBomber)) or oBomber:GetFractionComplete()<1 or oBomber:IsUnitState('Attached') then return false end
     local tOrders = oBomber[M28Orders.reftiLastOrders]
@@ -6672,10 +6693,13 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                                 if M28Utilities.IsTableEmpty(tAvailableAirAA) == false then
                                     local tIdleAnchorCandidate = M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint]
                                     local tEscortIdlePoint = GetActiveBomberEscortPoint()
+                                    -- A slow air experimental outranks bomber escort; following it each cycle (no latch or rear
+                                    -- staging) keeps the escort inside the radius its attack gate counts.
+                                    local tExperimentalEscortPoint = GetAirExperimentalEscortPoint(iAirSubteam)
                                     local tMovePoint
-                                    local iIdleMoveReissueDistance = iAirAAIdleReissueDistance
+                                    local iIdleMoveReissueDistance = tExperimentalEscortPoint and 20 or iAirAAIdleReissueDistance
                                     if M28Utilities.IsTableEmpty(tEscortIdlePoint) == false then tIdleAnchorCandidate=tEscortIdlePoint end
-                                    tMovePoint = GetLatchedAirAAIdleAnchor(iAirSubteam, tIdleAnchorCandidate, tAvailableAirAA)
+                                    tMovePoint = tExperimentalEscortPoint or GetLatchedAirAAIdleAnchor(iAirSubteam, tIdleAnchorCandidate, tAvailableAirAA)
                                     if M28Utilities.IsTableEmpty(tMovePoint) then
                                         if M28Utilities.IsTableEmpty(M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint]) == false then tMovePoint = {M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint][1],M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint][2],M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint][3]} end
                                         if M28Utilities.IsTableEmpty(tMovePoint) then
@@ -6684,7 +6708,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                                         end
                                     end
 
-                                    local tSafeMovePoint = GetSafeAirAAStagingPoint(tAvailableAirAA,iAirSubteam,tMovePoint)
+                                    local tSafeMovePoint = not(tExperimentalEscortPoint) and GetSafeAirAAStagingPoint(tAvailableAirAA,iAirSubteam,tMovePoint)
                                     if tSafeMovePoint then tMovePoint=tSafeMovePoint end
 
                                     local bConsiderCtrlK = false
@@ -9052,6 +9076,14 @@ function AssignGunshipObjectives(tAvailable, tTargets, iTeam, iAirSubteam, bSnip
     end
     local tCenter, _, oFirst = GetStrikeAircraftCohortData(tRemaining)
     if not(oFirst) then return false end
+    -- The 5x target and 0.2x route ground-AA margins protect T1-T3 gunships. Target searches admit air experimentals
+    -- (e.g. CZARs, whose own threat is already halved) at 1-3x, so the gunship margins left those targets unattackable.
+    local bExperimentalOnly = true
+    for _, oUnit in tRemaining do
+        if not(EntityCategoryContains(categories.EXPERIMENTAL, oUnit.UnitId)) then bExperimentalOnly = false; break end
+    end
+    local iTargetAAFactor = bExperimentalOnly and 2 or 5
+    local iRouteAAFactor = bExperimentalOnly and 0.5 or 0.2
     local iNow = GetGameTimeSeconds()
     for _, oTarget in tTargets do
         if M28UnitInfo.IsUnitValid(oTarget) and not(tSeen[oTarget]) and not(oTarget:IsUnitState('Attached'))
@@ -9119,7 +9151,7 @@ function AssignGunshipObjectives(tAvailable, tTargets, iTeam, iAirSubteam, bSnip
             end
         end
         local iAvailableThreat = M28UnitInfo.GetAirThreatLevel(tRemaining,false,false,false,true,false,false)
-        local iRequired = math.max(iRisk * 5, iDamage * 0.08) - iIncoming
+        local iRequired = math.max(iRisk * iTargetAAFactor, iDamage * 0.08) - iIncoming
         if iRequired > 0 then
             -- A small force stays together; an offensive split needs at least a normal T2 wave.
             iRequired = math.max(iRequired,math.min(iAvailableThreat,800))
@@ -9146,7 +9178,7 @@ function AssignGunshipObjectives(tAvailable, tTargets, iTeam, iAirSubteam, bSnip
             local bSafe = iThreat >= iRequired and (table.getn(tCohort)>=2 or table.getn(tRemaining)==1)
             if bSafe and not(bSnipe) then
                 for _, oAircraft in tCohort do
-                    if GetAirObjectiveRouteThreat(oAircraft,oAircraft:GetPosition(),oAircraft:GetPosition(),oAttackTarget:GetPosition(),true)>iThreat*0.2 then bSafe=false; break end
+                    if GetAirObjectiveRouteThreat(oAircraft,oAircraft:GetPosition(),oAircraft:GetPosition(),oAttackTarget:GetPosition(),true)>iThreat*iRouteAAFactor then bSafe=false; break end
                 end
             end
             if bSafe and not(bSnipe) then
