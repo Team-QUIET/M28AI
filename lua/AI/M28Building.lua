@@ -6578,11 +6578,12 @@ function GEMobileShieldTeleDefence(oTeleportingUnit, tTeleportDestination, iTeam
 
         local oFirstM28Brain = M28Team.GetFirstActiveM28Brain(iTeam)
         if oFirstM28Brain then
-            local teleport = import('/lua/shared/teleport.lua')
+            -- Only FAF ships this file; importing a missing file raises, which killed this thread in QUIET.
+            local teleport = M28Utilities.bFAFActive and import('/lua/shared/teleport.lua')
             local energyCost, time, teleDelay
             if teleport and rawget(teleport, 'TeleportCostFunction') then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': calculating precise teleport time for FAF') end
-                energyCost, time, teleDelay = import('/lua/shared/teleport.lua').TeleportCostFunction(oTeleportingUnit, tTeleportDestination)
+                energyCost, time, teleDelay = teleport.TeleportCostFunction(oTeleportingUnit, tTeleportDestination)
             else
                 if M28Utilities.bFAFActive then
                     M28Utilities.ErrorHandler('Failed to calculate teleport time in FAF, will use hardcoded value')
