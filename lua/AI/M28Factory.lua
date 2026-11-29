@@ -7520,7 +7520,10 @@ local function IsCombinedCombatBudgetAvailable(aiBrain, oFactory, sBlueprint, iM
         local _, tZoneTeam = M28Map.GetLandOrWaterZoneData(oFactory:GetPosition(), true, aiBrain.M28Team)
         bNavalDefence = tZoneTeam and tZoneTeam[M28Map.subrefbDangerousEnemiesInAdjacentWZ] or false
     end
-    local iLandHeadroom = not(bLand) and not(bNavalDefence) and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] and math.max(0, iGrossMass * iLandMassShare - iLandMass) or 0
+    -- Overflowing mass has nothing to protect: unused land share would only be wasted.
+    local iLandHeadroom = not(bLand) and not(bNavalDefence) and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]
+        and (tTeamData[M28Team.subrefiTeamAverageMassPercentStored] or 0) < iOverflowMassStoredRatio
+        and math.max(0, iGrossMass * iLandMassShare - iLandMass) or 0
     -- The navy's half of a water map's shift is reserved for naval production; air and land stay below it.
     local iWaterMapShift = GetWaterMapShareShift(aiBrain)
     local bNaval = not(bLand) and not(bAir)
@@ -9488,7 +9491,9 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
             or not(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftiHighTechEngiDropPlateauAndZones]))
             or not(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftTransportNavalReclaimDrops]))
             or M28Team.tTeamData[iTeam][M28Team.refbEnemyBaseInCombatDropShortlist])
-    if not(bZoneUnderAirAttack or bPriorityTransportPending or bHaveLowPower or bSaveMassDueToEnemyFirebaseOrOurExperimental or bAirToGroundIsIneffective)
+    -- Only a declared stall skips the mix; LowPower alone (often caused by fighter production) would leave fighters only.
+    -- Admission still funds each bomber's energy.
+    if not(bZoneUnderAirAttack or bPriorityTransportPending or tFactoryEco.bStallingEnergy or bSaveMassDueToEnemyFirebaseOrOurExperimental or bAirToGroundIsIneffective)
             and not(GetAirQueuePriorityState(aiBrain)) then
         local iFirstAttackCategory = GetFactoryAttackAirMixCategories(oFactory, iNormalBomberCategoryToBuild)
         if iFirstAttackCategory then
