@@ -122,7 +122,11 @@ local function GetFactoryEcoState(aiBrain, iTeam)
         bHaveLowMass = M28Conditions.TeamHasLowMass(iTeam),
         bHaveLowPower = M28Conditions.HaveLowPower(iTeam),
         bStallingMass = tTeamData[M28Team.subrefbTeamIsStallingMass] or false,
-        bStallingEnergy = tTeamData[M28Team.subrefbTeamIsStallingEnergy] or false,
+        -- The stall manager can hold its flag up to ~95% energy stored. While mass overflows and storage is
+        -- at least half full, production stays open and the projected energy admission funds each build.
+        bStallingEnergy = (tTeamData[M28Team.subrefbTeamIsStallingEnergy] or false)
+            and not((tTeamData[M28Team.subrefiTeamAverageMassPercentStored] or 0) >= iOverflowMassStoredRatio
+                and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.5),
     }
     --LowMass / LowPower limit new queue depth without claiming physical pause ownership.
     --Only declared stall state hard-stops new factory production orders.
@@ -7454,7 +7458,7 @@ GetLandSupportFactoryTransition = function(aiBrain, oFactory)
     -- The unlock already exists; this budget converts capacity without buying a redundant HQ.
     if not(sUpgrade) or not(EntityCategoryContains(categories.SUPPORTFACTORY, sUpgrade)) then return nil end
     local tTeamData = M28Team.tTeamData[aiBrain.M28Team]
-    if tTeamData[M28Team.subrefbTeamIsStallingEnergy]
+    if GetFactoryEcoState(aiBrain).bStallingEnergy
             or (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) < 0.5 then return nil end
     local iMass, iEnergy = GetFactoryBlueprintResourceProfile(oFactory, sUpgrade)
     if not(iMass) then return nil end
