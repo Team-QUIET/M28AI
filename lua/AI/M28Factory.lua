@@ -3327,7 +3327,8 @@ local function ShouldAllowGenericAmphibiousLandFallback(aiBrain)
 end
 
 function ShouldPrioritizeOpeningLandCombat(aiBrain)
-    if GetGameTimeSeconds() > 360 or M28Map.bIsCampaignMap or not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]) then return false end
+    -- Covers the whole T1 land phase; a completed T2 land HQ hands production to the higher-tech rules.
+    if (aiBrain[M28Economy.refiOurHighestLandFactoryTech] or 1) >= 2 or M28Map.bIsCampaignMap or not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]) then return false end
     if aiBrain:GetEconomyStoredRatio('ENERGY') < 0.05 and (aiBrain[M28Economy.refiNetEnergyBaseIncome] or 0) < 0 then return false end
 
     local iEngineers, iCombat = 0, 0
@@ -3346,7 +3347,11 @@ function ShouldPrioritizeOpeningLandCombat(aiBrain)
             end
         end
     end
-    local iCombatWanted = math.min(8, math.max(2, math.floor(iEngineers * 0.5)))
+    -- Match T1 engineers, but keep the light mix while reclaim and other non-mex income exceed mex income:
+    -- those engineers repay themselves fastest. Unfunded combat still leaves the engineer queued.
+    local iCombatWanted = iEngineers
+    local iMexIncome = aiBrain[M28Economy.refiGrossMassBaseIncome] or 0
+    if aiBrain:GetEconomyIncome('MASS') - iMexIncome > iMexIncome then iCombatWanted = math.min(8, math.max(2, math.floor(iEngineers * 0.5))) end
     return iEngineers >= 4 and iCombat < iCombatWanted, iEngineers, iCombat
 end
 
