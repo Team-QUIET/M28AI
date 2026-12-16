@@ -157,13 +157,39 @@ end
 function GetLifetimeBuildCount(aiBrain, category)
     local tLifetime = aiBrain and aiBrain.M28LifetimeUnitCount
     if not(tLifetime) or not(category) then return 0 end
-    local testCat = type(category) == 'string' and ParseEntityCategory(category) or category
+    local iVer = aiBrain.M28LifetimeUnitCountVersion
+    local tCache
+    if iVer then
+        tCache = aiBrain._m28LifetimeBuildCountCache
+        if not(tCache) or aiBrain._m28LifetimeBuildCountCacheVer ~= iVer then
+            tCache = {}
+            aiBrain._m28LifetimeBuildCountCache = tCache
+            aiBrain._m28LifetimeBuildCountCacheVer = iVer
+        else
+            local iCached = tCache[category]
+            if iCached ~= nil then return iCached end
+        end
+    end
+    local testCat = category
+    if type(category) == 'string' then
+        local tParsed = aiBrain._m28ParsedCatCache
+        if not(tParsed) then
+            tParsed = {}
+            aiBrain._m28ParsedCatCache = tParsed
+        end
+        testCat = tParsed[category]
+        if not(testCat) then
+            testCat = ParseEntityCategory(category)
+            tParsed[category] = testCat
+        end
+    end
     local iTotalBuilt = 0
     for sBPID, iCurCount in tLifetime do
         if iCurCount and iCurCount > 0 and EntityCategoryContains(testCat, sBPID) then
             iTotalBuilt = iTotalBuilt + iCurCount
         end
     end
+    if tCache then tCache[category] = iTotalBuilt end
     return iTotalBuilt
 end
 
