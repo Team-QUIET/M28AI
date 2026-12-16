@@ -35,201 +35,109 @@
 bFAFActive = false
 bLoudModActive = false
 bSteamActive = false
-bQuietModActive = false --QUIET community edition
+bQuietModActive = true --QUIET direct target
 
 --General game options to more quickly refer to
 bCPUPerformanceMode = false
 
+local bQuietHelpersInstalled = false
+
 function ConsiderIfLoudActive()
-    local bDebugMessages = false --simplified setup/no profiling as dont want to call profiler at this stage since hardly anything will have loaded and might cause compatibility headaches
-    local sFunctionRef = 'ConsiderIfLoudActive'
-    if bDebugMessages == true then LOG(sFunctionRef..': About to consider whether LOUD or Steam is active, bFAFActive='..tostring(bFAFActive)..'; bSteamActive='..tostring(bSteamActive)) end
-    if not(bFAFActive) and not(bSteamActive) then
-        --Further check for if FAF active
-        local file_exists = function(name)
-            local file = DiskGetFileInfo(name)
-            if file == false or file == nil then
-                return false
-            else
-                return true
+    bFAFActive = false
+    bLoudModActive = false
+    bSteamActive = false
+    bQuietModActive = true
+    if not(bQuietHelpersInstalled) then
+        bQuietHelpersInstalled = true
+        --'lua/system/utils.lua':
+        --table.unhash(t) code copied from FAF project - see above for assumed copyright for this
+        function table.unhash(t)
+            if not t then return {} end -- prevents looping over nil table
+            local r = {}
+            local n = 1
+            for k, v in t do
+                if v then
+                    r[n] = k -- faster than table.insert(r, k)
+                    n = n + 1
+                end
             end
+            return r
         end
-        local NavUtilsCheck
-        local bAddNonFafFunctions = false
-        if file_exists('/lua/sim/navutils.lua') then
-            if bDebugMessages == true then LOG(sFunctionRef..': NavUtils exists, so either FAF or a mod with FAF characteristics') end
-            NavUtilsCheck = import('/lua/sim/navutils.lua')
-            if NavUtilsCheck and rawget(NavUtilsCheck, 'DetailedPathTo') then
-                bFAFActive = true
-                bLoudModActive = false --redundancy
-                bSteamActive = false --redundancy
-                bQuietModActive = false --redundancy
-            else
-                --Mod that has some FAF characteristics - want to apply FAF balance, but also add non-faf functions
-                bAddNonFafFunctions = true
-                bFAFActive = true
-                bLoudModActive = false --redundancy
-                bSteamActive = false --redundancy
-                bQuietModActive = false --redundancy
+
+        --'/lua/system/debug.lua':
+        local type = type
+
+        --- Determines the size in bytes of the given element
+        ---@param element any
+        ---@param ignore? table<string, boolean>     # List of key names to ignore of all (referenced) tables
+        ---@return number
+        debug.allocatedrsize = function(element, ignore)
+            ignore = ignore or { }
+
+            -- has no allocated bytes
+            if element == nil then
+                return 0
             end
-        else
-            bAddNonFafFunctions = true
-        end
-        if bAddNonFafFunctions then
-            if bDebugMessages == true then
-                LOG(sFunctionRef..': Does ExtrasAI file exist='..tostring(file_exists('/lua/AI/CustomAIs_v2/ExtrasAI.lua')))
-                if file_exists('/lua/AI/CustomAIs_v2/ExtrasAI.lua') then LOG(sFunctionRef..': Extras AI name='..(import('/lua/AI/CustomAIs_v2/ExtrasAI.lua').AI.Name or 'nil')..'; Version is nil='..tostring(import('/lua/AI/CustomAIs_v2/ExtrasAI.lua').AI.Version == nil)) end
-            end
-            --Either steam or LOUD is active
-            if file_exists('/lua/AI/CustomAIs_v2/ExtrasAI.lua') and import('/lua/AI/CustomAIs_v2/ExtrasAI.lua').AI.Name == 'QUIET Patch' then
-                bQuietModActive = true
-                LOG('M28AI: Flagging that QUIET mod is active')
-            elseif file_exists('/lua/AI/CustomAIs_v2/ExtrasAI.lua') and import('/lua/AI/CustomAIs_v2/ExtrasAI.lua').AI.Version then
-                bLoudModActive = true
-                if bDebugMessages == true then LOG(sFunctionRef..': LOUD is active') end
-                --Backwards compatibility for initial versions of LCE and QUIET which were done as mods to LOUD (not relevant going forwards as its standalone)
-                if file_exists('/mods/LOUD-Community-Edition/mod_info.lua') or file_exists('/mods/QUIET-Community-Edition/mod_info.lua') then
-                    --Make sure by checking active SIM mods
-                    local tSimMods = __active_mods or {}
-                    for iMod, tModData in tSimMods do
-                        if bDebugMessages == true then LOG(sFunctionRef..': Considering iMod='..iMod..'; Mod name='..(tModData.name or 'nil')..'; tModData.enabled='..tostring(tModData.enabled or false)..'; tModData.ui_only='..tostring(tModData.ui_only or false)) end
-                        if tModData.enabled and not (tModData.ui_only) then --Note: pre-v1.52 of QUIET there was a bug where the mod wouldn't have .enabled set to true, Azraeel mentioned this should be fixed as of v1.52
-                            if tModData.name == 'LOUD Community Edition' or tModData.name == 'QUIET' then
-                                if bDebugMessages == true then LOG(sFunctionRef..': Appears that QUIET is active instead of LOUD') end
-                                bQuietModActive = true
-                                bLoudModActive = false
-                                break
-                            end
-                        end
+
+            -- applies to tables and strings, to prevent counting them multiple times
+            local seen = {}
+
+            -- prepare stack to prevent recursion
+            local allocatedSize = 0
+            local stack = { element }
+            local head = 2
+
+            while head > 1 do
+
+                head = head - 1
+                local value = stack[head]
+                stack[head] = nil
+
+                local size = debug.allocatedsize(value)
+
+                -- size of usual value
+                if size == 0 then
+                    allocatedSize = allocatedSize + 8
+
+                    -- size of string
+                elseif type(value) ~= 'table' then
+                    if not seen[value] then
+                        seen[value] = true
+                        allocatedSize = allocatedSize + size
                     end
-                end
-                if bLoudModActive then LOG('M28AI: Flagging that LOUD is active')
-                elseif bQuietModActive then LOG('M28AI: Redundancy for QUIET backwards compatibility - QUIET is active')
-                end
-            else
-                if not(NavUtilsCheck) then
-                    --Assume steam version
-                    bSteamActive = true
-                    LOG('M28AI: Flagging that STEAM version of the game is being used')
+
+                    -- size of table
                 else
-                    LOG('M28AI: Have a FAF-like mod active')
-                end
-            end
-            --Add in functionality from FAF:
-            --Run 1-off setup
-            --'lua/system/utils.lua':
-            --table.unhash(t) code copied from FAF project - see above for assumed copyright for this
-            function table.unhash(t)
-                if not t then return {} end -- prevents looping over nil table
-                local r = {}
-                local n = 1
-                for k, v in t do
-                    if v then
-                        r[n] = k -- faster than table.insert(r, k)
-                        n = n + 1
-                    end
-                end
-                return r
-            end
-
-            --'/lua/system/debug.lua':
-            local type = type
-
-            --- Determines the size in bytes of the given element
-            ---@param element any
-            ---@param ignore? table<string, boolean>     # List of key names to ignore of all (referenced) tables
-            ---@return number
-            debug.allocatedrsize = function(element, ignore)
-                ignore = ignore or { }
-
-                -- has no allocated bytes
-                if element == nil then
-                    return 0
-                end
-
-                -- applies to tables and strings, to prevent counting them multiple times
-                local seen = {}
-
-                -- prepare stack to prevent recursion
-                local allocatedSize = 0
-                local stack = { element }
-                local head = 2
-
-                while head > 1 do
-
-                    head = head - 1
-                    local value = stack[head]
-                    stack[head] = nil
-
-                    local size = debug.allocatedsize(value)
-
-                    -- size of usual value
-                    if size == 0 then
-                        allocatedSize = allocatedSize + 8
-
-                        -- size of string
-                    elseif type(value) ~= 'table' then
-                        if not seen[value] then
-                            seen[value] = true
-                            allocatedSize = allocatedSize + size
-                        end
-
-                        -- size of table
-                    else
-                        if not seen[value] then
-                            allocatedSize = allocatedSize + size
-                            seen[value] = true
-                            for k, v in value do
-                                if not ignore[k] then
-                                    stack[head] = v
-                                    head = head + 1
-                                end
+                    if not seen[value] then
+                        allocatedSize = allocatedSize + size
+                        seen[value] = true
+                        for k, v in value do
+                            if not ignore[k] then
+                                stack[head] = v
+                                head = head + 1
                             end
                         end
                     end
                 end
-
-                return allocatedSize
             end
 
-            -- Rounds a number to specified double precision
-            function math.round(num,idp)
-                if not idp then
-                    return math.floor(num+.5)
-                end
+            return allocatedSize
+        end
 
-                idp = math.pow(10,idp)
-                return math.floor(num*idp+.5)/idp
+        -- Rounds a number to specified double precision
+        function math.round(num,idp)
+            if not idp then
+                return math.floor(num+.5)
             end
+
+            idp = math.pow(10,idp)
+            return math.floor(num*idp+.5)/idp
         end
     end
 end
-if not(bFAFActive) and not(bLoudModActive) and not(bSteamActive) and not(bQuietModActive) then
-    ConsiderIfLoudActive()
-    --local M28ParentDetails = import('/mods/M28AI/lua/AI/LOUD/M28ParentDetails.lua')
-    --M28ParentDetails.ConsiderIfLoudActive()
-end
+ConsiderIfLoudActive()
 
-local file_exists = function(name)
-    local file = DiskGetFileInfo(name)
-    if file == false or file == nil then
-        return false
-    else
-        return true
-    end
-end
-
-NavUtils = false
-if file_exists('/lua/sim/navutils.lua') then
-    NavUtils = import('/lua/sim/navutils.lua')
-    if NavUtils and rawget(NavUtils, 'DetailedPathTo') then
-        --FAF appears to be active
-    else
-        NavUtils = import('/mods/M28AI/lua/AI/LOUD/M28NavUtils.lua')
-    end
-else
-    NavUtils = import('/mods/M28AI/lua/AI/LOUD/M28NavUtils.lua')
-end
+NavUtils = import('/mods/M28AI/lua/AI/LOUD/M28NavUtils.lua')
 
 local M28Profiler = import('/mods/M28AI/lua/AI/M28Profiler.lua')
 --local NavUtils = import("/lua/sim/navutils.lua")
@@ -453,6 +361,7 @@ function ForkedDrawLine(tStart, tEnd, iColour, iDisplayCount)
     local iCount = 0
     while true do
         DrawLine(tStart, tEnd, sColour)
+        iCurDrawCount = iCurDrawCount + 1
         iCount = iCount + 1
         if iCount > 10000 then ErrorHandler('Infinite loop') break end
         if iCurDrawCount > iDisplayCount then return end
@@ -574,15 +483,19 @@ function GetNearestUnit(tUnits, tCurPos, bUseActualTravelDistance, sPathingToUse
 
     local sFunctionRef = 'GetNearestUnit'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelUtilities, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
-    local iMinDist = 1000000
+    local iMinDist = bUseActualTravelDistance and 1000000 or 1000000000000
     local iCurDist
     local iNearestUnit
+    local iCurX, iCurZ = tCurPos[1], tCurPos[3]
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'GetNearestUnit: tUnits table size='..table.getn(tUnits)) end
     for iUnit, oUnit in tUnits do
         if not(oUnit.Dead) then
-            if bUseActualTravelDistance then iCurDist = GetTravelDistanceBetweenPositions(oUnit:GetPosition(), tCurPos, sPathingToUse)
-            else iCurDist = GetDistanceBetweenPositions(oUnit:GetPosition(), tCurPos)
+            if bUseActualTravelDistance then
+                iCurDist = GetTravelDistanceBetweenPositions(oUnit:GetPosition(), tCurPos, sPathingToUse)
+            else
+                local tPos = oUnit:GetPosition()
+                local dx, dz = tPos[1] - iCurX, tPos[3] - iCurZ
+                iCurDist = dx * dx + dz * dz
             end
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'GetNearestUnit: iUnit='..iUnit..'; iCurDist='..iCurDist..'; iMinDist='..iMinDist) end
             if (iCurDist or iMinDist) < iMinDist then
@@ -597,7 +510,6 @@ function GetNearestUnit(tUnits, tCurPos, bUseActualTravelDistance, sPathingToUse
         else LOG('Nearest unit ID='..tUnits[iNearestUnit].UnitId)
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     if iNearestUnit then return tUnits[iNearestUnit]
     else return nil end
 end
@@ -661,11 +573,13 @@ end
 
 function IsLineFromAToBInRangeOfCircleAtC(iDistFromAToB, iDistFromAToC, iDistFromBToC, iAngleFromAToB, iAngleFromAToC, iCircleRadius)
     --E.g. if TML is at point A, target is at point B, and TMD is at point C, does the TMD block the TML in a straight line?
+    local iAngleDiff = math.mod(math.abs(iAngleFromAToB - iAngleFromAToC), 360)
+    if iAngleDiff > 180 then iAngleDiff = 360 - iAngleDiff end
     if iDistFromAToC <= iCircleRadius or iDistFromBToC <= iCircleRadius then
         --LOG('Dist within circle radius so are in range, returning true')
         return true
         --Angle dif - if more than 90, then means SMD (C) is behind SML (A), and since it's not within range of the SMD, then it cant be blocked by it when shooting at target (B)
-    elseif math.abs(iAngleFromAToB - iAngleFromAToC) > 90 then
+    elseif iAngleDiff > 90 then
         --LOG('Angle means circle is behind A (if standing at A facing B), since circle midpoint is further away from A than its radius, it cant be in range of the line from A to B')
         return false
         --Note - have done circleradius*1.2 as was one scenario where the SMD just overlapped despite distAtoB+CircleRadius being less than DistAtoC (for SMD was about 82 vs 90)
@@ -673,9 +587,8 @@ function IsLineFromAToBInRangeOfCircleAtC(iDistFromAToB, iDistFromAToC, iDistFro
         --LOG('Dist to circle further than target and not in range of circle radius, so returning false')
         return false
     else
-        --Unclear so need more precise calculation
-        --LOG('Unclear so doing more precise calculation.  iAngleFromAToB - iAngleFromAToC='..(iAngleFromAToB - iAngleFromAToC)..'; ConvertAngleToRadians(iAngleFromAToB - iAngleFromAToC)='..ConvertAngleToRadians(iAngleFromAToB - iAngleFromAToC)..'; math.tan(math.abs(ConvertAngleToRadians(iAngleFromAToB - iAngleFromAToC)))='..math.tan(math.abs(ConvertAngleToRadians(iAngleFromAToB - iAngleFromAToC)))..'; iDistFromAToC='..iDistFromAToC..'; iCircleRadius='..iCircleRadius..'; Calculation result='..math.tan(math.abs(ConvertAngleToRadians(iAngleFromAToB - iAngleFromAToC))) * iDistFromAToC)
-        if math.abs(math.tan(ConvertAngleToRadians(iAngleFromAToB - iAngleFromAToC))) * iDistFromAToC <= iCircleRadius then
+        --Perpendicular distance from C to line AB is iDistFromAToC * sin(theta).
+        if math.sin(ConvertAngleToRadians(iAngleDiff)) * iDistFromAToC <= iCircleRadius then
             --LOG('Are in range so returning true')
             return true
         else
@@ -787,7 +700,7 @@ function RemoveEntriesFromArrayBasedOnCondition(tArray, fnKeepCurEntry)
             end
         end
     end
-    if iRevisedIndex < iTableSize then
+    if iRevisedIndex <= iTableSize then
         --table.setn(tArray, iRevisedIndex - 1)
         for iRemovalEntry = iTableSize, iRevisedIndex, -1 do
             table.remove(tArray, iRemovalEntry)
@@ -878,11 +791,13 @@ function GetAverageOfUnitPositions(tUnits)
     local iLocationCount = 0
     for iUnit, oUnit in tUnits do
         if not(oUnit.Dead) then
-            tTotalPos[1] = tTotalPos[1] + oUnit:GetPosition()[1]
-            tTotalPos[3] = tTotalPos[1] + oUnit:GetPosition()[3]
+            local tPos = oUnit:GetPosition()
+            tTotalPos[1] = tTotalPos[1] + tPos[1]
+            tTotalPos[3] = tTotalPos[3] + tPos[3]
             iLocationCount = iLocationCount + 1
         end
     end
+    if iLocationCount == 0 then return nil end
     local tAveragePos = {tTotalPos[1] / iLocationCount, 0, tTotalPos[3] / iLocationCount}
     tAveragePos[2] = GetSurfaceHeight(tAveragePos[1], tAveragePos[3])
     return tAveragePos
@@ -906,7 +821,6 @@ function ForkedDelayedChangedVariable(oVariableOwner, sVariableName, vVariableVa
     local sFunctionRef = 'ForkedDelayedChangedVariable'
 
     WaitSeconds(iDelayInSeconds)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if oVariableOwner then
         local bReset = true
         if sOptionalOwnerConditionRef then
@@ -922,7 +836,6 @@ function ForkedDelayedChangedVariable(oVariableOwner, sVariableName, vVariableVa
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function DelayChangeVariable(oVariableOwner, sVariableName, vVariableValue, iDelayInSeconds, sOptionalOwnerConditionRef, iMustBeLessThanThisTimeValue, iMustBeMoreThanThisTimeValue, vMustNotEqualThisValue, bChangeByVariableValue)
