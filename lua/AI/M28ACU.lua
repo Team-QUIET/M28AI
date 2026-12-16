@@ -127,7 +127,7 @@ local function GetBestFriendlyArmyAnchorForACURetreat(oACU, iTeam, iPlateauOrZer
         -- A regional total (which includes commanders) cannot stand in for an actual screen.
         local tCombatUnits = EntityCategoryFilterDown(categories.LAND * categories.MOBILE * (categories.DIRECTFIRE + categories.INDIRECTFIRE)
                 - categories.COMMAND - categories.ENGINEER - categories.SCOUT, tZoneTeamData[M28Map.subreftoLZOrWZAlliedUnits] or {})
-        local oAnchorUnit, iNearest = nil, math.huge
+        local oAnchorUnit, iNearest = nil, 1e9
         for _, oUnit in tCombatUnits do
             if M28UnitInfo.IsUnitValid(oUnit) and oUnit:GetFractionComplete() == 1 and not(oUnit:IsUnitState('Attached')) then
                 local tAnchor = oUnit:GetPosition()
@@ -2840,7 +2840,7 @@ local function GetNearestLiveEnemyDistance(tEnemies, tPosition)
     if M28UnitInfo.IsUnitValid(oNearest) then
         return M28Utilities.GetDistanceBetweenPositions(tPosition, oNearest:GetPosition())
     end
-    return math.huge
+    return 1e9
 end
 
 function GetACUUpgradeWanted(oACU, bWantToDoTeleSnipe, tLZOrWZData, tLZOrWZTeamData, iPlateauOrZero, bIgnoreEcoCondition)
@@ -8625,7 +8625,7 @@ function GetACUKnownLandThreatTiming(iPlateauOrZero, tLZOrWZData, tLZOrWZTeamDat
                     local iEnemySpeed = oEnemy:GetBlueprint().Physics.MaxSpeed or 0
                     local iContact = 0
                     if iGap > 0 then
-                        if iEnemySpeed > 0 then iContact = iGap / iEnemySpeed else iContact = math.huge end
+                        if iEnemySpeed > 0 then iContact = iGap / iEnemySpeed else iContact = 1e9 end
                     end
                     if iContact <= iHorizon then
                         tOneUnit[1] = oEnemy
@@ -9704,13 +9704,13 @@ function GetACUUpgradeSecondsRemaining(oACU)
             if tLast.time - tPrevious.time >= 1 then
                 iProgressRate = math.min(iProgressRate, (tLast.progress - tPrevious.progress) / (tLast.time - tPrevious.time))
             end
-            if iProgressRate <= 0 then return math.huge end
+            if iProgressRate <= 0 then return 1e9 end
             return math.max(0, 1 - iProgress) / iProgressRate
         end
     end
     -- Use native engineering/veterancy build rate until observed work captures shortages.
     local iBuildRate = oACU:GetBuildRate()
-    if not(iBuildRate) or iBuildRate <= 0 then return math.huge end
+    if not(iBuildRate) or iBuildRate <= 0 then return 1e9 end
     return math.max(0, 1 - iProgress) * tEnhancement.BuildTime / iBuildRate
 end
 

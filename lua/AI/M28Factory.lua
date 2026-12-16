@@ -437,7 +437,7 @@ function GetIntermediateLandBuildAllowance(oFactory, sBlueprint, bIssuedOnly, bR
     if EntityCategoryContains(categories.TECH3, sBlueprint) then
         local aiBrain = oFactory:GetAIBrain()
         local iHeavyShare = GetT3LandHeavyShare(aiBrain)
-        if iHeavyShare == 1 then return math.huge, iRegularCategory, math.huge end
+        if iHeavyShare == 1 then return 1e9, iRegularCategory, 1e9 end
         local iRegularMass, iHeavyMass, iRegularCount = 0, 0, 0
         for _, oUnit in aiBrain:GetListOfUnits(iRegularCategory + iSpecialCategory, false, true) do
             if M28UnitInfo.IsUnitValid(oUnit) and oUnit:GetFractionComplete() == 1 then
@@ -514,7 +514,7 @@ local function AdjustIntermediateLandBlueprint(aiBrain, oFactory, sBlueprint)
             -- Eligibility checks must not consume a random choice or select a cheap
             -- discouraged unit before the requested heavy mix is affordable.
             local _, _, iMassBudget = GetIntermediateLandBuildAllowance(oFactory, sBudgetBlueprint)
-            if bMature then iMassBudget = math.huge end
+            if bMature then iMassBudget = 1e9 end
             if iMassBudget and iMassBudget > 0 then
                 local sHeavy = GetBlueprintThatCanBuildOfCategory(aiBrain, iEligibleCategory, oFactory, nil, nil, nil, nil, false, nil, nil, nil, iMassBudget)
                 if sHeavy then return sHeavy end

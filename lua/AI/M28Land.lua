@@ -644,7 +644,7 @@ function GetLandObjectiveArrivalSeconds(tUnits, tPath, tProgress, tGroup)
             if tPath[iFirst] then
                 -- A nearby rear rank can still need a long native detour to join the route.
                 local tJoin = NavUtils.PathTo(M28UnitInfo.GetUnitPathingType(oUnit),tLast,tPath[iFirst])
-                if not(tJoin) then return math.huge,0 end
+                if not(tJoin) then return 1e9,0 end
                 for _, tPoint in tJoin do
                     iDistance = iDistance + M28Utilities.GetDistanceBetweenPositions(tLast,tPoint)
                     tLast = tPoint
@@ -655,7 +655,7 @@ function GetLandObjectiveArrivalSeconds(tUnits, tPath, tProgress, tGroup)
                 tLast = tPath[i]
             end
             local iSpeed = (oUnit:GetBlueprint().Physics or {}).MaxSpeed or 0
-            if iSpeed <= 0 then return math.huge, 0 end
+            if iSpeed <= 0 then return 1e9, 0 end
             iArrival = math.max(iArrival,iDistance/iSpeed)
             if tOneUnit then
                 tOneUnit[1] = oUnit
