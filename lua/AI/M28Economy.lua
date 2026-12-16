@@ -3999,7 +3999,7 @@ function ConsiderFutureMexUpgrade(oMex, iOverrideSecondsToWait)
 
     if iPlateauOrZero == 0 then
         tLZOrWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iLandOrWaterZone]][M28Map.subrefPondWaterZones][iLandOrWaterZone]
-        tLZOrWZTeamData = tLZOrWZData[M28Map.subrefLZTeamData][iTeam]
+        tLZOrWZTeamData = tLZOrWZData[M28Map.subrefWZTeamData][iTeam]
     else
         tLZOrWZData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone]
         tLZOrWZTeamData = tLZOrWZData[M28Map.subrefLZTeamData][iTeam]
@@ -4334,9 +4334,13 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished waiting 1 sec, tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades]='..tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades]) end
                     end
                 end
+                local tMexCounts = tLZOrWZTeamData[M28Map.subrefMexCountByTech]
+                local bZoneHasLowerTechMex = tMexCounts and ((tMexCounts[1] or 0) > 0 or (iMexTechLevel >= 3 and (tMexCounts[2] or 0) > 0))
                 if not(tMexUpgradeAggressionState.bStrongEco) and M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refbPrioritiseProduction] and M28Conditions.TeamHasLowMass(iTeam) and (not(tLZOrWZTeamData[M28Map.refbBaseInSafePosition]) or tLZOrWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] or ((tLZOrWZTeamData[M28Map.subrefMexCountByTech][iMexTechLevel - 1] or 0) == 0)) then
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will call this function again in a while as we want to prioritise production at the moment') end
-                    ForkThread(M28Utilities.DelayedFunction, 60, ConsiderUpgradingMexDueToCompletion, {oJustBuilt})
+                    if bZoneHasLowerTechMex then
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will call this function again in a while as we want to prioritise production at the moment') end
+                        ForkThread(M28Utilities.DelayedFunction, 60, ConsiderUpgradingMexDueToCompletion, {oJustBuilt})
+                    end
                 else
                     local iMexesOnMap = table.getn(M28Map.tMassPoints)
                     local bTryingToUpgradeMex = false
@@ -4463,11 +4467,15 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
                             end
                         end
                     end
-                    if not(bTryingToUpgradeMex) then ForkThread(M28Utilities.DelayedFunction, 20, ConsiderUpgradingMexDueToCompletion, {oJustBuilt}) end
+                    if not(bTryingToUpgradeMex) and bZoneHasLowerTechMex then ForkThread(M28Utilities.DelayedFunction, 20, ConsiderUpgradingMexDueToCompletion, {oJustBuilt}) end
                 end
             else
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will call this function again in a while as we arent upgrading due to low power') end
-                ForkThread(M28Utilities.DelayedFunction, 10, ConsiderUpgradingMexDueToCompletion, {oJustBuilt})
+                local _, tPowerLZOrWZTeamData = M28Map.GetLandOrWaterZoneData(oJustBuilt:GetPosition(), true, iTeam)
+                local tPowerMexCounts = tPowerLZOrWZTeamData and tPowerLZOrWZTeamData[M28Map.subrefMexCountByTech]
+                if tPowerMexCounts and ((tPowerMexCounts[1] or 0) > 0 or (iMexTechLevel >= 3 and (tPowerMexCounts[2] or 0) > 0)) then
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will call this function again in a while as we arent upgrading due to low power') end
+                    ForkThread(M28Utilities.DelayedFunction, 10, ConsiderUpgradingMexDueToCompletion, {oJustBuilt})
+                end
             end
         end
     end
@@ -4653,7 +4661,7 @@ function ConsiderMassFabUpgrade(oUnit, iOverrideSecondsToWait)
             local tLZOrWZData, tLZOrWZTeamData
             if iPlateauOrZero == 0 then
                 tLZOrWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iLandOrWaterZone]][M28Map.subrefPondWaterZones][iLandOrWaterZone]
-                tLZOrWZTeamData = tLZOrWZData[M28Map.subrefLZTeamData][iTeam]
+                tLZOrWZTeamData = tLZOrWZData[M28Map.subrefWZTeamData][iTeam]
             else
                 tLZOrWZData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone]
                 tLZOrWZTeamData = tLZOrWZData[M28Map.subrefLZTeamData][iTeam]

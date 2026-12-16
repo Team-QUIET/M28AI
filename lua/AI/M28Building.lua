@@ -1096,6 +1096,29 @@ function TMDDied(oTMD)
             end
         end
     end
+    --Remove dead TMD from enemy-team zone TMD tables so destroyed structures do not accumulate
+    if M28Map.bMapLandSetupComplete and oTMD and oTMD.GetPosition then
+        local tTMDPos = oTMD:GetPosition()
+        if tTMDPos then
+            local iPlateauOrZero, iLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(tTMDPos)
+            if iPlateauOrZero and iPlateauOrZero > 0 and iLandOrWaterZone and iLandOrWaterZone > 0 then
+                local tLZ = M28Map.tAllPlateaus[iPlateauOrZero] and M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones] and M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone]
+                local tAllTeams = tLZ and tLZ[M28Map.subrefLZTeamData]
+                if tAllTeams then
+                    for _, tLZTeamData in tAllTeams do
+                        local tEnemyTMD = tLZTeamData[M28Map.subreftoEnemyTMD]
+                        if tEnemyTMD then
+                            for iIdx = table.getn(tEnemyTMD), 1, -1 do
+                                if tEnemyTMD[iIdx] == oTMD or not(M28UnitInfo.IsUnitValid(tEnemyTMD[iIdx])) then
+                                    table.remove(tEnemyTMD, iIdx)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
@@ -2183,7 +2206,7 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                                     tPotentialTargets = tACUsInRange
                                     if M28Utilities.IsTableEmpty(oLauncher[reftUnprotectedUnitTargetsForThisTML]) == false then
                                         for iTarget, oTarget in oLauncher[reftUnprotectedUnitTargetsForThisTML] do
-                                            table.insert(oTarget, tPotentialTargets)
+                                            table.insert(tPotentialTargets, oTarget)
                                         end
                                     end
                                 else
@@ -4821,6 +4844,7 @@ function ConsiderManualT2ArtiTarget(oArti, oOptionalWeapon, iOptionalDelaySecond
             if not(iMinRange) then
                 if oOptionalWeapon then
                     oArti[M28UnitInfo.refiArtiMinRange] = (oOptionalWeapon.MinRadius or 1)
+                    iMinRange = oArti[M28UnitInfo.refiArtiMinRange]
                 else
                     for iWeapon, tWeapon in oArti:GetBlueprint().Weapon do
                         if tWeapon.MinRadius then
@@ -6430,10 +6454,10 @@ function AssessT3EngineerConstructionOptions(oUnit)
                     for _, sShieldBlueprint in tsShieldsOfInterest do
                         oCurBP = M28UnitInfo.GetBlueprintFromID(sShieldBlueprint)
                         if oCurBP.Economy.BuildCostMass <= iMassThreshold then
+                            if not(aiBrain[M28Overseer.reftbExperimentalShieldsConsidered]) then aiBrain[M28Overseer.reftbExperimentalShieldsConsidered] = {} end
                             if not(aiBrain[M28Overseer.reftbExperimentalShieldsConsidered][sShieldBlueprint]) then
                                 aiBrain[M28Overseer.refbCanBuildExperimentalShields] = true
-                                if not(aiBrain[M28Overseer.reftbExperimentalShieldsConsidered]) then aiBrain[M28Overseer.reftbExperimentalShieldsConsidered] = {} end
-                                table.insert(aiBrain[M28Overseer.reftbExperimentalShieldsConsidered], sShieldBlueprint)
+                                aiBrain[M28Overseer.reftbExperimentalShieldsConsidered][sShieldBlueprint] = true
                                 if not(aiBrain[M28Overseer.refiExperimentalShieldCategory]) then aiBrain[M28Overseer.refiExperimentalShieldCategory] = categories[sShieldBlueprint]
                                 else aiBrain[M28Overseer.refiExperimentalShieldCategory] = aiBrain[M28Overseer.refiExperimentalShieldCategory] + categories[sShieldBlueprint]
                                 end

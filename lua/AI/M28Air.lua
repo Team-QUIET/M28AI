@@ -627,16 +627,13 @@ function RecordTorpedoBomberPriorityLocations(iTeam, iAirSubteam)
 end
 
 function ReassessTorpBomberPriorityLocations(iTeam, iAirSubteam)
-    local iCurCount = 0
-    while iCurCount <= 10 do
-        iCurCount = iCurCount + 1
-        WaitSeconds(1)
-        if iCurCount >= 10 then
-            iCurCount = 0
-            ForkThread(RecordTorpedoBomberPriorityLocations, iTeam, iAirSubteam)
+    while M28Team.tTeamData[iTeam] and (M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or 0) > 0 do
+        WaitSeconds(10)
+        if not(M28Team.tTeamData[iTeam]) or (M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or 0) <= 0 then
+            break
         end
+        ForkThread(RecordTorpedoBomberPriorityLocations, iTeam, iAirSubteam)
     end
-
 end
 
 function AirSubteamOverseer(iTeam, iAirSubteam)
@@ -9465,16 +9462,16 @@ function ManageGunships(iTeam, iAirSubteam)
                                                 if iGroundAAThreatForPoint2 < iGroundAAThreatForPoint1 then
                                                     --use point 2
                                                     tViaFromRallyPoint = {tRallyViaPoint2[1], tRallyViaPoint2[2], tRallyViaPoint2[3]}
-                                                    tViaFromFrontGunshipPoint = {tGunshipViaPoint2[2], tGunshipViaPoint2[2], tGunshipViaPoint2[3]}
+                                                    tViaFromFrontGunshipPoint = {tGunshipViaPoint2[1], tGunshipViaPoint2[2], tGunshipViaPoint2[3]}
                                                 else
                                                     --Use point 1
                                                     tViaFromRallyPoint = {tRallyViaPoint1[1], tRallyViaPoint1[2], tRallyViaPoint1[3]}
-                                                    tViaFromFrontGunshipPoint = {tGunshipViaPoint1[2], tGunshipViaPoint1[2], tGunshipViaPoint1[3]}
+                                                    tViaFromFrontGunshipPoint = {tGunshipViaPoint1[1], tGunshipViaPoint1[2], tGunshipViaPoint1[3]}
                                                 end
                                             elseif iGroundAAThreatForPoint2 < iMaxGroundAA then
                                                 --use point 2
                                                 tViaFromRallyPoint = {tRallyViaPoint2[1], tRallyViaPoint2[2], tRallyViaPoint2[3]}
-                                                tViaFromFrontGunshipPoint = {tGunshipViaPoint2[2], tGunshipViaPoint2[2], tGunshipViaPoint2[3]}
+                                                tViaFromFrontGunshipPoint = {tGunshipViaPoint2[1], tGunshipViaPoint2[2], tGunshipViaPoint2[3]}
                                             end
                                         end
                                     end

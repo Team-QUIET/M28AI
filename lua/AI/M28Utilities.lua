@@ -470,7 +470,7 @@ function GetApproxTravelDistanceBetweenPositions(tStart, tEnd)
         if tFullPath[iPathSize][1] == tEnd[1] and tFullPath[iPathSize][3] == tEnd[3] then
             return iDistance + VDist2(tFullPath[1][1], tFullPath[1][3], tStart[1], tStart[3])
         else
-            return iDistance + VDist2(tFullPath[1][1], tFullPath[1][3], tStart[1], tStart[3]) + VDist2(tFullPath[iPathSize][1], tFullPath[iPathSize][3])
+            return iDistance + VDist2(tFullPath[1][1], tFullPath[1][3], tStart[1], tStart[3]) + VDist2(tFullPath[iPathSize][1], tFullPath[iPathSize][3], tEnd[1], tEnd[3])
         end
     else
         return nil

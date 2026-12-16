@@ -687,7 +687,7 @@ function SafeToUpgradeUnit(oUnit)
         end
     end
 
-    if (iLandOrWaterZone or 'nil') > 0 and not(iPlateauOrZero == 0) then
+    if (iLandOrWaterZone or 0) > 0 and not(iPlateauOrZero == 0) then
         local tLZData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone]
         if M28Utilities.IsTableEmpty(tLZData) == false then
             local tLZTeamData = tLZData[M28Map.subrefLZTeamData][oUnit:GetAIBrain().M28Team]
@@ -4716,7 +4716,7 @@ function PrioritiseSniperBots(tLZData, iTeam, tLZTeamData, iPlateau, iLandZone, 
             local iACUThreat, oACU = GetThreatOfApproachingEnemyACUsAndNearestACU(tLZData, tLZTeamData, iPlateau, iLandZone, iTeam, 100)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Deciding if have approaching ACU threat with a +100 dist mod, iACUThreat='..iACUThreat..'; Build tech='..(oACU[import('/mods/M28AI/lua/AI/M28ACU.lua').refiBuildTech] or 'nil')..'; Closest brain land fac tech='..ArmyBrains[tLZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]][M28Economy.refiOurHighestLandFactoryTech]) end
             if iACUThreat >= 2500 then
-                if (not(EntityCategoryContains(categories.UEF, oACU.UnitId)) or oACU[import('/mods/M28AI/lua/AI/M28ACU.lua').refiBuildTech] or 0) < 3 or ArmyBrains[tLZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]][M28Economy.refiOurHighestLandFactoryTech] < 3 then
+                if not(EntityCategoryContains(categories.UEF, oACU.UnitId)) or (oACU[import('/mods/M28AI/lua/AI/M28ACU.lua').refiBuildTech] or 0) < 3 or ArmyBrains[tLZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]][M28Economy.refiOurHighestLandFactoryTech] < 3 then
                     --Check the closest ACU isnt a UEF T3 ACU (since they can build ravagers that counter sniperbots)
                     bDangerousExperimentalOrACUThreat = true
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy has dangerous ACU that we want to try and beat') end
@@ -5304,7 +5304,7 @@ function GetEnemyMobileCombatThreatAndRangeInCurrentAndAdjacentZones(tLZData, tL
             M28Air.RecordOtherLandAndWaterZonesByDistance(tLZData) --redundancy, highly doubt it hasnt been called yet
             local iDistThreshold = math.max(150, M28Utilities.GetDistanceBetweenPositions(tLZData[M28Map.subrefMidpoint], tLZTeamData[M28Map.reftClosestEnemyBase]) * 0.4, M28Map.iMapSize * 0.2)
             if aiBrain[M28Overseer.refbPrioritiseDefence] then iDistThreshold = iDistThreshold + 60
-            elseif tLZTeamData[M28Map.subrefMexCountByTech] >= tLZData[M28Map.subrefLZOrWZMexCount] and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.01 and not(HaveLowPower(iTeam)) then iDistThreshold = iDistThreshold + 40
+            elseif ((tLZTeamData[M28Map.subrefMexCountByTech][1] or 0) + (tLZTeamData[M28Map.subrefMexCountByTech][2] or 0) + (tLZTeamData[M28Map.subrefMexCountByTech][3] or 0)) >= tLZData[M28Map.subrefLZOrWZMexCount] and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.01 and not(HaveLowPower(iTeam)) then iDistThreshold = iDistThreshold + 40
             end
             local tbConsideredZone = {}
             for iEntry, tSubtable in tLZData[M28Map.subrefOtherLandAndWaterZonesByDistance] do

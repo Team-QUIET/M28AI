@@ -7731,7 +7731,8 @@ function GetACUOrder(aiBrain, oACU)
             bProceedWithLogic = false
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oACU[refbDoingInitialBuildOrder]='..tostring(oACU[refbDoingInitialBuildOrder] or false)..'; bProceedWithLogic='..tostring(bProceedWithLogic or false)..'; Is table of enemy units for this LZ empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]))) end
-        if bProceedWithLogic and oACU[refiUpgradeCount] >= 3 and not(tLZOrWZTeamData[M28Map.subrefLZbCoreBase]) and not(oACU[M28UnitInfo.refbSpecialMicroActive]) and oACU[reftPreferredUpgrades][1] and oACU:GetBlueprint()[oACU[reftPreferredUpgrades][1]].BuildCostMass <= 10 and not(oACU:IsUnitState('Upgrading')) then
+        local tFirstPrefEnh = oACU[reftPreferredUpgrades] and oACU[reftPreferredUpgrades][1] and oACU:GetBlueprint().Enhancements and oACU:GetBlueprint().Enhancements[oACU[reftPreferredUpgrades][1]]
+        if bProceedWithLogic and oACU[refiUpgradeCount] >= 3 and not(tLZOrWZTeamData[M28Map.subrefLZbCoreBase]) and not(oACU[M28UnitInfo.refbSpecialMicroActive]) and tFirstPrefEnh and (tFirstPrefEnh.BuildCostMass or 1000) <= 10 and not(oACU:IsUnitState('Upgrading')) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Havent got all preferred upgrades') end
             --Are there enemies in the same LZ as the ACU? If so then consider action for these
             local sUpgradeWanted = GetACUUpgradeWanted(oACU, false, tLZOrWZData, tLZOrWZTeamData, iPlateauOrZero)
@@ -9578,7 +9579,7 @@ function SuicideACUIntoSnipeTarget(oACU, oSnipeTarget)
                 --Move to target
                 M28Orders.IssueTrackedMove(oACU, oSnipeTarget:GetPosition(), 3, false, 'ACUSnipM', true)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will move to enemy ACU, enemy ACU position='..repru(oSnipeTarget:GetPosition())..'; Will also consider if we want to ctrlk to kill the target, iDeathNukeRange='..iDeathNukeRange..'; iDeathNukeDamage='..iDeathNukeDamage..'; Target health+shield='..M28UnitInfo.GetUnitCurHealthAndShield(oSnipeTarget)) end
-                if iCurDist < iDeathNukeRange and iCurDist + 6 > iDeathNukeRange and M28UnitInfo.GetUnitCurHealthAndShield(oSnipeTarget) < iDeathNukeDamage and (M28Team.tTeamData[iTeam][M28Team.iTotalTeamCount] > 2 or M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] > 1 or M28Team.tTeamData[oSnipeTarget:GetAIBrain().M28Team][M28Team.refbAssassinationOrSimilar]) then
+                if iCurDist < iDeathNukeRange and iCurDist + 6 > iDeathNukeRange and M28UnitInfo.GetUnitCurHealthAndShield(oSnipeTarget) < iDeathNukeDamage and (M28Team.iTotalTeamCount > 2 or M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] > 1 or M28Team.tTeamData[oSnipeTarget:GetAIBrain().M28Team][M28Team.refbAssassinationOrSimilar]) then
                     --Monitor every tick if we want to ctrlk
                     iTicksBetweenCycle = 1
                     --ctrl-k if enemy is almost about to go outside our range and we want to

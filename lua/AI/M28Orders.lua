@@ -158,8 +158,10 @@ function IssueTrackedClearCommands(oUnit)
 
         --Clear any micro flag if it is time
         if oUnit[M28UnitInfo.refbSpecialMicroActive] then
-            if GetGameTimeSeconds() + 0.02 > oUnit[M28UnitInfo.refiGameTimeToResetMicroActive] then
+            local iResetMicroTime = oUnit[M28UnitInfo.refiGameTimeToResetMicroActive]
+            if iResetMicroTime and iResetMicroTime >= 0 and GetGameTimeSeconds() + 0.02 > iResetMicroTime then
                 oUnit[M28UnitInfo.refiGameTimeToResetMicroActive] = nil
+                oUnit[M28UnitInfo.refbSpecialMicroActive] = false
             end
         end
 
@@ -864,7 +866,7 @@ function IssueTrackedGroundAttack(oUnit, tOrderPosition, iDistanceToReissueOrder
                 end
             end
 
-            if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
+            if not(bAddToExistingQueue) and not(bChangedViaNavigator) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
             oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueGroundAttack, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}, [subrefoOrderUnitTarget] = oOptionalLinkedUnitTarget})
@@ -1419,7 +1421,7 @@ function IssueTrackedTransportLoad(oUnit, oOrderTarget, bAddToExistingQueue, sOp
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'Already have an engineer as the first transport load target='..oOrderTarget[M28Air.refoTransportUnitTryingToLoad].UnitId..M28UnitInfo.GetUnitLifetimeCount(oOrderTarget[M28Air.refoTransportUnitTryingToLoad])..'; Unit state='..M28UnitInfo.GetUnitState(oOrderTarget[M28Air.refoTransportUnitTryingToLoad])) end
             if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oOrderTarget:GetPosition()) >= 5 then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are fairly close to transport, will move engineer towards transport so it is ready to be loaded') end
-                IssueTrackedMove(oUnit, oOrderTarget[M28Air.refoTransportUnitTryingToLoad]:GetPosition(), 3, bAddToExistingQueue, sOptionalOrderDesc..'Mov', bOverrideMicroOrder)
+                IssueTrackedMove(oUnit, oOrderTarget[M28Air.refoTransportUnitTryingToLoad]:GetPosition(), 3, bAddToExistingQueue, (sOptionalOrderDesc or '')..'Mov', bOverrideMicroOrder)
                 bMoveIntoPositionInstead = true
                 --else
                 --bDontUpdateUnitBeingLoaded = true
@@ -1445,7 +1447,7 @@ function IssueTrackedTransportLoad(oUnit, oOrderTarget, bAddToExistingQueue, sOp
                         end
                     end
                 end
-                IssueTrackedMove(oUnit, tMoveTowardsTransportPosition, 3, bAddToExistingQueue, sOptionalOrderDesc..'TMv', bOverrideMicroOrder)
+                IssueTrackedMove(oUnit, tMoveTowardsTransportPosition, 3, bAddToExistingQueue, (sOptionalOrderDesc or '')..'TMv', bOverrideMicroOrder)
                 bMoveIntoPositionInstead = true
                 if bDebugMessages == true then
                     LOG(sFunctionRef..': Are far away from transport so will move towards transport, tMoveTowardsTransportPosition='..repru(tMoveTowardsTransportPosition)..'; Unit position='..repru(oUnit:GetPosition())..'; Transport position='..repru(oOrderTarget:GetPosition()))

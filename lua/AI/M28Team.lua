@@ -1597,6 +1597,28 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
         sreftLREnemyUnitsTableRef = reftoLongRangeEnemyDFUnits
         sLZTeamDataLRUnitsTableRef = M28Map.subrefoNearbyEnemyLongRangeDFThreats
     end
+    local tRecordedZonesByUnit = {}
+    local function RemoveUnitFromRecordedZones(oTrackedUnit)
+        local tZones = tRecordedZonesByUnit[oTrackedUnit]
+        if tZones then
+            for _, tAdjLZTeamData in tZones do
+                local tList = tAdjLZTeamData[sLZTeamDataLRUnitsTableRef]
+                if tList then
+                    for iIdx = table.getn(tList), 1, -1 do
+                        if tList[iIdx] == oTrackedUnit or not(M28UnitInfo.IsUnitValid(tList[iIdx])) then
+                            table.remove(tList, iIdx)
+                        end
+                    end
+                end
+            end
+            tRecordedZonesByUnit[oTrackedUnit] = nil
+        end
+    end
+    local function RecordUnitInZone(oTrackedUnit, tAdjLZTeamData)
+        table.insert(tAdjLZTeamData[sLZTeamDataLRUnitsTableRef], oTrackedUnit)
+        if not(tRecordedZonesByUnit[oTrackedUnit]) then tRecordedZonesByUnit[oTrackedUnit] = {} end
+        table.insert(tRecordedZonesByUnit[oTrackedUnit], tAdjLZTeamData)
+    end
     while M28Utilities.IsTableEmpty(tTeamData[iTeam][sreftLREnemyUnitsTableRef]) == false do
         --Check all units still alive
         iTableSize = table.getn(tTeamData[iTeam][sreftLREnemyUnitsTableRef])
@@ -1606,6 +1628,7 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
 
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unit '..(oUnit.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnit) or 'nil')..'; Is unit valid='..tostring(M28UnitInfo.IsUnitValid(oUnit))) end
             if not(M28UnitInfo.IsUnitValid(oUnit)) then
+                RemoveUnitFromRecordedZones(oUnit)
                 table.remove(tTeamData[iTeam][sreftLREnemyUnitsTableRef], iCurEntry)
             else
                 if oUnit:GetFractionComplete() >= 0.95 then
@@ -1617,6 +1640,7 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No change in units zone from last time we ran so dont need to do anything further') end
                     else
                         --has changed - remove from previous entries if it had any
+                        RemoveUnitFromRecordedZones(oUnit)
                         if (oUnit[sreftiLastPlateauAndZone][2] or 0) > 0 then
                             --Remove previous entries if was land zone
                             if (oUnit[sreftiLastPlateauAndZone][1] or 0) > 0 then
@@ -1691,7 +1715,7 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
                                                 end
                                                 if bInclude then
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just added adjacent zone unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' to table of long range threats for zone '..iAdjacentLZ..' on plateau '..iPlateauOrZero..'; Dist to closest friendly base='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZTeamData[M28Map.reftClosestFriendlyBase], oUnit:GetPosition())) end
-                                                    table.insert(tAdjLZTeamData[sLZTeamDataLRUnitsTableRef], oUnit)
+                                                    RecordUnitInZone(oUnit, tAdjLZTeamData)
                                                 end
                                             end
                                         end
@@ -1719,7 +1743,7 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
                                                 end
                                                 if bInclude then
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just added adjacent zone unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' to table of long range threats for zone '..iAdjacentLZ..' on iAdjacentPlateau='..iAdjacentPlateau..'; Dist to closest friendly base='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZTeamData[M28Map.reftClosestFriendlyBase], oUnit:GetPosition())) end
-                                                    table.insert(tAdjLZTeamData[sLZTeamDataLRUnitsTableRef], oUnit)
+                                                    RecordUnitInZone(oUnit, tAdjLZTeamData)
                                                     if bDebugMessages == true then
                                                         local tAdjLZData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iAdjacentLZ]
                                                         LOG(sFunctionRef..': Just added adjacent zone unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' to table of long range threats for zone '..iAdjacentLZ..' on plateau '..iPlateauOrZero..'; Dist between midpoints='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZData[M28Map.subrefMidpoint], tAdjLZData[M28Map.subrefMidpoint])..'; Unit dist to adjLZData midpoint='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZData[M28Map.subrefMidpoint], oUnit:GetPosition())..'; Dist to closest friendly base='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZTeamData[M28Map.reftClosestFriendlyBase], oUnit:GetPosition()))
@@ -1762,7 +1786,7 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
                                         end
                                         if bInclude then
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just added unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' to table of long range threats for zone '..iAdjLZOrWZ..' on plateau '..iAdjPlateau..'; base iPlateauOrZero='..iPlateauOrZero..'; Dist between midpoints='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZData[M28Map.subrefMidpoint], tLZOrWZData[M28Map.subrefMidpoint])..'; Unit dist to adjLZData midpoint='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZData[M28Map.subrefMidpoint], oUnit:GetPosition())..'; Dist to closest friendly base='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZTeamData[M28Map.reftClosestFriendlyBase], oUnit:GetPosition())) end
-                                            table.insert(tAdjLZTeamData[sLZTeamDataLRUnitsTableRef], oUnit)
+                                            RecordUnitInZone(oUnit, tAdjLZTeamData)
                                         end
                                     else
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': straight line dist is too far away so wont record') end
@@ -2211,7 +2235,18 @@ function AssignUnitToLandZoneOrPond(aiBrain, oUnit, bAlreadyUpdatedPosition, bAl
                                 local iPlateauOrZero, iLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(tAssignmentPosition)
                                 if iPlateauOrZero > 0 and iLandOrWaterZone > 0 then
                                     local tLZTeamData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone][M28Map.subrefLZTeamData][aiBrain.M28Team]
-                                    table.insert(tLZTeamData[M28Map.subreftoEnemyTMD], oUnit)
+                                    local tEnemyTMD = tLZTeamData[M28Map.subreftoEnemyTMD]
+                                    local bAlreadyRecordedTMD = false
+                                    for iIdx = table.getn(tEnemyTMD), 1, -1 do
+                                        if not(M28UnitInfo.IsUnitValid(tEnemyTMD[iIdx])) then
+                                            table.remove(tEnemyTMD, iIdx)
+                                        elseif tEnemyTMD[iIdx] == oUnit then
+                                            bAlreadyRecordedTMD = true
+                                        end
+                                    end
+                                    if not(bAlreadyRecordedTMD) then
+                                        table.insert(tEnemyTMD, oUnit)
+                                    end
                                 end
                             elseif EntityCategoryContains(M28UnitInfo.refCategoryProtectFromTML * categories.STRUCTURE, oUnit.UnitId) then
                                 local iPlateauOrZero, iLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(tAssignmentPosition)
@@ -2317,6 +2352,12 @@ function AssignUnitToLandZoneOrPond(aiBrain, oUnit, bAlreadyUpdatedPosition, bAl
                                         local bAlreadyRecorded = false
                                         local iTeam = aiBrain.M28Team
                                         if M28Utilities.IsTableEmpty(tTeamData[iTeam][reftoNonM28ConstructingExpAndT3Navy]) == false then
+                                            for _, oRecorded in tTeamData[iTeam][reftoNonM28ConstructingExpAndT3Navy] do
+                                                if oRecorded == oUnit then
+                                                    bAlreadyRecorded = true
+                                                    break
+                                                end
+                                            end
                                         elseif not(tTeamData[iTeam][reftoNonM28ConstructingExpAndT3Navy]) then tTeamData[iTeam][reftoNonM28ConstructingExpAndT3Navy] = {}
                                         end
                                         if not(bAlreadyRecorded) then
@@ -6352,7 +6393,7 @@ function SnipeOverseer(iTeam)
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
-    while true do
+    while tTeamData[iTeam] and (tTeamData[iTeam][subrefiActiveM28BrainCount] or 0) > 0 do
         M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         WaitSeconds(1)
         M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)

@@ -7586,6 +7586,8 @@ function QueueReclaimPath(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlatea
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Sorted '..iSortedCount..' reclaim targets into localized path') end
 
+    --Clear any prior reclaim path tracking before assigning a new path so old props are not pinned
+    ClearReclaimPathTracking(oEngineer, iTeam)
     --Mark all sorted reclaim as assigned to this engineer
     oEngineer[reftAssignedReclaimPath] = {}
     for _, oReclaim in ipairs(tSortedReclaim) do
@@ -16735,8 +16737,8 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
             local iCurZoneThreatThatOutrangesUs
             local iCurZoneThreatThatWeOutrange
             local iCurZoneThreatCap
-                iCurZoneThreatCap = (tCurLZTeamData[M28Map.subrefLZThreatAllyMobileDFTotal] or 0) + (tCurLZTeamData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
             local function UpdateEnemyThreatsByRange(tCurLZTeamData)
+                iCurZoneThreatCap = (tCurLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tCurLZTeamData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
                 if iCurZoneThreatCap > 0 then
                     iCurZoneThreatThatOutrangesUs = 0
                     iCurZoneThreatThatWeOutrange = 0

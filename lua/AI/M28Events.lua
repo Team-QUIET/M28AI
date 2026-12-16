@@ -779,6 +779,27 @@ function OnUnitDeath(oUnit)
                             end
                         end
 
+                        --Prune dead unit from per-team remembered ground AA tables and any covering TMD's covered-unit list
+                        if oUnit.EntityId and EntityCategoryContains(M28UnitInfo.refCategoryGroundAA, oUnit.UnitId) then
+                            for iTeamIdx = 1, M28Team.iTotalTeamCount do
+                                local tKnownAA = M28Team.tTeamData[iTeamIdx] and M28Team.tTeamData[iTeamIdx][M28Team.reftoKnownGroundAA]
+                                if tKnownAA and tKnownAA[oUnit.EntityId] then
+                                    tKnownAA[oUnit.EntityId] = nil
+                                end
+                            end
+                        end
+                        if oUnit[M28Building.reftTMDCoveringThisUnit] then
+                            for _, oCoveringTMD in oUnit[M28Building.reftTMDCoveringThisUnit] do
+                                local tCovered = oCoveringTMD and oCoveringTMD[M28Building.reftUnitsCoveredByThisTMD]
+                                if tCovered then
+                                    for iIdx = table.getn(tCovered), 1, -1 do
+                                        if tCovered[iIdx] == oUnit or not(M28UnitInfo.IsUnitValid(tCovered[iIdx])) then
+                                            table.remove(tCovered, iIdx)
+                                        end
+                                    end
+                                end
+                            end
+                        end
                         --Fixed shields
                         if M28Utilities.IsTableEmpty(oUnit[M28Building.reftoUnitsCoveredByShield]) == false then
                             M28Building.UpdateShieldCoverageOfUnits(oUnit, true)
@@ -1902,7 +1923,7 @@ function ProjectileFiredAtGunship(oTarget, oProjectile)
         if oCurProjectile:BeenDestroyed() then
             table.remove(oTarget[M28UnitInfo.reftoEnemyProjectiles], iCurProjectile)
         else
-            iTotalDamage = iTotalDamage + (oCurProjectile.DamageData.DamageAmount or 'nil')
+            iTotalDamage = iTotalDamage + ((oCurProjectile.DamageData and oCurProjectile.DamageData.DamageAmount) or 0)
         end
     end
 

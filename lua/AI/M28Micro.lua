@@ -238,7 +238,7 @@ function GetBombTarget(weapon, projectile)
 
                 -- how many seconds until the bomb hits the target in xz-space
                 local time = dist.pos / dist.vel
-                if time == 0 then return acc end
+                if time == 0 then return target.pos end
 
                 -- find out where the target will be at that point in time (it could be moving)
                 target.tpos = {target.pos[1] + time * target.vel[1], 0, target.pos[3] + time * target.vel[3]}
@@ -2510,7 +2510,6 @@ end
 function MoveLandUnitNearACU(oUnit, oACU)
     --If we are on the same island/plateau as the ACU then will move towards it, switching to attack-move once close
     if M28UnitInfo.IsUnitValid(oUnit) and M28UnitInfo.IsUnitValid(oACU) then
-        TrackTemporaryUnitMicro(oUnit, 0, nil, true) --i.e. still want to dodge t1 arti shots
         local sPathingRef
         if EntityCategoryContains(categories.HOVER, oUnit.UnitId) then sPathingRef = M28Map.refPathingTypeHover
         elseif (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) > 0 then sPathingRef = M28Map.refPathingTypeAmphibious
@@ -2518,6 +2517,7 @@ function MoveLandUnitNearACU(oUnit, oACU)
         end
         local iNavUtilsWanted = NavUtils.GetLabel(sPathingRef, oUnit:GetPosition())
         if NavUtils.GetLabel(sPathingRef, oACU:GetPosition()) == iNavUtilsWanted then
+            TrackTemporaryUnitMicro(oUnit, 0, nil, true) --i.e. still want to dodge t1 arti shots
             --Focus down ACU
             M28UnitInfo.SetUnitWeaponTargetPriorities(oUnit, M28UnitInfo.refWeaponPriorityExpSnipeACU, false)
             local tMovePosition

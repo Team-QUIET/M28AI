@@ -2536,7 +2536,7 @@ function UpdateAllRecordedUnitsFollowingTeamChange(tbOptionalVariableToBeTrue)
                     if M28Utilities.IsTableEmpty(tiUnitsToRemove) == false then
                         local iToRemoveTotal = table.getn(tiUnitsToRemove)
                         for iCurRemoval = iToRemoveTotal, 1, -1 do
-                            table.remove(tiUnitsToRemove, tiUnitsToRemove[iCurRemoval])
+                            table.remove(M28Team.tTeamData[iTeam][M28Team.reftoCampaignNeutralUnitsNotRecorded], tiUnitsToRemove[iCurRemoval])
                         end
                     end
                 end
