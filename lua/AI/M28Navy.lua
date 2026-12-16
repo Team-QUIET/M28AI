@@ -528,9 +528,12 @@ function UpdateIfWaterZoneWantsSupport(tWZTeamData, bWantCombatSupport)
 end
 
 function RemoveUnitFromAnyExistingLandOrWaterZoneItWasPreviouslyTravelingTo(oUnit, sRefForTableOfTravelingUnits)
+    if not(oUnit) then return end
     local iExistingWZ = oUnit[refiWZToMoveTo]
     local tiExistingPlateauAndLZ = oUnit[M28Land.reftiPlateauAndLZToMoveTo]
-    local iTeam = oUnit:GetAIBrain().M28Team
+    local oBrain = oUnit.GetAIBrain and oUnit:GetAIBrain()
+    local iTeam = oBrain and oBrain.M28Team
+    if not(iTeam) then return end
     if iExistingWZ then
         local tExistingWZTeamData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iExistingWZ]][M28Map.subrefPondWaterZones][iExistingWZ][M28Map.subrefWZTeamData][iTeam]
         if M28Utilities.IsTableEmpty(tExistingWZTeamData[sRefForTableOfTravelingUnits]) == false then
@@ -559,6 +562,7 @@ end
 
 function GetUnitToTravelToWaterZone(oUnit, iTargetPond, iTargetWaterZone, subrefWZTUnitTypeTravelingHere)
     --Intended for non-engineer units (engineers are handled separately)
+    if not(M28UnitInfo.IsUnitValid(oUnit)) then return false end
     local sFunctionRef = 'GetUnitToTravelToLandZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
 
