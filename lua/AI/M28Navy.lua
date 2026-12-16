@@ -635,13 +635,13 @@ function ManageAllWaterZones(aiBrain, iTeam)
         RefreshWaterRallyPoints(iTeam, iPond)
         local bAlreadyUsingFrigatesAsScouts = M28Team.tTeamData[iTeam][M28Team.subrefbUseFrigatesAsScoutsByPond][iPond]
         local bHaveCoreWZWithAdjacentEnemies = false
-        if M28Utilities.IsTableEmpty(tPondSubtable[M28Map.subrefPondWaterZones]) == false then
+        if tPondSubtable[M28Map.subrefPondWaterZones] ~= nil and next(tPondSubtable[M28Map.subrefPondWaterZones]) ~= nil then
             for iWaterZone, tWZData in tPondSubtable[M28Map.subrefPondWaterZones] do
                 local tWZTeamData = tWZData[M28Map.subrefWZTeamData][iTeam]
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iPond='..iPond..'; iWaterZone='..iWaterZone..'; Is table of enemey units empty='..tostring(((tWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tWZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; Is table of friendly units empty='..tostring(((tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil))) end
                 --First check all units in here are alive
                 local bHasEnemy = ((tWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil)
-                local bHasEnemyAir = M28Utilities.IsTableEmpty(tWZTeamData[M28Map.reftWZEnemyAirUnits]) == false
+                local bHasEnemyAir = ((tWZTeamData[M28Map.reftWZEnemyAirUnits]) ~= nil and next(tWZTeamData[M28Map.reftWZEnemyAirUnits]) ~= nil)
                 local bHasAlly = ((tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil)
                 if bHasEnemy then
                     iCurCycleRefreshCount = iCurCycleRefreshCount + 1
@@ -2581,13 +2581,17 @@ end
 function GetNavalOpportunityForce(tUnits)
     local tForce = {surface = 0, anti = 0, aa = 0, frigates = 0, long = 0}
     local fnUnitThreat = type(M28UnitInfo.GetUnitCombatThreat) == 'function' and M28UnitInfo.GetUnitCombatThreat
+    local fnUnitAirThreat = type(M28UnitInfo.GetUnitAirThreat) == 'function' and M28UnitInfo.GetUnitAirThreat
     for _, oUnit in tUnits do
-        local iThreat = fnUnitThreat and fnUnitThreat(oUnit) or M28UnitInfo.GetCombatThreatRating({oUnit})
-        if (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 or (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 then tForce.surface = tForce.surface + iThreat end
+        local iDF = oUnit[M28UnitInfo.refiDFRange] or 0
+        local iIF = oUnit[M28UnitInfo.refiIndirectRange] or 0
+        if iDF > 0 or iIF > 0 then
+            tForce.surface = tForce.surface + (fnUnitThreat and fnUnitThreat(oUnit) or M28UnitInfo.GetCombatThreatRating({oUnit}))
+        end
         tForce.anti = tForce.anti + (fnUnitThreat and fnUnitThreat(oUnit, false, false, false, true) or M28UnitInfo.GetCombatThreatRating({oUnit}, false, false, false, true))
-        tForce.aa = tForce.aa + M28UnitInfo.GetAirThreatLevel({oUnit}, false, false, true)
+        tForce.aa = tForce.aa + (fnUnitAirThreat and fnUnitAirThreat(oUnit, false, false, true) or M28UnitInfo.GetAirThreatLevel({oUnit}, false, false, true))
         if EntityCategoryContains(M28UnitInfo.refCategoryFrigate, oUnit.UnitId) then tForce.frigates = tForce.frigates + 1
-        elseif math.max(oUnit[M28UnitInfo.refiDFRange] or 0, oUnit[M28UnitInfo.refiIndirectRange] or 0) >= iLongRangeCruiserDestroyerThreshold then tForce.long = tForce.long + 1 end
+        elseif (iDF > iIF and iDF or iIF) >= iLongRangeCruiserDestroyerThreshold then tForce.long = tForce.long + 1 end
     end
     return tForce
 end
@@ -2597,19 +2601,31 @@ function GetNavalRouteEnemies(iPond, iTeam)
     local aiBrain = M28Team.GetFirstActiveM28Brain(iTeam)
     local fnUnitThreat = type(M28UnitInfo.GetUnitCombatThreat) == 'function' and M28UnitInfo.GetUnitCombatThreat
     local function Include(tData)
-        for _, oUnit in tData[M28Map.subrefTEnemyUnits] or {} do
+        local tEnemyList = tData[M28Map.subrefTEnemyUnits]
+        if not(tEnemyList) then return end
+        for _, oUnit in tEnemyList do
             if not(tSeen[oUnit]) then
                 tSeen[oUnit] = true
-                local tPosition = GetNavalKnownPosition(oUnit, iTeam, aiBrain)
-                if tPosition then
-                    local iSurface = fnUnitThreat and fnUnitThreat(oUnit, true) or M28UnitInfo.GetCombatThreatRating({oUnit}, true)
-                    local iAnti = fnUnitThreat and fnUnitThreat(oUnit, true, false, false, true) or M28UnitInfo.GetCombatThreatRating({oUnit}, true, false, false, true)
-                    local bSub = EntityCategoryContains(M28UnitInfo.refCategorySubmarine, oUnit.UnitId)
-                    local iRange = math.max(oUnit[M28UnitInfo.refiDFRange] or 0, oUnit[M28UnitInfo.refiIndirectRange] or 0, oUnit[M28UnitInfo.refiAntiNavyRange] or 0)
-                    if math.max(iSurface, iAnti) > 0 and iRange > 0 then
-                        local iResponse = 0
-                        if EntityCategoryContains(categories.MOBILE, oUnit.UnitId) then iResponse = math.min(45, (oUnit:GetBlueprint().Physics.MaxSpeed or 0) * 10) end
-                        table.insert(tEnemies, {position = tPosition, range = iRange, response = iResponse, surface = math.max(iSurface, iAnti), sub = bSub and math.max(iSurface, iAnti) or 0})
+                local iDF = oUnit[M28UnitInfo.refiDFRange] or 0
+                local iIF = oUnit[M28UnitInfo.refiIndirectRange] or 0
+                local iAN = oUnit[M28UnitInfo.refiAntiNavyRange] or 0
+                local iRange = iDF > iIF and iDF or iIF
+                if iAN > iRange then iRange = iAN end
+                if iRange > 0 then
+                    local tPosition = GetNavalKnownPosition(oUnit, iTeam, aiBrain)
+                    if tPosition then
+                        local iSurface = fnUnitThreat and fnUnitThreat(oUnit, true) or M28UnitInfo.GetCombatThreatRating({oUnit}, true)
+                        local iAnti = fnUnitThreat and fnUnitThreat(oUnit, true, false, false, true) or M28UnitInfo.GetCombatThreatRating({oUnit}, true, false, false, true)
+                        local iMaxThreat = iSurface > iAnti and iSurface or iAnti
+                        if iMaxThreat > 0 then
+                            local bSub = EntityCategoryContains(M28UnitInfo.refCategorySubmarine, oUnit.UnitId)
+                            local iResponse = 0
+                            if EntityCategoryContains(categories.MOBILE, oUnit.UnitId) then
+                                local oBP = (__blueprints and oUnit.UnitId and __blueprints[oUnit.UnitId]) or oUnit:GetBlueprint()
+                                iResponse = math.min(45, (oBP and oBP.Physics and oBP.Physics.MaxSpeed or 0) * 10)
+                            end
+                            table.insert(tEnemies, {position = tPosition, range = iRange, response = iResponse, surface = iMaxThreat, sub = bSub and iMaxThreat or 0})
+                        end
                     end
                 end
             end
@@ -2687,6 +2703,169 @@ local function GetNavalEnemyIndex(tEnemies)
 end
 
 
+local function EvaluateStaticNavalEdge(tStatic, iPond, iTeam, tEnemies)
+    local tPondZones = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones]
+    local tRoute = {path = tStatic.path, length = tStatic.length, surface = 0, anti = 0, aa = 0, unknown = 0}
+    local tStaticZones = tStatic.zones
+    for i = 1, tStatic.zoneCount do
+        local iZone = tStaticZones[i]
+        local tZone = tPondZones[iZone]
+        if tZone[M28Map.subrefbPacifistArea] then return nil end
+        local tData = tZone[M28Map.subrefWZTeamData][iTeam]
+        local iAA = (tData[M28Map.refiEnemyAirToGroundThreat] or 0) * 0.8
+        if iAA > tRoute.aa then tRoute.aa = iAA end
+        local tAdjZones = tZone[M28Map.subrefWZAdjacentWaterZones]
+        if tAdjZones and tAdjZones[1] then
+            for _, iAdjacent in tAdjZones do
+                local tAdjacent = tPondZones[iAdjacent][M28Map.subrefWZTeamData][iTeam]
+                local iAdjAA = (tAdjacent[M28Map.refiEnemyAirToGroundThreat] or 0) * 0.4
+                if iAdjAA > tRoute.aa then tRoute.aa = iAdjAA end
+            end
+        end
+        local iConfidence = M28Intel.GetZoneIntelConfidence(tData, iTeam, 5)
+        if M28Intel.GetIntelConfidenceLevel(iConfidence) == M28Intel.refiIntelLow then
+            if 150 > tRoute.unknown then tRoute.unknown = 150 end
+            M28Intel.RequestPriorityNavalScouting(iPond, iZone, iTeam, M28Intel.iArmyDestinationScoutBoost)
+        end
+    end
+    local tEnemyIndex = GetNavalEnemyIndex(tEnemies)
+    if tEnemyIndex then
+        local iAllMinX, iAllMaxX, iAllMinZ, iAllMaxZ = tEnemyIndex.minX, tEnemyIndex.maxX, tEnemyIndex.minZ, tEnemyIndex.maxZ
+        if tStatic.minX <= iAllMaxX and tStatic.maxX >= iAllMinX and tStatic.minZ <= iAllMaxZ and tStatic.maxZ >= iAllMinZ then
+            local tSeenEnemies = {}
+            local tSegments = tStatic.segments
+            for i = 1, tStatic.segCount do
+                local seg = tSegments[i]
+                if seg.minX <= iAllMaxX and seg.maxX >= iAllMinX and seg.minZ <= iAllMaxZ and seg.maxZ >= iAllMinZ then
+                    local ax, az, dx, dz, iLenSq = seg.ax, seg.az, seg.dx, seg.dz, seg.lenSq
+                    for _, tCell in tEnemyIndex.cells do
+                        if seg.minX <= tCell.maxX and seg.maxX >= tCell.minX and seg.minZ <= tCell.maxZ and seg.maxZ >= tCell.minZ then
+                            for _, tItem in tCell.items do
+                                local tEnemy = tItem.enemy
+                                if not(tSeenEnemies[tEnemy]) then
+                                    local ex, ez = tItem.px, tItem.pz
+                                    local iFrac = 0
+                                    if iLenSq > 0 then
+                                        iFrac = ((ex - ax) * dx + (ez - az) * dz) / iLenSq
+                                        if iFrac < 0 then iFrac = 0 elseif iFrac > 1 then iFrac = 1 end
+                                    end
+                                    local rx = ex - ax - dx * iFrac
+                                    local rz = ez - az - dz * iFrac
+                                    if rx * rx + rz * rz <= tItem.reachSq then
+                                        tSeenEnemies[tEnemy] = true
+                                        tRoute.surface = tRoute.surface + tEnemy.surface * 1.35
+                                        tRoute.anti = tRoute.anti + tEnemy.sub * 1.35
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    tRoute.surface = tRoute.surface + tRoute.unknown
+    tRoute.anti = tRoute.anti + tRoute.unknown
+    return tRoute
+end
+
+local function BuildStaticNavalEdge(tStart, tEnd, iPond)
+    local tPath
+    local iDx0, iDz0 = tStart[1] - tEnd[1], tStart[3] - tEnd[3]
+    if iDx0 * iDx0 + iDz0 * iDz0 <= 1 then tPath = {tEnd}
+    else tPath = NavUtils.PathTo(M28Map.refPathingTypeNavy, tStart, tEnd) end
+    if not(tPath) or not(tPath[1]) then return false end
+    local tLast = tPath[table.getn(tPath)]
+    local iDxE, iDzE = tLast[1] - tEnd[1], tLast[3] - tEnd[3]
+    if iDxE * iDxE + iDzE * iDzE > 64 then return false end
+    local tiPondByWZ = M28Map.tiPondByWaterZone
+    local rPlay = type(M28Map.rMapPlayableArea) == 'table' and M28Map.rMapPlayableArea or nil
+    local iPlayX0, iPlayZ0, iPlayX1, iPlayZ1
+    if rPlay then iPlayX0, iPlayZ0, iPlayX1, iPlayZ1 = rPlay[1], rPlay[2], rPlay[3], rPlay[4] end
+    local tWZBySeg = type(M28Map.tWaterZoneBySegment) == 'table' and M28Map.tWaterZoneBySegment or nil
+    local rPot = tWZBySeg and type(M28Map.rMapPotentialPlayableArea) == 'table' and M28Map.rMapPotentialPlayableArea or nil
+    local iSegSize = rPot and type(M28Map.iLandZoneSegmentSize) == 'number' and M28Map.iLandZoneSegmentSize or nil
+    local iInvSegSize = iSegSize and (1 / iSegSize) or nil
+    local iPotX0 = rPot and rPot[1] or 0
+    local iPotZ0 = rPot and rPot[2] or 0
+    local MathFloor = math.floor
+    local tSample = {0, 0, 0}
+    local tPrevious = tStart
+    local tSeenZones, tZonesList, iZoneCount = {}, {}, 0
+    local tSegments, iSegCount = {}, 0
+    local iLength = 0
+    local iAllMinX, iAllMaxX, iAllMinZ, iAllMaxZ
+    local iLastZone = nil
+    for iPathIdx, tPosition in tPath do
+        local ax, az = tPrevious[1], tPrevious[3]
+        local bx, bz = tPosition[1], tPosition[3]
+        local dx, dz = bx - ax, bz - az
+        local iLengthSquared = dx * dx + dz * dz
+        local iDistance = math.sqrt(iLengthSquared)
+        iLength = iLength + iDistance
+        local iSteps = math.max(1, math.ceil(iDistance / 20))
+        local iFirstStep = iPathIdx == 1 and 0 or 1
+        for iStep = iFirstStep, iSteps do
+            local iFraction = iStep / iSteps
+            local sx = ax + dx * iFraction
+            local sz = az + dz * iFraction
+            if rPlay then
+                if sx <= iPlayX0 or sx >= iPlayX1 or sz <= iPlayZ0 or sz >= iPlayZ1 then return false end
+            end
+            local iZone
+            if iInvSegSize then
+                local tRow = tWZBySeg[MathFloor((sx - iPotX0) * iInvSegSize) + 1]
+                iZone = tRow and tRow[MathFloor((sz - iPotZ0) * iInvSegSize) + 1]
+            else
+                tSample[1] = sx
+                tSample[3] = sz
+                iZone = M28Map.GetWaterZoneFromPosition(tSample)
+            end
+            if not(iZone) or tiPondByWZ[iZone] ~= iPond then return false end
+            if not(rPlay) then
+                tSample[1] = sx
+                tSample[3] = sz
+                if not(M28Conditions.IsLocationInPlayableArea(tSample)) then return false end
+            end
+            if iZone ~= iLastZone then
+                iLastZone = iZone
+                if not(tSeenZones[iZone]) then
+                    tSeenZones[iZone] = true
+                    iZoneCount = iZoneCount + 1
+                    tZonesList[iZoneCount] = iZone
+                end
+            end
+        end
+        local sMinX = ax < bx and ax or bx
+        local sMaxX = ax > bx and ax or bx
+        local sMinZ = az < bz and az or bz
+        local sMaxZ = az > bz and az or bz
+        if not(iAllMinX) then
+            iAllMinX, iAllMaxX, iAllMinZ, iAllMaxZ = sMinX, sMaxX, sMinZ, sMaxZ
+        else
+            if sMinX < iAllMinX then iAllMinX = sMinX end
+            if sMaxX > iAllMaxX then iAllMaxX = sMaxX end
+            if sMinZ < iAllMinZ then iAllMinZ = sMinZ end
+            if sMaxZ > iAllMaxZ then iAllMaxZ = sMaxZ end
+        end
+        iSegCount = iSegCount + 1
+        tSegments[iSegCount] = {ax = ax, az = az, dx = dx, dz = dz, lenSq = iLengthSquared, minX = sMinX, maxX = sMaxX, minZ = sMinZ, maxZ = sMaxZ}
+        tPrevious = tPosition
+    end
+    return {
+        path = tPath,
+        length = iLength,
+        zones = tZonesList,
+        zoneCount = iZoneCount,
+        segments = tSegments,
+        segCount = iSegCount,
+        minX = iAllMinX or tStart[1],
+        maxX = iAllMaxX or tStart[1],
+        minZ = iAllMinZ or tStart[3],
+        maxZ = iAllMaxZ or tStart[3],
+    }
+end
+
 function EvaluateNavalOpportunityPath(tStart, tEnd, iPond, iTeam, tEnemies, tPath)
     -- Never infer success from a cached zone list: PathTo must return a real complete path.
     if not(tPath) then
@@ -2705,10 +2884,17 @@ function EvaluateNavalOpportunityPath(tStart, tEnd, iPond, iTeam, tEnemies, tPat
     local rPlay = type(M28Map.rMapPlayableArea) == 'table' and M28Map.rMapPlayableArea or nil
     local iPlayX0, iPlayZ0, iPlayX1, iPlayZ1
     if rPlay then iPlayX0, iPlayZ0, iPlayX1, iPlayZ1 = rPlay[1], rPlay[2], rPlay[3], rPlay[4] end
+    local tWZBySeg = type(M28Map.tWaterZoneBySegment) == 'table' and M28Map.tWaterZoneBySegment or nil
+    local rPot = tWZBySeg and type(M28Map.rMapPotentialPlayableArea) == 'table' and M28Map.rMapPotentialPlayableArea or nil
+    local iSegSize = rPot and type(M28Map.iLandZoneSegmentSize) == 'number' and M28Map.iLandZoneSegmentSize or nil
+    local iInvSegSize = iSegSize and (1 / iSegSize) or nil
+    local iPotX0 = rPot and rPot[1] or 0
+    local iPotZ0 = rPot and rPot[2] or 0
+    local MathFloor = math.floor
     local tEnemyIndex = GetNavalEnemyIndex(tEnemies)
     local tSample = {0, 0, 0}
     local iLastZone = nil
-    for _, tPosition in tPath do
+    for iPathIdx, tPosition in tPath do
         local ax, az = tPrevious[1], tPrevious[3]
         local bx, bz = tPosition[1], tPosition[3]
         local dx, dz = bx - ax, bz - az
@@ -2717,18 +2903,29 @@ function EvaluateNavalOpportunityPath(tStart, tEnd, iPond, iTeam, tEnemies, tPat
         tRoute.length = tRoute.length + iDistance
         -- Sample long path segments as well as nodes; a choke may lie between nodes.
         local iSteps = math.max(1, math.ceil(iDistance / 20))
-        for iStep = 0, iSteps do
+        local iFirstStep = iPathIdx == 1 and 0 or 1
+        for iStep = iFirstStep, iSteps do
             local iFraction = iStep / iSteps
             local sx = ax + dx * iFraction
             local sz = az + dz * iFraction
             if rPlay then
                 if sx <= iPlayX0 or sx >= iPlayX1 or sz <= iPlayZ0 or sz >= iPlayZ1 then return nil end
             end
-            tSample[1] = sx
-            tSample[3] = sz
-            local iZone = M28Map.GetWaterZoneFromPosition(tSample)
+            local iZone
+            if iInvSegSize then
+                local tRow = tWZBySeg[MathFloor((sx - iPotX0) * iInvSegSize) + 1]
+                iZone = tRow and tRow[MathFloor((sz - iPotZ0) * iInvSegSize) + 1]
+            else
+                tSample[1] = sx
+                tSample[3] = sz
+                iZone = M28Map.GetWaterZoneFromPosition(tSample)
+            end
             if not(iZone) or tiPondByWZ[iZone] ~= iPond then return nil end
-            if not(rPlay) and not(M28Conditions.IsLocationInPlayableArea(tSample)) then return nil end
+            if not(rPlay) then
+                tSample[1] = sx
+                tSample[3] = sz
+                if not(M28Conditions.IsLocationInPlayableArea(tSample)) then return nil end
+            end
             if iZone ~= iLastZone then
                 iLastZone = iZone
                 local tZone = tPondZones[iZone]
@@ -2904,7 +3101,25 @@ ComputeNavalOpportunityRoute = function(tStart, tEnd, iPond, iTeam, tEnemies, tE
                     tEdge = tEdgeCache[iCurrent][iAdjacent]
                 end
                 if tEdge == nil then
-                    tEdge = EvaluateNavalOpportunityPath(tFrom, tTo, iPond, iTeam, tEnemies) or false
+                    if bCache and rawget(_G, 'GetGameTick') ~= nil then
+                        local tPond = M28Map.tPondDetails[iPond]
+                        local tStaticEdges = tPond.M28StaticNavalEdges
+                        if not(tStaticEdges) then tStaticEdges = {}; tPond.M28StaticNavalEdges = tStaticEdges end
+                        local tStaticRow = tStaticEdges[iCurrent]
+                        if not(tStaticRow) then tStaticRow = {}; tStaticEdges[iCurrent] = tStaticRow end
+                        local tStatic = tStaticRow[iAdjacent]
+                        if tStatic == nil then
+                            tStatic = BuildStaticNavalEdge(tFrom, tTo, iPond)
+                            tStaticRow[iAdjacent] = tStatic
+                        end
+                        if tStatic then
+                            tEdge = EvaluateStaticNavalEdge(tStatic, iPond, iTeam, tEnemies) or false
+                        else
+                            tEdge = false
+                        end
+                    else
+                        tEdge = EvaluateNavalOpportunityPath(tFrom, tTo, iPond, iTeam, tEnemies) or false
+                    end
                     if bCache then tEdgeCache[iCurrent][iAdjacent] = tEdge end
                 end
                 if tEdge then
@@ -2956,25 +3171,40 @@ end
 
 function SelectNavalOpportunityUnits(tPool, tDemand, tReserve)
     local tSelected, tRemaining = {}, {}
-    local tForce = {surface = 0, anti = 0, aa = 0}
+    local tForce = {surface = 0, anti = 0, aa = 0, frigates = 0, long = 0}
+    local tLeft = {surface = 0, anti = 0, aa = 0, frigates = 0, long = 0}
+    local fnUnitThreat = type(M28UnitInfo.GetUnitCombatThreat) == 'function' and M28UnitInfo.GetUnitCombatThreat
+    local fnUnitAirThreat = type(M28UnitInfo.GetUnitAirThreat) == 'function' and M28UnitInfo.GetUnitAirThreat
     for _, oUnit in tPool do
-        local tUnit = GetNavalOpportunityForce({oUnit})
-        if (tForce.surface < tDemand.surface and tUnit.surface > 0) or (tForce.anti < tDemand.anti and tUnit.anti > 0) or (tForce.aa < tDemand.aa and tUnit.aa > 0) then
+        local iDF = oUnit[M28UnitInfo.refiDFRange] or 0
+        local iIF = oUnit[M28UnitInfo.refiIndirectRange] or 0
+        local uSurf = (iDF > 0 or iIF > 0) and (fnUnitThreat and fnUnitThreat(oUnit) or M28UnitInfo.GetCombatThreatRating({oUnit})) or 0
+        local uAnti = fnUnitThreat and fnUnitThreat(oUnit, false, false, false, true) or M28UnitInfo.GetCombatThreatRating({oUnit}, false, false, false, true)
+        local uAA = fnUnitAirThreat and fnUnitAirThreat(oUnit, false, false, true) or M28UnitInfo.GetAirThreatLevel({oUnit}, false, false, true)
+        local bFrig = EntityCategoryContains(M28UnitInfo.refCategoryFrigate, oUnit.UnitId)
+        local bLong = not(bFrig) and (iDF > iIF and iDF or iIF) >= iLongRangeCruiserDestroyerThreshold
+        if (tForce.surface < tDemand.surface and uSurf > 0) or (tForce.anti < tDemand.anti and uAnti > 0) or (tForce.aa < tDemand.aa and uAA > 0) then
             table.insert(tSelected, oUnit)
-            tForce.surface = tForce.surface + tUnit.surface; tForce.anti = tForce.anti + tUnit.anti; tForce.aa = tForce.aa + tUnit.aa
-        else table.insert(tRemaining, oUnit) end
+            tForce.surface = tForce.surface + uSurf; tForce.anti = tForce.anti + uAnti; tForce.aa = tForce.aa + uAA
+            if bFrig then tForce.frigates = tForce.frigates + 1 elseif bLong then tForce.long = tForce.long + 1 end
+        else
+            table.insert(tRemaining, oUnit)
+            tLeft.surface = tLeft.surface + uSurf; tLeft.anti = tLeft.anti + uAnti; tLeft.aa = tLeft.aa + uAA
+            if bFrig then tLeft.frigates = tLeft.frigates + 1 elseif bLong then tLeft.long = tLeft.long + 1 end
+        end
     end
     if tForce.surface < tDemand.surface or tForce.anti < tDemand.anti or tForce.aa < tDemand.aa then return nil end
-    local tLeft = GetNavalOpportunityForce(tRemaining)
-    local tChosen = GetNavalOpportunityForce(tSelected)
-    local tTotal = GetNavalOpportunityForce(tPool)
+    local iTotalLong = tForce.long + tLeft.long
+    local iTotalFrig = tForce.frigates + tLeft.frigates
+    local iTotalAnti = tForce.anti + tLeft.anti
+    local iTotalAA = tForce.aa + tLeft.aa
     -- A screen and its heavy support are indivisible unless both detachments retain a screen.
-    if tTotal.long > 0 and tTotal.frigates >= 3 and ((tChosen.long > 0 and tChosen.frigates < 3) or (tLeft.long > 0 and tLeft.frigates < 3)) then
-        tSelected, tRemaining, tLeft = tPool, {}, {surface = 0, anti = 0, aa = 0}
+    if iTotalLong > 0 and iTotalFrig >= 3 and ((tForce.long > 0 and tForce.frigates < 3) or (tLeft.long > 0 and tLeft.frigates < 3)) then
+        tSelected, tRemaining, tLeft = tPool, {}, {surface = 0, anti = 0, aa = 0, frigates = 0, long = 0}
     end
     if tLeft.surface < tReserve.surface or tLeft.anti < tReserve.anti or tLeft.aa < tReserve.aa then return nil end
     -- Do not peel the only ASW/AA capability away from a substantial remaining surface force.
-    if tLeft.surface > 0 and ((tTotal.anti > 0 and tLeft.anti == 0) or (tTotal.aa > 0 and tLeft.aa == 0)) then
+    if tLeft.surface > 0 and ((iTotalAnti > 0 and tLeft.anti == 0) or (iTotalAA > 0 and tLeft.aa == 0)) then
         if tReserve.surface > 0 or tReserve.anti > 0 or tReserve.aa > 0 then return nil end
         return tPool
     end
