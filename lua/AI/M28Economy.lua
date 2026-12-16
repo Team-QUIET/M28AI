@@ -118,6 +118,23 @@ end
 local iQuietNormalT2MexCategory = M28UnitInfo.refCategoryT2Mex - iQuietT25MexCategory
 local iQuietNormalT3MexCategory = M28UnitInfo.refCategoryT3Mex - iQuietT35MexCategory
 
+local tiQuietMexTierByUnitId = {}
+local tbQuietMexCanUpgradeByUnitId = {}
+
+local function CanQuietMexUnitUpgrade(oMex)
+    local sUnitId = oMex and oMex.UnitId
+    if type(sUnitId) == 'string' then
+        local bCached = tbQuietMexCanUpgradeByUnitId[sUnitId]
+        if bCached ~= nil then return bCached end
+        local oBP = (__blueprints and __blueprints[sUnitId]) or (oMex.GetBlueprint and oMex:GetBlueprint())
+        local bCanUpgrade = not(((oBP and oBP.General and oBP.General.UpgradesTo or '') == ''))
+        tbQuietMexCanUpgradeByUnitId[sUnitId] = bCanUpgrade
+        return bCanUpgrade
+    end
+    local oBP = oMex and oMex.GetBlueprint and oMex:GetBlueprint()
+    return not(((oBP and oBP.General and oBP.General.UpgradesTo or '') == ''))
+end
+
 local function GetNormalisedMexUnitId(oMexOrUnitId)
     if type(oMexOrUnitId) == 'string' then
         return string.lower(oMexOrUnitId)
@@ -127,14 +144,24 @@ local function GetNormalisedMexUnitId(oMexOrUnitId)
 end
 
 function GetQuietMexProgressionTier(oMexOrUnitId)
+    local sRawId = type(oMexOrUnitId) == 'string' and oMexOrUnitId or (oMexOrUnitId and oMexOrUnitId.UnitId)
+    if type(sRawId) == 'string' then
+        local iCached = tiQuietMexTierByUnitId[sRawId]
+        if iCached ~= nil then return iCached end
+    end
     local sUnitId = GetNormalisedMexUnitId(oMexOrUnitId)
     if not(sUnitId) then return nil end
-    if tbQuietT25MexUnitIds[sUnitId] then return refiMexQuietTierT25
-    elseif tbQuietT35MexUnitIds[sUnitId] then return refiMexQuietTierT35
-    elseif EntityCategoryContains(categories.TECH3, sUnitId) then return refiMexQuietTierT3
-    elseif EntityCategoryContains(categories.TECH2, sUnitId) then return refiMexQuietTierT2
+    local iTier
+    if tbQuietT25MexUnitIds[sUnitId] then iTier = refiMexQuietTierT25
+    elseif tbQuietT35MexUnitIds[sUnitId] then iTier = refiMexQuietTierT35
+    elseif EntityCategoryContains(categories.TECH3, sUnitId) then iTier = refiMexQuietTierT3
+    elseif EntityCategoryContains(categories.TECH2, sUnitId) then iTier = refiMexQuietTierT2
+    else iTier = M28UnitInfo.GetUnitTechLevel(oMexOrUnitId)
     end
-    return M28UnitInfo.GetUnitTechLevel(oMexOrUnitId)
+    if type(sRawId) == 'string' and iTier ~= nil then
+        tiQuietMexTierByUnitId[sRawId] = iTier
+    end
+    return iTier
 end
 
 function GetQuietMexCategoryForProgressionTier(iTier)
@@ -249,7 +276,7 @@ local function GetQuietClusterConstructedMexCount(iTeam, iTier, tOptionalCluster
         local tMexes = oBrain:GetListOfUnits(M28UnitInfo.refCategoryMex, false, true)
         if M28Utilities.IsTableEmpty(tMexes) == false then
             for _, oMex in tMexes do
-                if M28UnitInfo.IsUnitValid(oMex) and oMex:GetFractionComplete() == 1 and GetQuietMexProgressionTier(oMex) == iTier and not(((oMex:GetBlueprint().General.UpgradesTo or '') == '')) and DoesQuietClusterIncludeMex(iTeam, oMex, tOptionalClusterContext) then
+                if M28UnitInfo.IsUnitValid(oMex) and oMex:GetFractionComplete() == 1 and GetQuietMexProgressionTier(oMex) == iTier and CanQuietMexUnitUpgrade(oMex) and DoesQuietClusterIncludeMex(iTeam, oMex, tOptionalClusterContext) then
                     iMexCount = iMexCount + 1
                 end
             end
@@ -903,8 +930,8 @@ function ShouldAllowMexRecoveryUpgradeStart(iTeam, iLocalActiveMexUpgrades, oOpt
     return false
 end
 
-function ShouldDelayMexUpgradeForQuietTierOrder(oMex, iTeam, tOptionalClusterContext)
-    local tGateState = GetQuietMexTierGateState(iTeam, oMex, tOptionalClusterContext)
+function ShouldDelayMexUpgradeForQuietTierOrder(oMex, iTeam, tOptionalClusterContext, tOptionalSelectionScan)
+    local tGateState = GetQuietMexTierGateState(iTeam, oMex, tOptionalClusterContext, tOptionalSelectionScan)
     if not(tGateState.bBlocked) then return false end
 
     local _, iCurrentMexUpgradeCount = GetCurrentMexUpgradeValueAndCount(iTeam)
@@ -4361,6 +4388,7 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
 
                                     local tQuietClusterContext
                                     tQuietClusterContext = GetQuietMexClusterContext(iTeam, oJustBuilt)
+                                    local tQuietMexSelectionScan = {}
                                     if iMexTechLevel <= 2 then
                                         local iOutstandingQuietTier = GetLowestOutstandingQuietMexTier(iTeam, tQuietClusterContext)
                                         local iParallelQuietTier = GetAllowedQuietParallelMexTier(iTeam, iOutstandingQuietTier, tQuietClusterContext)
@@ -4410,7 +4438,7 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
                                                             tMexOfCategory = EntityCategoryFilterDown(iMexCategory, tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                                                             if M28Utilities.IsTableEmpty(tMexOfCategory) == false then
                                                                 for iMex, oMex in tMexOfCategory do
-                                                                    if M28UnitInfo.IsUnitValid(oMex) and oMex:GetFractionComplete() == 1 and not(oMex:IsUnitState('Upgrading')) and not(oMex:IsUnitState('BeingUpgraded')) and not(ShouldDelayMexUpgradeForQuietTierOrder(oMex, iTeam, tQuietClusterContext)) then
+                                                                    if M28UnitInfo.IsUnitValid(oMex) and oMex:GetFractionComplete() == 1 and not(oMex:IsUnitState('Upgrading')) and not(oMex:IsUnitState('BeingUpgraded')) and not(ShouldDelayMexUpgradeForQuietTierOrder(oMex, iTeam, tQuietClusterContext, tQuietMexSelectionScan)) then
                                                                         UpgradeUnit(oMex, true)
                                                                         bAlreadyUpgraded = true
                                                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will upgrade mex in adj zone P'..iPlateauOrZero..'Z'..iAdjLZ..', oMex='..oMex.UnitId..M28UnitInfo.GetUnitLifetimeCount(oMex)) end
@@ -4426,7 +4454,7 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
                                     end
                                     if M28Utilities.IsTableEmpty(tMexOfCategory) and iMexTechLevel <= 2 then
                                         local bGetT3Mex = false
-                                        local tQuietGateState = GetQuietMexTierGateState(iTeam, oJustBuilt, tQuietClusterContext)
+                                        local tQuietGateState = GetQuietMexTierGateState(iTeam, oJustBuilt, tQuietClusterContext, tQuietMexSelectionScan)
                                         bGetT3Mex = tQuietGateState.bTimedOut and GetQuietMexProgressionTier(oJustBuilt) == refiMexQuietTierT25
                                         if not(bGetT3Mex) and bDebugMessages == true and tQuietGateState.iOutstandingTier then
                                             M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Wont open a fresh T3 mex start because Quiet gate is still owned by tier '..tQuietGateState.iOutstandingTier..' in this cluster')
@@ -4451,7 +4479,7 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try and find a mex to upgrade, is M28Utilities.IsTableEmpty(tMexOfCategory)='..tostring(M28Utilities.IsTableEmpty(tMexOfCategory))) end
                                     if M28Utilities.IsTableEmpty(tMexOfCategory) == false and not(bAlreadyUpgraded) then
                                         for iMex, oMex in tMexOfCategory do
-                                            if M28UnitInfo.IsUnitValid(oMex) and oMex:GetFractionComplete() == 1 and not(oMex:IsUnitState('Upgrading')) and not(oMex:IsUnitState('BeingUpgraded')) and not(oMex == oJustBuilt) and not(oMex == oOptionalEngineer) and not((oMex:GetBlueprint().General.UpgradesTo or '') == '') and not(ShouldDelayMexUpgradeForQuietTierOrder(oMex, iTeam, tQuietClusterContext)) then
+                                            if M28UnitInfo.IsUnitValid(oMex) and oMex:GetFractionComplete() == 1 and not(oMex:IsUnitState('Upgrading')) and not(oMex:IsUnitState('BeingUpgraded')) and not(oMex == oJustBuilt) and not(oMex == oOptionalEngineer) and not((oMex:GetBlueprint().General.UpgradesTo or '') == '') and not(ShouldDelayMexUpgradeForQuietTierOrder(oMex, iTeam, tQuietClusterContext, tQuietMexSelectionScan)) then
                                                 bAlreadyUpgraded = true
                                                 UpgradeUnit(oMex, true)
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will upgrade the mex '..oMex.UnitId..M28UnitInfo.GetUnitLifetimeCount(oMex)..' as have just compelted a mex upgrade in this zone') end
