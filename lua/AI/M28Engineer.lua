@@ -5145,50 +5145,84 @@ end
 function GetEngineerWorkThreat(oEngineer, tStart, tFinish, tZoneTeamData, bWater, bEscape)
     local aiBrain = oEngineer:GetAIBrain()
     local iTeam = aiBrain.M28Team
-    local tLists = {}
-    if tZoneTeamData then table.insert(tLists, tZoneTeamData) end
-    for _, tPosition in {tStart, tFinish} do
-        local iPlateau, iZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(tPosition)
-        local tZone
-        if iPlateau and iPlateau > 0 then
-            tZone = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iZone]
-            if tZone then table.insert(tLists, tZone[M28Map.subrefLZTeamData][iTeam]) end
-        elseif iZone and M28Map.tiPondByWaterZone[iZone] then
-            tZone = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iZone]][M28Map.subrefPondWaterZones][iZone]
-            if tZone then table.insert(tLists, tZone[M28Map.subrefWZTeamData][iTeam]) end
-        end
-    end
+    local iArmyIndex = aiBrain:GetArmyIndex()
     local tSeen, tThreats = {}, {}
+    local tVisitedZones = {}
     local bStaticThreat = false
     local oClosest, tClosestPosition, iClosest = nil, nil, 100000
-    local dx, dz = tFinish[1] - tStart[1], tFinish[3] - tStart[3]
+    local sx, sz = tStart[1], tStart[3]
+    local fx, fz = tFinish[1], tFinish[3]
+    local dx, dz = fx - sx, fz - sz
     local iLengthSquared = dx * dx + dz * dz
-    for _, tData in tLists do
-        for _, sRef in {M28Map.subrefTEnemyUnits, M28Map.reftoNearestDFEnemies, M28Map.reftoNearestCombatEnemies, M28Map.subrefoNearbyEnemyLongRangeDFThreats} do
-            for _, oEnemy in (tData[sRef] or {}) do
-                if not(tSeen[oEnemy]) and M28UnitInfo.IsUnitValid(oEnemy) and not(oEnemy:IsUnitState('Attached')) and IsEnemy(aiBrain:GetArmyIndex(), oEnemy:GetAIBrain():GetArmyIndex()) then
-                    tSeen[oEnemy] = true
+    local iSegMinX = sx < fx and sx or fx
+    local iSegMaxX = sx > fx and sx or fx
+    local iSegMinZ = sz < fz and sz or fz
+    local iSegMaxZ = sz > fz and sz or fz
+    local bCheckAntiNavy = bWater and not(EntityCategoryContains(categories.HOVER, oEngineer.UnitId))
+
+    local function ScanUnitList(tUnitList)
+        if not(tUnitList) then return end
+        for _, oEnemy in tUnitList do
+            if not(tSeen[oEnemy]) and M28UnitInfo.IsUnitValid(oEnemy) then
+                tSeen[oEnemy] = true
+                local iRange = math.max(oEnemy[M28UnitInfo.refiDFRange] or 0, oEnemy[M28UnitInfo.refiIndirectRange] or 0)
+                if bCheckAntiNavy then iRange = math.max(iRange, oEnemy[M28UnitInfo.refiAntiNavyRange] or 0) end
+                if iRange > 0 and not(oEnemy:IsUnitState('Attached')) and oEnemy:GetFractionComplete() == 1
+                        and IsEnemy(iArmyIndex, oEnemy:GetAIBrain():GetArmyIndex()) then
                     local tKnown = oEnemy[M28UnitInfo.reftLastKnownPositionByTeam]
                     local tPosition = tKnown and tKnown[iTeam]
                     if M28UnitInfo.CanSeeUnit(aiBrain, oEnemy, false) then tPosition = oEnemy:GetPosition() end
-                    local iRange = math.max(oEnemy[M28UnitInfo.refiDFRange] or 0, oEnemy[M28UnitInfo.refiIndirectRange] or 0)
-                    if bWater and not(EntityCategoryContains(categories.HOVER, oEngineer.UnitId)) then iRange = math.max(iRange, oEnemy[M28UnitInfo.refiAntiNavyRange] or 0) end
-                    if tPosition and iRange > 0 and oEnemy:GetFractionComplete() == 1 then
-                        local iAlong = 0
-                        if iLengthSquared > 0 then iAlong = math.max(0, math.min(1, ((tPosition[1]-tStart[1])*dx + (tPosition[3]-tStart[3])*dz)/iLengthSquared)) end
-                        local x, z = tStart[1]+iAlong*dx-tPosition[1], tStart[3]+iAlong*dz-tPosition[3]
-                        local iClearance = math.sqrt(x*x+z*z)-iRange
-                        local bMovingAway = bEscape and iLengthSquared > 0 and iAlong == 0
-                        if iClearance < 8 and not(bMovingAway) then
-                            table.insert(tThreats, oEnemy)
-                            if not(EntityCategoryContains(categories.MOBILE, oEnemy.UnitId)) then bStaticThreat = true end
-                            if iClearance < iClosest then oClosest, tClosestPosition, iClosest = oEnemy, tPosition, iClearance end
+                    if tPosition then
+                        local ex, ez = tPosition[1], tPosition[3]
+                        local iThresh = iRange + 8
+                        if ex >= iSegMinX - iThresh and ex <= iSegMaxX + iThresh
+                                and ez >= iSegMinZ - iThresh and ez <= iSegMaxZ + iThresh then
+                            local iAlong = 0
+                            if iLengthSquared > 0 then
+                                iAlong = ((ex - sx) * dx + (ez - sz) * dz) / iLengthSquared
+                                if iAlong < 0 then iAlong = 0 elseif iAlong > 1 then iAlong = 1 end
+                            end
+                            local bMovingAway = bEscape and iLengthSquared > 0 and iAlong == 0
+                            if not(bMovingAway) then
+                                local x, z = sx + iAlong * dx - ex, sz + iAlong * dz - ez
+                                local iDistSq = x * x + z * z
+                                if iDistSq < iThresh * iThresh then
+                                    local iClearance = math.sqrt(iDistSq) - iRange
+                                    table.insert(tThreats, oEnemy)
+                                    if not(EntityCategoryContains(categories.MOBILE, oEnemy.UnitId)) then bStaticThreat = true end
+                                    if iClearance < iClosest then oClosest, tClosestPosition, iClosest = oEnemy, tPosition, iClearance end
+                                end
+                            end
                         end
                     end
                 end
             end
         end
     end
+
+    local function ScanZoneTeamData(tData)
+        if not(tData) or tVisitedZones[tData] then return end
+        tVisitedZones[tData] = true
+        ScanUnitList(tData[M28Map.subrefTEnemyUnits])
+        ScanUnitList(tData[M28Map.reftoNearestDFEnemies])
+        ScanUnitList(tData[M28Map.reftoNearestCombatEnemies])
+        ScanUnitList(tData[M28Map.subrefoNearbyEnemyLongRangeDFThreats])
+    end
+
+    local function ScanPositionZone(tPosition)
+        local iPlateau, iZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(tPosition)
+        if iPlateau and iPlateau > 0 then
+            local tZone = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iZone]
+            if tZone then ScanZoneTeamData(tZone[M28Map.subrefLZTeamData][iTeam]) end
+        elseif iZone and M28Map.tiPondByWaterZone[iZone] then
+            local tZone = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iZone]][M28Map.subrefPondWaterZones][iZone]
+            if tZone then ScanZoneTeamData(tZone[M28Map.subrefWZTeamData][iTeam]) end
+        end
+    end
+
+    if tZoneTeamData then ScanZoneTeamData(tZoneTeamData) end
+    ScanPositionZone(tStart)
+    if iLengthSquared > 0 then ScanPositionZone(tFinish) end
     if not(oClosest) then return nil end
     if iLengthSquared < 1 and not(bStaticThreat) and not(bWater) then
         local tCover = {}
@@ -7488,21 +7522,32 @@ function QueueReclaimPath(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlatea
         return false
     end
 
-    --Filter reclaim to valid targets
-    local tValidReclaim = {}
+    --Filter reclaim to valid targets without running NavUtils.GetTerrainLabel on thousands of
+    --distant props up front; verify plateau lazily only when a candidate can beat the best pick.
+    local tRemainingReclaim = {}
+    local tRemainingX = {}
+    local tRemainingZ = {}
+    local tRemainingMass = {}
+    local tPlateauVerified = {}
+    local iRemainingCount = 0
     local iEngiPlateau = NavUtils.GetTerrainLabel(M28Map.refPathingTypeHover, tEngiPos)
+    local bHasMeaningfulMass = false
     for _, oReclaim in tAllReclaim do
-        if oReclaim.CachePosition and not(oReclaim:BeenDestroyed()) then
+        local tRecPos = oReclaim.CachePosition
+        if tRecPos and not(oReclaim:BeenDestroyed()) then
             --Check if we can add another engineer to this reclaim
             local iCurrentEngineers = GetReclaimEngineerCount(iTeam, oReclaim)
             local iMaxEngineers = GetMaxEngineersForReclaim(oReclaim)
 
             if iCurrentEngineers < iMaxEngineers then
-                --Include both mass and energy reclaim (rocks and trees)
-                --Check we can path to it
-                local iReclaimPlateau = NavUtils.GetTerrainLabel(M28Map.refPathingTypeHover, oReclaim.CachePosition)
-                if iReclaimPlateau == iEngiPlateau then
-                    table.insert(tValidReclaim, oReclaim)
+                iRemainingCount = iRemainingCount + 1
+                tRemainingReclaim[iRemainingCount] = oReclaim
+                tRemainingX[iRemainingCount] = tRecPos[1]
+                tRemainingZ[iRemainingCount] = tRecPos[3]
+                local iMass = oReclaim.MaxMassReclaim or 0
+                tRemainingMass[iRemainingCount] = iMass
+                if not(bHasMeaningfulMass) and iMass >= iMeaningfulMassThreshold then
+                    bHasMeaningfulMass = true
                 end
             elseif bDebugMessages == true then
                 LOG(sFunctionRef..': Reclaim at max engineers ('..iCurrentEngineers..'/'..iMaxEngineers..')')
@@ -7510,62 +7555,73 @@ function QueueReclaimPath(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlatea
         end
     end
 
-    if table.getn(tValidReclaim) == 0 then
+    if iRemainingCount == 0 then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No valid reclaim targets after filtering') end
         M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return false
     end
 
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Found '..table.getn(tValidReclaim)..' valid reclaim targets') end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Found '..iRemainingCount..' candidate reclaim targets') end
+
+    local function IsRemainingOnEngiPlateau(iIdx)
+        local bOk = tPlateauVerified[iIdx]
+        if bOk == nil then
+            bOk = (NavUtils.GetTerrainLabel(M28Map.refPathingTypeHover, tRemainingReclaim[iIdx].CachePosition) == iEngiPlateau)
+            tPlateauVerified[iIdx] = bOk
+        end
+        return bOk
+    end
 
     local tSortedReclaim = {}
-    local tRemainingReclaim = {}
-    local iRemainingCount = 0
-    for i, oReclaim in ipairs(tValidReclaim) do
-        tRemainingReclaim[i] = oReclaim
-        iRemainingCount = iRemainingCount + 1
-    end
-
     local tCurrentPos = {tEngiPos[1], tEngiPos[2], tEngiPos[3]}
+    local cx, cz = tCurrentPos[1], tCurrentPos[3]
     local iSortedCount = 0
     local iMaxDistBetweenRocks = 80
-    local bUseMassAnchor = not(bWantEnergyNotMass)
-
-    if bWantEnergyNotMass then
-        for i = 1, iRemainingCount do
-            if (tRemainingReclaim[i].MaxMassReclaim or 0) >= iMeaningfulMassThreshold then
-                bUseMassAnchor = true
-                break
-            end
-        end
-    end
+    local iMaxDistBetweenRocksSq = iMaxDistBetweenRocks * iMaxDistBetweenRocks
+    local bUseMassAnchor = not(bWantEnergyNotMass) or bHasMeaningfulMass
 
     while iRemainingCount > 0 and iSortedCount < iMaxReclaimCount do
         local iBestIdx = nil
-        local iBestDist = nil
+        local iBestDistSq = nil
         local iBestMassValue = nil
 
         if iSortedCount == 0 and bUseMassAnchor then
             -- Start on the best local mass target, then keep the rest of the path nearest-neighbor.
             for i = 1, iRemainingCount do
-                local oReclaim = tRemainingReclaim[i]
-                local iMassValue = oReclaim.MaxMassReclaim or 0
-                local iDist = math.max(1, M28Utilities.GetDistanceBetweenPositions(tCurrentPos, oReclaim.CachePosition))
-                if iMassValue > 0 and ((not(iBestMassValue)) or iMassValue > iBestMassValue or (iMassValue == iBestMassValue and iDist < iBestDist)) then
-                    iBestMassValue = iMassValue
-                    iBestDist = iDist
-                    iBestIdx = i
+                local iMassValue = tRemainingMass[i]
+                if iMassValue > 0 and tPlateauVerified[i] ~= false then
+                    if not(iBestMassValue) or iMassValue >= iBestMassValue then
+                        local dx = cx - tRemainingX[i]
+                        local dz = cz - tRemainingZ[i]
+                        local iDistSq = dx * dx + dz * dz
+                        if iDistSq < 1 then iDistSq = 1 end
+                        if (not(iBestMassValue) or iMassValue > iBestMassValue or iDistSq < iBestDistSq)
+                                and IsRemainingOnEngiPlateau(i) then
+                            iBestMassValue = iMassValue
+                            iBestDistSq = iDistSq
+                            iBestIdx = i
+                        end
+                    end
                 end
             end
         end
 
         if not(iBestIdx) then
+            local bEnforceBox = (iSortedCount > 0)
             for i = 1, iRemainingCount do
-                local oReclaim = tRemainingReclaim[i]
-                local iDist = math.max(1, M28Utilities.GetDistanceBetweenPositions(tCurrentPos, oReclaim.CachePosition))
-                if not(iBestDist) or iDist < iBestDist then
-                    iBestDist = iDist
-                    iBestIdx = i
+                if tPlateauVerified[i] ~= false then
+                    local dx = cx - tRemainingX[i]
+                    local dz = cz - tRemainingZ[i]
+                    if not(bEnforceBox) or (dx >= -iMaxDistBetweenRocks and dx <= iMaxDistBetweenRocks and dz >= -iMaxDistBetweenRocks and dz <= iMaxDistBetweenRocks) then
+                        local iDistSq = dx * dx + dz * dz
+                        if iDistSq < 1 then iDistSq = 1 end
+                        if (not(iBestDistSq) or iDistSq < iBestDistSq)
+                                and (not(bEnforceBox) or iDistSq <= iMaxDistBetweenRocksSq)
+                                and IsRemainingOnEngiPlateau(i) then
+                            iBestDistSq = iDistSq
+                            iBestIdx = i
+                        end
+                    end
                 end
             end
         end
@@ -7573,17 +7629,24 @@ function QueueReclaimPath(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlatea
         if not(iBestIdx) then break end
 
         local oBest = tRemainingReclaim[iBestIdx]
-        local iDistToBest = M28Utilities.GetDistanceBetweenPositions(tCurrentPos, oBest.CachePosition)
-        if iSortedCount > 0 and iDistToBest > iMaxDistBetweenRocks then
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Best rock is '..iDistToBest..' away, max allowed='..iMaxDistBetweenRocks..', stopping path') end
-            break
-        end
-
         if not(IsEngineerWorkRouteSafe(oEngineer, tCurrentPos, oBest.CachePosition, tLZOrWZTeamData, bIsWaterZone)) then break end
         table.insert(tSortedReclaim, oBest)
         iSortedCount = iSortedCount + 1
         tCurrentPos = oBest.CachePosition
-        table.remove(tRemainingReclaim, iBestIdx)
+        cx, cz = tCurrentPos[1], tCurrentPos[3]
+        -- Swap-pop O(1) removal avoids shifting thousands of prop entries per path stop.
+        if iBestIdx ~= iRemainingCount then
+            tRemainingReclaim[iBestIdx] = tRemainingReclaim[iRemainingCount]
+            tRemainingX[iBestIdx] = tRemainingX[iRemainingCount]
+            tRemainingZ[iBestIdx] = tRemainingZ[iRemainingCount]
+            tRemainingMass[iBestIdx] = tRemainingMass[iRemainingCount]
+            tPlateauVerified[iBestIdx] = tPlateauVerified[iRemainingCount]
+        end
+        tRemainingReclaim[iRemainingCount] = nil
+        tRemainingX[iRemainingCount] = nil
+        tRemainingZ[iRemainingCount] = nil
+        tRemainingMass[iRemainingCount] = nil
+        tPlateauVerified[iRemainingCount] = nil
         iRemainingCount = iRemainingCount - 1
     end
 
