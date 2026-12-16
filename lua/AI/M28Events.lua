@@ -1124,6 +1124,32 @@ function OnUnitDeath(oUnit)
                                 oUnit[M28UnitInfo.refbNonM28ExpConstruction] = false
                             end
                         end
+                        -- Release heavy M28 reference tables on dead units so any transient
+                        -- pointer to a dead unit cannot transitively retain past waves or orders.
+                        if oUnit.M28MAAZoneAssignment then
+                            M28Land.ReleaseMAAZoneAssignment(oUnit)
+                        end
+                        if oUnit[M28Engineer.reftAssignedReclaimPath] then
+                            local oDeadBrain = GetEntityBrain(oUnit)
+                            if oDeadBrain and oDeadBrain.M28Team then
+                                M28Engineer.ClearReclaimPathTracking(oUnit, oDeadBrain.M28Team)
+                            else
+                                oUnit[M28Engineer.reftAssignedReclaimPath] = nil
+                            end
+                        end
+                        oUnit.M28LandObjective = nil
+                        oUnit.M28LandObjectiveArrival = nil
+                        oUnit.M28LandAssemblyRoute = nil
+                        oUnit.M28LandAssemblyComplete = nil
+                        oUnit.M28AssemblyOrder = nil
+                        oUnit.M28LandTacticalMove = nil
+                        oUnit.M28NavalObjective = nil
+                        oUnit.M28WaterTransit = nil
+                        oUnit.M28WaterRegroupProgress = nil
+                        oUnit[M28Orders.reftiLastOrders] = nil
+                        oUnit[M28Building.reftUnitsCoveredByThisTMD] = nil
+                        oUnit[M28Building.reftTerrainBlockedTargets] = nil
+                        oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId] = nil
                     end
                 end
             end

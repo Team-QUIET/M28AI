@@ -601,15 +601,24 @@ function ReuseLandObjectiveFailure(tCache, tUnits, tLayers, tDefenses, iForce, i
     for sLayer, _ in tCache.layers or {} do if not(tLayers[sLayer]) then bUnchanged = false end end
     tCache.force, tCache.x, tCache.z, tCache.layers = iForce, tOrigin[1], tOrigin[3], tLayers
     tCache.risks = tCache.risks or {}
-    if tCache.riskCount ~= table.getn(tDefenses) then bUnchanged = false end
-    tCache.riskCount = table.getn(tDefenses)
-    for i, tRisk in tDefenses do
+    local iRiskCount = table.getn(tDefenses)
+    if tCache.riskCount ~= iRiskCount then bUnchanged = false end
+    tCache.riskCount = iRiskCount
+    for i = 1, iRiskCount do
+        local tRisk = tDefenses[i]
+        -- Store primitive EntityId when present so failure caches never pin dead unit tables.
+        local vUnitKey = tRisk.unit and tRisk.unit.EntityId or tRisk.unit
         local tOld = tCache.risks[i]
-        if not(tOld) or tOld.unit ~= tRisk.unit or tOld.x ~= tRisk.position[1] or tOld.z ~= tRisk.position[3]
+        if not(tOld) or tOld.unit ~= vUnitKey or tOld.x ~= tRisk.position[1] or tOld.z ~= tRisk.position[3]
                 or tOld.range ~= tRisk.range or tOld.minimum ~= tRisk.minimum then bUnchanged = false end
         if not(tOld) then tOld = {}; tCache.risks[i] = tOld end
-        tOld.unit, tOld.x, tOld.z, tOld.range, tOld.minimum = tRisk.unit, tRisk.position[1], tRisk.position[3], tRisk.range, tRisk.minimum
+        tOld.unit, tOld.x, tOld.z, tOld.range, tOld.minimum = vUnitKey, tRisk.position[1], tRisk.position[3], tRisk.range, tRisk.minimum
     end
+    local iOldRiskSize = table.getn(tCache.risks)
+    if iOldRiskSize > iRiskCount then
+        for i = iRiskCount + 1, iOldRiskSize do tCache.risks[i] = nil end
+    end
+    tCache.time = GetGameTimeSeconds()
     tCache.zones = tCache.zones or {}
     for iZone, tZone in M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones] do
         local tData = tZone[M28Map.subrefLZTeamData][iTeam]
@@ -946,7 +955,13 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
             end
         end
     end
-    if tFailureCache then tFailureCache.failed = not(tBest) and not(bPathUnavailable) end
+    if tFailureCache then
+        tFailureCache.failed = not(tBest) and not(bPathUnavailable)
+        if not(tFailureCache.failed) then
+            tFailureCache.risks = nil
+            tFailureCache.riskCount = 0
+        end
+    end
     return tBest
 end
 
@@ -1001,6 +1016,8 @@ function UpdateLandObjectiveProgress(tGroup)
         local tGoal = tRequest and (tGroup.retreatRendezvous and tRequest.retreatPosition or tRequest.position)
         if not(tGoal) or M28Utilities.GetDistanceBetweenPositions(tGoal,tGroup.path[table.getn(tGroup.path)]) > 18 then
             tGroup.cancelled = true
+            tGroup.defenses = nil
+            tGroup.admitted = nil
             return false
         end
         tGroup.arrivalDeadline = math.min(tGroup.arrivalDeadline,GetLandCommanderSupportDeadline(tGroup.commander,tRequest,tGroup.retreatRendezvous))
@@ -1022,6 +1039,8 @@ function UpdateLandObjectiveProgress(tGroup)
             -- A moving peer cannot keep a physically stalled member committed.
             if (tPoint or not(tGroup.assembly)) and iNow >= (tProgress.untilTime or iPreviousExpiry) then
                 tGroup.cancelled = true
+                tGroup.defenses = nil
+                tGroup.admitted = nil
                 return false
             end
             tProgress.untilTime = tProgress.untilTime or iPreviousExpiry
@@ -1035,6 +1054,10 @@ function UpdateLandObjectiveProgress(tGroup)
         if iNow+iArrival > tGroup.arrivalDeadline then tGroup.cancelled = true end
     end
     if not(bActive) or not(tGroup.assembly) and iNow >= tGroup.untilTime then tGroup.cancelled = true end
+    if tGroup.cancelled then
+        tGroup.defenses = nil
+        tGroup.admitted = nil
+    end
     return not(tGroup.cancelled)
 end
 
@@ -14979,6 +15002,55 @@ function ShouldRetreatLandArtillery(oUnit)
 end
 
 
+local function PruneStaleLandZoneCaches(tLZTeamData, iNow)
+    local tContact = tLZTeamData.M28SupportFireContact
+    if tContact and iNow - (tContact.time or 0) >= 5 then
+        tLZTeamData.M28SupportFireContact = nil
+    end
+    local tSearch = tLZTeamData.M28LandObjectiveSearch
+    if tSearch and (not(tSearch.failed) or iNow - (tSearch.time or 0) >= 30) then
+        tLZTeamData.M28LandObjectiveSearch = nil
+    end
+    local tIncoming = tLZTeamData.M28IncomingMAA
+    if tIncoming then
+        local bAny = false
+        for oUnit, tAssignment in tIncoming do
+            if oUnit.M28MAAZoneAssignment == tAssignment and IsMAAZoneAssignmentActive(oUnit) then
+                bAny = true
+            else
+                tIncoming[oUnit] = nil
+            end
+        end
+        if not(bAny) then tLZTeamData.M28IncomingMAA = nil end
+    end
+    local tGroups = tLZTeamData.M28LandSupportGroups
+    if tGroups then
+        local bAny = false
+        for tGroup, _ in tGroups do
+            if tGroup.cancelled or not(UpdateLandObjectiveProgress(tGroup)) then
+                tGroup.defenses = nil
+                tGroup.admitted = nil
+                tGroups[tGroup] = nil
+            else
+                bAny = true
+            end
+        end
+        if not(bAny) then tLZTeamData.M28LandSupportGroups = nil end
+    end
+    local tTML = tLZTeamData[M28Map.subreftoEnemyPotentialTMLTargets]
+    if tTML then
+        for iIdx = table.getn(tTML), 1, -1 do
+            if not(M28UnitInfo.IsUnitValid(tTML[iIdx])) then table.remove(tTML, iIdx) end
+        end
+    end
+    local tTMD = tLZTeamData[M28Map.subreftoEnemyTMD]
+    if tTMD then
+        for iIdx = table.getn(tTMD), 1, -1 do
+            if not(M28UnitInfo.IsUnitValid(tTMD[iIdx])) then table.remove(tTMD, iIdx) end
+        end
+    end
+end
+
 function ManageAllLandZones(aiBrain, iTeam, bIgnoreMinorPlateaus, iCurMinorPlateauCycleRef)
     local sFunctionRef = 'ManageAllLandZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelLand, sFunctionRef)
@@ -15017,25 +15089,31 @@ function ManageAllLandZones(aiBrain, iTeam, bIgnoreMinorPlateaus, iCurMinorPlate
                         LOG(sFunctionRef..': iPlateau='..iPlateau..'; iLandZone='..iLandZone..'; Is table of enemey units empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]))..'; Is table of friendly units empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))..'; GameTime='..GetGameTimeSeconds()..'; Is table of enemy air units empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]))..'; iTeam='..iTeam)
                     end
                     --First check all units in here are alive
-                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                    local bHasEnemy = M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) == false
+                    local bHasEnemyAir = M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == false
+                    local bHasAlly = M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false
+                    if bHasEnemy then
                         iCurCycleRefreshCount = iCurCycleRefreshCount + 1
                         --UpdateUnitPositionsAndLandZone(aiBrain, tUnits,                               iTeam, iRecordedPlateau, iRecordedLandZone, bUseLastKnownPosition, bAreAirUnits, tLZTeamData, bUpdateTimeOfLastEnemyPositionCheck, bAreEnemyUnits)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just ran updateunitpositions for enemy units in this zone') end
                     end
-                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == false then
+                    if bHasEnemyAir then
                         iCurCycleRefreshCount = iCurCycleRefreshCount + 1
                     end
-                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                    if bHasAlly then
                         iCurCycleRefreshCount = iCurCycleRefreshCount + 1
+                    end
+                    if math.mod(iLandZonePass + iLandZone, 10) == 0 then
+                        PruneStaleLandZoneCaches(tLZTeamData, GetGameTimeSeconds())
                     end
 
                     local bActiveZone = tLZTeamData[M28Map.subrefLZbCoreBase]
                         or tLZTeamData[M28Map.subrefLZCoreExpansion]
                         or tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]
                         or tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]
-                        or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) == false
-                        or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == false
-                        or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false
+                        or bHasEnemy
+                        or bHasEnemyAir
+                        or bHasAlly
                     if not(tLZTeamData[refiLastIdleLandZoneRefreshPass]) then
                         --Seed different ages so ordinary zones spread their first idle refresh across five passes.
                         tLZTeamData[refiLastIdleLandZoneRefreshPass] = iLandZonePass - math.mod(iPlateau * 31 + iLandZone, iIdleLandZoneRefreshPasses) - 1

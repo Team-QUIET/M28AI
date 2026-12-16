@@ -324,10 +324,25 @@ function RefreshZonelessAir(iTeam)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+local function PruneInvalidAirUnits(tUnits)
+    if not(tUnits) then return end
+    for iIndex = table.getn(tUnits), 1, -1 do
+        if not(M28UnitInfo.IsUnitValid(tUnits[iIndex])) then
+            table.remove(tUnits, iIndex)
+        end
+    end
+end
+
 function UpdateEnemyAirThreats(iTeam)
     local sFunctionRef = 'UpdateEnemyAirThreats'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelAir, sFunctionRef)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
+    local tTeam = M28Team.tTeamData[iTeam]
+    PruneInvalidAirUnits(tTeam[M28Team.reftoAllEnemyAir])
+    PruneInvalidAirUnits(tTeam[M28Team.reftoEnemyAirAA])
+    PruneInvalidAirUnits(tTeam[M28Team.reftoEnemyAirToGround])
+    PruneInvalidAirUnits(tTeam[M28Team.reftoEnemyTorpBombers])
+    PruneInvalidAirUnits(tTeam[M28Team.reftoEnemyAirOther])
     --Calculate threat ratings
     if bDebugMessages == true then
         LOG(sFunctionRef..': Start of code, gametime='..GetGameTimeSeconds()..'; Is table of enemy air to ground threat empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround])))

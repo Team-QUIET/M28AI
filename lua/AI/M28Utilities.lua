@@ -240,6 +240,10 @@ local M28Conditions = import('/mods/M28AI/lua/AI/M28Conditions.lua')
 
 --Global variables:
 tErrorCountByMessage = {} --WHenever we have an error, then the error message is a key that gets included in this table
+local tsErrorMessageOrder = {}
+local iErrorMessageHead = 1
+local iErrorMessageTail = 0
+local iMaxErrorMessageKeys = 1024
 
 bM28AIInGame = false --true if have M28 AI in the game (used to avoid considering callback logic further)
 
@@ -248,7 +252,18 @@ function ErrorHandler(sErrorMessage, bWarningNotError, bIgnoreCount, iIntervalOv
     --Intended to be put in code wherever a condition isn't met that should be, so can debug it without the code crashing
     --Search for "error " in the log to find both these errors and normal lua errors, while not bringing up warnings
     if sErrorMessage == nil then sErrorMessage = 'Not specified' end
-    local iCount = (tErrorCountByMessage[sErrorMessage] or 0) + 1
+    local iPrev = tErrorCountByMessage[sErrorMessage]
+    if not(iPrev) then
+        if iErrorMessageTail - iErrorMessageHead + 1 >= iMaxErrorMessageKeys then
+            local sOld = tsErrorMessageOrder[iErrorMessageHead]
+            tsErrorMessageOrder[iErrorMessageHead] = nil
+            iErrorMessageHead = iErrorMessageHead + 1
+            if sOld ~= nil then tErrorCountByMessage[sOld] = nil end
+        end
+        iErrorMessageTail = iErrorMessageTail + 1
+        tsErrorMessageOrder[iErrorMessageTail] = sErrorMessage
+    end
+    local iCount = (iPrev or 0) + 1
     tErrorCountByMessage[sErrorMessage] = iCount
     local iInterval = iIntervalOverride or 1
     local bShowError = true

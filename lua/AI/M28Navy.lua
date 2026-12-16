@@ -592,22 +592,37 @@ function ManageAllWaterZones(aiBrain, iTeam)
                 local tWZTeamData = tWZData[M28Map.subrefWZTeamData][iTeam]
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iPond='..iPond..'; iWaterZone='..iWaterZone..'; Is table of enemey units empty='..tostring(M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subrefTEnemyUnits]))..'; Is table of friendly units empty='..tostring(M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) end
                 --First check all units in here are alive
-                if M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                local bHasEnemy = M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subrefTEnemyUnits]) == false
+                local bHasEnemyAir = M28Utilities.IsTableEmpty(tWZTeamData[M28Map.reftWZEnemyAirUnits]) == false
+                local bHasAlly = M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false
+                if bHasEnemy then
                     iCurCycleRefreshCount = iCurCycleRefreshCount + 1
                 end
-                if M28Utilities.IsTableEmpty(tWZTeamData[M28Map.reftWZEnemyAirUnits]) == false then
+                if bHasEnemyAir then
                     iCurCycleRefreshCount = iCurCycleRefreshCount + 1
                 end
-                if M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                if bHasAlly then
                     iCurCycleRefreshCount = iCurCycleRefreshCount + 1
+                end
+                if math.mod(iWaterZone + iWaterZonePass, 10) == 0 and tWZTeamData.M28IncomingMAA then
+                    local tIncomingMAA = tWZTeamData.M28IncomingMAA
+                    local bAnyMAA = false
+                    for oMAA, tAssignment in tIncomingMAA do
+                        if oMAA.M28MAAZoneAssignment == tAssignment and M28Land.IsMAAZoneAssignmentActive(oMAA) then
+                            bAnyMAA = true
+                        else
+                            tIncomingMAA[oMAA] = nil
+                        end
+                    end
+                    if not(bAnyMAA) then tWZTeamData.M28IncomingMAA = nil end
                 end
 
                 local bActiveZone = tWZTeamData[M28Map.subrefWZbCoreBase]
                     or tWZTeamData[M28Map.subrefWZbContainsNavalBuildLocation]
                     or tWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentWZ]
-                    or M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subrefTEnemyUnits]) == false
-                    or M28Utilities.IsTableEmpty(tWZTeamData[M28Map.reftWZEnemyAirUnits]) == false
-                    or M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false
+                    or bHasEnemy
+                    or bHasEnemyAir
+                    or bHasAlly
                 local bRefreshIdleZone = math.mod(iWaterZone + iWaterZonePass, iIdleWaterZoneRefreshPasses) == 0
                 if bActiveZone or bRefreshIdleZone then
                     ManageSpecificWaterZone(aiBrain, iTeam, iPond, iWaterZone)
