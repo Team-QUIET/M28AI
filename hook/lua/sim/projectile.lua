@@ -4,7 +4,6 @@
 --- DateTime: 02/12/2022 09:11
 ---
 local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
-local bM28FAFNavUtils
 local refM28CatStaticTMD
 local refM28CatCybranMobileAM
 
@@ -12,36 +11,36 @@ do --Per Balthazaar - encasing the code in do .... end means that you dont have 
     local M28OldProjectile = Projectile
     Projectile = Class(M28OldProjectile) {
 
-        OnImpact = function(self, targetType, targetEntity)
+        OnM28Impact = function(self, targetType, targetEntity)
             if targetType == 'Terrain' then
                 M28Events.DispatchOnImpactTerrain(self, targetType, targetEntity)
             end
+        end,
+
+        OnImpact = function(self, targetType, targetEntity)
+            if not(self.M28QCEOnImpactChainsM28) then
+                self:OnM28Impact(targetType, targetEntity)
+            end
             M28OldProjectile.OnImpact(self, targetType, targetEntity)
         end,
-        --[[OnTrackTargetGround = function(self)
-            M28OldProjectile.OnTrackTargetGround(self)
-            ForkThread(M28Events.ProjectileFiredAtGround,self)
-        end,--]]
+
         OnCreate = function(self, inWater)
             M28OldProjectile.OnCreate(self, inWater)
             M28Events.DispatchProjectileCreated(self, inWater)
         end,
+
         OnKilled = function(self, instigator, type, overkillRatio)
-            --Destructive hook
-            -- callbacks for launcher to have an idea what is going on for AIs
+            -- Callbacks for launcher to track intercepted missiles for AI TMD/TML awareness.
             local launcher = self.Launcher
             if not IsDestroyed(launcher) then
-                launcher:OnMissileIntercepted(self:GetCurrentTargetPosition(), instigator, self:GetPosition(), self)
-
-                -- keep track of the number of intercepted missiles
-                --Cached DiskGetFileInfo proxy for checking if bFAFactive = true; for non-FAF increasing the kills could cause combat units with built in TMD like cruisers to vet early
-                if bM28FAFNavUtils == nil then
-                    bM28FAFNavUtils = (DiskGetFileInfo('/lua/sim/navutils.lua') and true) or false
+                if launcher.OnMissileIntercepted then
+                    launcher:OnMissileIntercepted(self:GetCurrentTargetPosition(), instigator, self:GetPosition(), self)
                 end
+
                 if not(refM28CatStaticTMD) then
                     refM28CatStaticTMD = categories.ANTIMISSILE * categories.STRUCTURE - categories.DIRECTFIRE
                 end
-                if not IsDestroyed(instigator) and instigator.GetStat and (bM28FAFNavUtils or (instigator.UnitId and EntityCategoryContains(refM28CatStaticTMD, instigator.UnitId))) then
+                if not IsDestroyed(instigator) and instigator.GetStat and instigator.UnitId and EntityCategoryContains(refM28CatStaticTMD, instigator.UnitId) then
                     instigator:UpdateStat('KILLS', instigator:GetStat('KILLS', 0).Value + 1)
                 end
             end
@@ -49,24 +48,24 @@ do --Per Balthazaar - encasing the code in do .... end means that you dont have 
             self:CreateImpactEffects(self.Army, self.FxOnKilled, self.FxOnKilledScale)
             self:Destroy()
         end,
+
         OnTrackTargetGround = function(self)
             if self.OriginalTarget and self.OriginalTarget.IsRedirected then
-                local target = self.OriginalTarget or self:GetTrackingTarget() or self.Launcher:GetTargetEntity()
-                --LOG('target.Launcher.UnitId='..(target.Launcher.UnitId or 'nil')..'; EntityId='..(target.Launcher.EntityId or 'nil')..'; .Launcher.UnitId='..(self.Launcher.UnitId or 'nil')..'; EntityId='..(self.Launcher.EntityId or 'nil')..'; target reprs='..reprs(target)..'; will now do launcher reprs='..reprs(self.Launcher))
+                local target = self.OriginalTarget or self:GetTrackingTarget() or (self.Launcher and self.Launcher:GetTargetEntity())
                 if target and target.Launcher and target.CreatedByWeapon and target.CreatedByWeapon.unit and target.Launcher.EntityId == target.CreatedByWeapon.unit.EntityId then
-                    --Only consider if 'launcher' was Cybran loyalist or cruiser (that can deflect), and target doesnt have antimissile
                     if self.Launcher then
                         if not(refM28CatCybranMobileAM) then
                             refM28CatCybranMobileAM = categories.ANTIMISSILE * categories.MOBILE * categories.CYBRAN
                         end
                         if EntityCategoryContains(refM28CatCybranMobileAM, self.Launcher.UnitId) and EntityCategoryContains(categories.MOBILE, target.CreatedByWeapon.unit.UnitId) then
-                            --Is this an M28 unit?
-                            ForkThread(M28Events.MissileReflected,target.CreatedByWeapon.unit, self.Launcher)
+                            ForkThread(M28Events.MissileReflected, target.CreatedByWeapon.unit, self.Launcher)
                         end
                     end
                 end
             end
-            M28OldProjectile.OnTrackTargetGround(self)
+            if M28OldProjectile.OnTrackTargetGround then
+                M28OldProjectile.OnTrackTargetGround(self)
+            end
         end,
     }
 end
