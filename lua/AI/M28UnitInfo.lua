@@ -4,7 +4,6 @@
 --- DateTime: 01/12/2022 08:18
 ---
 
-local M28Map = import('/mods/M28AI/lua/AI/M28Map.lua')
 local M28Profiler = import('/mods/M28AI/lua/AI/M28Profiler.lua')
 local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 local M28Config = import('/mods/M28AI/lua/M28Config.lua')
@@ -465,6 +464,9 @@ refCategoryVolatile = categories.VOLATILE --needed as LOUD doesnt have this cate
 bRefCategoriesReady = true
 bRefCategoriesFinalized = false
 
+-- Imported after refCategory* definitions so cyclic loads via M28Map always see all M28UnitInfo globals.
+local M28Map = import('/mods/M28AI/lua/AI/M28Map.lua')
+
 function GetUnitLifetimeCount(oUnit)
 --Returns what unique (for the unit's aiBrain) count the unit has, i.e. based on the number of previous units with the same blueprint ID
 --NOTE: If want a unique value for a unit (since this value is only unique to a brain) then do oUnit.EntityId instead
@@ -513,14 +515,6 @@ function GetBlueprintFromID(sBlueprintID)
     return __blueprints[string.lower(sBlueprintID)]
 end
 
-function GetBuildingSizeTable(sBlueprintID)
-    --Returns table with X and Z size of sBlueprintID
-    local tSizeXZ = {}
-    local oBlueprint = GetBlueprintFromID(sBlueprintID)
-    tSizeXZ[1] = oBlueprint.Physics.SkirtSizeX
-    tSizeXZ[2] = oBlueprint.Physics.SkirtSizeZ
-    return tSizeXZ
-end
 
 function GetBuildingSize(sBlueprintID)
     --Similar to GetBuildingSizeTable but returns a single value for the highest size
@@ -2759,14 +2753,6 @@ function ConvertFactionToCategory(iFaction)
     else return (_m28Cat and _m28Cat[21] or _m28InitCat and _m28InitCat()[21] or (categories.ALLUNITS -categories.UEF -categories.CYBRAN -categories.AEON -categories.SERAPHIM))
     end
 end
-function ConvertFactionIDToName(iFaction)
-    if iFaction == refFactionUEF then return 'UEF'
-    elseif iFaction == refFactionCybran then return 'Cybran'
-    elseif iFaction == refFactionAeon then return 'Aeon'
-    elseif iFaction == refFactionSeraphim then return 'Seraphim'
-    else return 'Unrecognised'
-    end
-end
 
 local tsSupportFactoryBP = {
     -- Aeon
@@ -3208,9 +3194,6 @@ function IsUnitUnderwater(oUnit)
     end
 end
 
-function GetUnitUniqueRef(oUnit)
-    return oUnit:GetAIBrain():GetArmyIndex()..oUnit.UnitId..GetUnitLifetimeCount(oUnit)
-end
 
 local tiClampsByType = {
     ['uea0203'] = { [refClampSmall] = 0, [refClampMedium] = 0, [refClampLarge] = 0, [refClampExperimental] = 0, [refClampStinger] = 1 }, --Stinger
@@ -3235,50 +3218,6 @@ function GetClampsByType(oTransport)
     return tiUnitClampsByType
 end
 
-function GetTransportMaxCapacity(oTransport, iTechLevelToLoad)
-    --https://forums.faforever.com/viewtopic.php?f=2&t=17511#:~:text=It%20can%20carry%20exactly%201,and%20more%20T2%20than%20T3.
-    local iFaction = GetUnitFaction(oTransport)
-    local tiCapacityByTechAndFaction --[TransportTechLevel][FactionNumber][UnitTechToHold]
-    if EntityCategoryContains((_m28Cat and _m28Cat[23] or _m28InitCat and _m28InitCat()[23] or (categories.UEF * categories.GROUNDATTACK * categories.TECH2 * categories.AIR)), oTransport.UnitId) then
-        tiCapacityByTechAndFaction = {[2]={[refFactionUEF]={[1]=1,[2]=1,[3]=0,[4]=0}}}
-    else tiCapacityByTechAndFaction =
-    {[1]={ --T1 transports
-        [refFactionUEF]={[1]=6,[2]=2,[3]=1,[4]=0},
-        [refFactionAeon]={[1]=6,[2]=3,[3]=1,[4]=0},
-        [refFactionCybran]={[1]=6,[2]=2,[3]=1,[4]=0},
-        [refFactionSeraphim]={[1]=8,[2]=4,[3]=1,[4]=0},
-        [refFactionNomads]={[1]=4,[2]=2,[3]=0,[4]=0}, --Assumed
-        [refFactionUnrecognised]={[1]=2,[2]=1,[3]=0,[4]=0}, --assumed
-    },
-     [2]={
-         [refFactionUEF]={[1]=14,[2]=6,[3]=3,[4]=0},
-         [refFactionAeon]={[1]=12,[2]=6,[3]=2,[4]=0},
-         [refFactionCybran]={[1]=10,[2]=4,[3]=2,[4]=0},
-         [refFactionSeraphim]={[1]=16,[2]=8,[3]=4,[4]=0},
-         [refFactionNomads]={[1]=8,[2]=4,[3]=2,[4]=0}, --Assumed
-         [refFactionUnrecognised]={[1]=2,[2]=1,[3]=0,[4]=0}, --assumed
-     },
-     [3]={
-         [refFactionUEF]={[1]=28,[2]=12,[3]=6,[4]=0},
-         [refFactionAeon]={[1]=1,[2]=1,[3]=1,[4]=0},
-         [refFactionCybran]={[1]=1,[2]=1,[3]=1,[4]=0},
-         [refFactionSeraphim]={[1]=1,[2]=1,[3]=1,[4]=0},
-         [refFactionNomads]={[1]=1,[2]=1,[3]=1,[4]=0},
-         [refFactionUnrecognised]={[1]=1,[2]=1,[3]=1,[4]=0},
-     },
-     [4]={ --dummy values
-         [refFactionUEF]={[1]=1,[2]=1,[3]=1,[4]=0},
-         [refFactionAeon]={[1]=1,[2]=1,[3]=1,[4]=0},
-         [refFactionCybran]={[1]=1,[2]=1,[3]=1,[4]=0},
-         [refFactionSeraphim]={[1]=1,[2]=1,[3]=1,[4]=0},
-         [refFactionNomads]={[1]=1,[2]=1,[3]=1,[4]=0},
-         [refFactionUnrecognised]={[1]=1,[2]=1,[3]=1,[4]=0},
-     },
-    }
-    end
-
-    return tiCapacityByTechAndFaction[GetUnitTechLevel(oTransport)][iFaction][iTechLevelToLoad]
-end
 
 function GetACUShieldRegenRate(oUnit)
     --Cycles through every possible enhancement, sees if the unit has it, and if so what its shield regen rate is, and returns the max value
@@ -3415,29 +3354,6 @@ function EnableLongRangeSniper(oUnit)
 end
 
 
-function DisableLongRangeSniper(oUnit)
-    M28Utilities.ErrorHandler('need to update sniper bot range if disabling long range sniper, for now have a hardcoded fix') --hardcoded value is oUnit[refiDFRange] = 65
-    if bDontConsiderCombinedArmy or oUnit.M28Active then
-        if oUnit.SetWeaponEnabledByLabel and oUnit[refbSniperRifleEnabled] then
-            local bHaveSniperWeapon = true
-            local oBP = oUnit:GetBlueprint()
-            if oBP.Weapon then
-                for iWeapon, tWeapon in oBP.Weapon do
-                    if tWeapon.Label == 'SniperGun' then
-                        bHaveSniperWeapon = true
-                        break
-                    end
-                end
-            end
-            if bHaveSniperWeapon then
-                oUnit:OnScriptBitClear(1)
-                oUnit[refbSniperRifleEnabled] = false
-                --LOG('Disabled long range sniper on unit '..oUnit.UnitId..GetUnitLifetimeCount(oUnit))
-            end
-            oUnit[refiDFRange] = 65
-        end
-    end
-end
 
 function GetMissileCount(oUnit)
     local iMissiles = 0 --NOTE: If this is called at the moment a missile is loaded, then this should be set to 1; only use this function for general checks
@@ -3587,23 +3503,22 @@ end
 function CanSeeUnit(aiBrain, oUnit, bRequireVisualNotJustBlipToReturnTrue)
     --returns true if aiBrain can see oUnit
     -- Visual-only queries require current sight, not a previously identified blip.
-    if bRequireVisualNotJustBlipToReturnTrue == nil then bRequireVisualNotJustBlipToReturnTrue = false end
-    local iUnitBrain = oUnit:GetAIBrain()
-    if iUnitBrain == aiBrain then return true
-    else
-        local iArmyIndex = aiBrain:GetArmyIndex()
-        if not(oUnit.Dead) then
-            if not(oUnit.GetBlip) then
-                M28Utilities.ErrorHandler('oUnit with UnitID='..(oUnit.UnitId or 'nil')..' has no blip, will assume can see it')
-                return true
-            else
-                local oBlip = oUnit:GetBlip(iArmyIndex)
-                if oBlip then
-                    if not(bRequireVisualNotJustBlipToReturnTrue) then return true
-                    elseif oBlip:IsSeenNow(iArmyIndex) then return true end
-                end
-            end
-        end
+    if oUnit:GetAIBrain() == aiBrain then return true end
+    if oUnit.Dead then return false end
+    local iArmyIndex = aiBrain.M28ArmyIndex
+    if not(iArmyIndex) then
+        iArmyIndex = aiBrain:GetArmyIndex()
+        if aiBrain.M28AI then aiBrain.M28ArmyIndex = iArmyIndex end
+    end
+    local fnGetBlip = oUnit.GetBlip
+    if not(fnGetBlip) then
+        M28Utilities.ErrorHandler('oUnit with UnitID='..(oUnit.UnitId or 'nil')..' has no blip, will assume can see it')
+        return true
+    end
+    local oBlip = fnGetBlip(oUnit, iArmyIndex)
+    if oBlip then
+        if not(bRequireVisualNotJustBlipToReturnTrue) then return true
+        elseif oBlip:IsSeenNow(iArmyIndex) then return true end
     end
     return false
 end
