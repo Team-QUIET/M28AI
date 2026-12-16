@@ -728,9 +728,9 @@ function ACUBuildUnit(aiBrain, oACU, iCategoryToBuild, iMaxAreaToSearchForAdjace
         --No nearby under construction factory, so build one unless we allready have a queued orer to build one
         local bAlreadyHaveOrder = false
         M28Orders.UpdateRecordedOrders(oACU)
-        local tLastOrder = oACU[M28Orders.reftiLastOrders][oACU[M28Orders.refiOrderCount]]
+        local tLastOrder = oACU[M28Orders.reftiLastOrders] and oACU[M28Orders.reftiLastOrders][oACU[M28Orders.refiOrderCount]]
         --NOTE: Dont do location check, as we will exclude queued locations; i.e. first time this runs ACU queues land fac; second time it runs if it looks for a location to build it treats the first location as unavailable (due to the queued order) so tries somewhere else
-        if tLastOrder[M28Orders.subrefsOrderBlueprint] and EntityCategoryContains(iCategoryToBuild, tLastOrder[M28Orders.subrefsOrderBlueprint]) then
+        if tLastOrder and tLastOrder[M28Orders.subrefsOrderBlueprint] and EntityCategoryContains(iCategoryToBuild, tLastOrder[M28Orders.subrefsOrderBlueprint]) then
             bAlreadyHaveOrder = true
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tLastOrder='..reprs(tLastOrder)..'; bAlreadyHaveOrder='..tostring(bAlreadyHaveOrder)) end
@@ -1347,6 +1347,77 @@ function GetLowMexMapEarlyACUOrder(aiBrain, oACU, iPlateauOrZero, iLZOrWZ, tLZOr
     end
 end
 
+function HasUnderConstructionHydroInZone(tLZTeamData)
+    local tAllies = tLZTeamData and tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]
+    if not(tAllies) or next(tAllies) == nil then return false end
+    for _, oUnit in tAllies do
+        if M28UnitInfo.IsUnitValid(oUnit) and EntityCategoryContains(M28UnitInfo.refCategoryHydro, oUnit.UnitId) and oUnit:GetFractionComplete() < 1 then
+            return true
+        end
+    end
+    return false
+end
+
+function HasActiveOrCompletedHydroInZone(tLZTeamData)
+    local tAllies = tLZTeamData and tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]
+    if not(tAllies) or next(tAllies) == nil then return false end
+    for _, oUnit in tAllies do
+        if M28UnitInfo.IsUnitValid(oUnit) and (oUnit[M28Engineer.refiAssignedAction] == M28Engineer.refActionBuildHydro or EntityCategoryContains(M28UnitInfo.refCategoryHydro, oUnit.UnitId)) then
+            return true
+        end
+    end
+    return false
+end
+
+function ShouldACUHandOffOpeningPowerToEngineers(aiBrain, oACU, iTeam, iPlateauOrZero, tLZOrWZData, tLZOrWZTeamData, bGoSecondAir, iResourceMod)
+    if (iPlateauOrZero or 0) <= 0 or M28Map.bIsCampaignMap or M28Overseer.bNoRushActive or not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]) then
+        return false, 0
+    end
+    if tLZOrWZTeamData[M28Map.refbBaseInSafePosition] or aiBrain[M28Overseer.refbPrioritiseAir] or aiBrain[M28Overseer.refbPrioritiseNavy] then
+        return false, 0
+    end
+    if bGoSecondAir and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory) == 0 then
+        return false, 0
+    end
+    if M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy] or M28Conditions.HaveLowPower(iTeam) then
+        return false, 0
+    end
+    if HasUnderConstructionHydroInZone(tLZOrWZTeamData) then
+        return false, 0
+    end
+    -- Require stable 1.0x power (>= 14 E/tick = ~6 PGens + ACU) and >= 2 factories so ACU never exits before Factory #2.
+    if (aiBrain[M28Economy.refiGrossEnergyBaseIncome] or 0) < 14 * iResourceMod
+            or aiBrain:GetEconomyStoredRatio('ENERGY') < 0.45
+            or (aiBrain[M28Economy.refiNetEnergyBaseIncome] or 0) < 0 then
+        return false, 0
+    end
+    if aiBrain:GetEconomyStoredRatio('MASS') >= 0.85 then
+        return false, 0
+    end
+    local iTotalFactories = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryLandFactory) + aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory)
+    if iTotalFactories < 2 then
+        return false, 0
+    end
+    local tMexByTech = tLZOrWZTeamData[M28Map.subrefMexCountByTech]
+    local iBuiltMexInZone = tMexByTech and ((tMexByTech[1] or 0) + (tMexByTech[2] or 0) + (tMexByTech[3] or 0)) or 0
+    local bHasUnbuiltMex = tLZOrWZData[M28Map.subrefMexUnbuiltLocations] ~= nil and next(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) ~= nil
+    if iBuiltMexInZone < 3 and bHasUnbuiltMex then
+        return false, 0
+    end
+    local iCompletedEngineers = 0
+    local tAllies = tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]
+    if tAllies and next(tAllies) ~= nil then
+        for _, oUnit in tAllies do
+            if M28UnitInfo.IsUnitValid(oUnit) and oUnit:GetFractionComplete() == 1 and oUnit:GetAIBrain() == aiBrain
+                    and EntityCategoryContains(M28UnitInfo.refCategoryEngineer, oUnit.UnitId) then
+                iCompletedEngineers = iCompletedEngineers + 1
+            end
+        end
+    end
+    local iMinEngineers = (iResourceMod <= 1.05 and not(HasActiveOrCompletedHydroInZone(tLZOrWZTeamData))) and 3 or 2
+    return iCompletedEngineers >= iMinEngineers, iCompletedEngineers
+end
+
 function GetACUEarlyGameOrders(aiBrain, oACU)
     local sFunctionRef = 'GetACUEarlyGameOrders'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelACU, sFunctionRef)
@@ -1360,16 +1431,16 @@ function GetACUEarlyGameOrders(aiBrain, oACU)
     local tLZOrWZTeamData
     local iTeam = oACU:GetAIBrain().M28Team
     local iResourceMod = aiBrain[M28Economy.refiBrainResourceMultiplier]
-    local iFirstMexGrossEnergyFloor = 8 * iResourceMod --Hold longer on T1 pgens before pivoting back into mexes
-    local iFurtherMexGrossEnergyFloor = 12 * iResourceMod --Delay the opener's transition out of T1 power more aggressively
-    local iFirstMexEnergyStoredFloor = 1250
-    local iFurtherMexEnergyStoredFloor = 1100
-    local iHydroExtraPgenEnergyStoredFloor = 1100
+    local iFirstMexGrossEnergyFloor = 6 * iResourceMod --2 PGens + ACU before pivoting back to mexes
+    local iFurtherMexGrossEnergyFloor = 8 * iResourceMod --3 PGens + ACU before pivoting to hydro/factory
+    local iFirstMexEnergyStoredFloor = 1000
+    local iFurtherMexEnergyStoredFloor = 800
+    local iHydroExtraPgenEnergyStoredFloor = 800
     local iInitialBuildHardEnergyStoredFloor = 150
     local iInitialBuildMassCrashStoredFloor = 5
     local iInitialBuildMassCrashNetFloor = -0.2 * iResourceMod
     local iHydroACUMexTarget = 3
-    local iMinT1PowerCountBeforeHydro = 5
+    local iMinT1PowerCountBeforeHydro = 3
     local iMassCrashNoHydroPowerCap = 2
     local iMassCrashHydroPowerCap = math.max(1, iMinT1PowerCountBeforeHydro - 2)
     local iMassCrashRedundancyPowerCap = 5
@@ -1496,7 +1567,7 @@ function GetACUEarlyGameOrders(aiBrain, oACU)
             if (iPlateauOrZero or 0) > 0 and iLZOrWZ > 0 then
                 --Do we want to build a mex, hydro or factory?
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Current land factories='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryLandFactory)..'; Gross energy income='..aiBrain[M28Economy.refiGrossEnergyBaseIncome]..'; Gross mass income='..aiBrain[M28Economy.refiGrossMassBaseIncome]) end
-                local iMinEnergyPerTickWanted = 28 * iResourceMod --i.e. 12 T1 PGens given ACU gives 2 E
+                local iMinEnergyPerTickWanted = 16 * iResourceMod --i.e. 7 T1 PGens given ACU gives 2 E (covers 2 T1 land facs + mexes; air opener overrides higher below)
                 --Large maps - consider going 2nd air instead of 2nd land
                 local bGoSecondAir = false
                 local iLandTravelDistanceToEnemyBase = 100000
@@ -1553,6 +1624,10 @@ function GetACUEarlyGameOrders(aiBrain, oACU)
                         iMinEnergyPerTickWanted = 22 * math.min(iResourceMod, aiBrain[M28Economy.refiBrainBuildRateMultiplier]) --ACU gives 2E, want equiv of 10 PGens, assuming build rate is same as resource rate
                     end
                 end
+                local bHandOffOpeningPower = ShouldACUHandOffOpeningPowerToEngineers(aiBrain, oACU, iTeam, iPlateauOrZero, tLZOrWZData, tLZOrWZTeamData, bGoSecondAir, iResourceMod)
+                if bHandOffOpeningPower and iMinEnergyPerTickWanted > 16 * iResourceMod then
+                    iMinEnergyPerTickWanted = 16 * iResourceMod
+                end
                 local iFactoryCap = 4 --redundancy - only intend to use in very low mass scenarios that arent low mex maps
                 if aiBrain[M28Economy.refiGrossMassBaseIncome] < 0.8 * aiBrain[M28Economy.refiBrainBuildRateMultiplier] and (tLZOrWZData[M28Map.subrefLZOrWZMexCount] or 0) <= 2 and aiBrain:GetEconomyStoredRatio('MASS') < 0.3 then
                     iMinEnergyPerTickWanted = 6 * aiBrain[M28Economy.refiBrainBuildRateMultiplier]
@@ -1575,7 +1650,7 @@ function GetACUEarlyGameOrders(aiBrain, oACU)
                         local iCurPGens = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryPower)
                         local iCurAirFac = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory)
                         local iCurMex = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryMex)
-                        if iCurPGens == 0 or (iCurPGens < 3 and M28Utilities.bQuietModActive) then
+                        if iCurPGens == 0 then
                             ACUActionBuildPower(aiBrain, oACU)
                         elseif iCurAirFac == 0 then
                             ACUActionBuildFactory(aiBrain, oACU, iPlateauOrZero, iLZOrWZ, tLZOrWZData, tLZOrWZTeamData, M28UnitInfo.refCategoryAirFactory)
@@ -1687,7 +1762,9 @@ function GetACUEarlyGameOrders(aiBrain, oACU)
                             local iCurPowerCount = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryPower)
                             local bOpeningMassCrash = aiBrain:GetEconomyStored('MASS') <= iInitialBuildMassCrashStoredFloor and aiBrain[M28Economy.refiNetMassBaseIncome] <= iInitialBuildMassCrashNetFloor
                             local bHardEnergyEmergency = aiBrain:GetEconomyStored('ENERGY') <= math.max(iInitialBuildHardEnergyStoredFloor, iFurtherMexEnergyStoredFloor) or aiBrain[M28Economy.refiGrossEnergyBaseIncome] < math.max(iFirstMexGrossEnergyFloor, 4 * iResourceMod) or (aiBrain[M28Economy.refiNetEnergyBaseIncome] <= 1 * iResourceMod and aiBrain:GetEconomyStored('ENERGY') < math.max(400, iFurtherMexEnergyStoredFloor))
-                            if aiBrain[M28Economy.refiGrossEnergyBaseIncome] < math.max(6, 2 * (tLZOrWZTeamData[M28Map.subrefMexCountByTech][1] + tLZOrWZTeamData[M28Map.subrefMexCountByTech][2] * 3 + tLZOrWZTeamData[M28Map.subrefMexCountByTech][3] * 9)) * iResourceMod and ShouldOpeningBuildExtraPower(aiBrain, iCurPowerCount, iMassCrashNoHydroPowerCap, bOpeningMassCrash, bHardEnergyEmergency, sFunctionRef, bDebugMessages, tDebugContext) then
+                            local iZoneMexEquiv = tLZOrWZTeamData[M28Map.subrefMexCountByTech][1] + tLZOrWZTeamData[M28Map.subrefMexCountByTech][2] * 3 + tLZOrWZTeamData[M28Map.subrefMexCountByTech][3] * 9
+                            local iQuietInitialPowerFloor = (M28Utilities.bQuietModActive and aiBrain:GetEconomyStored('ENERGY') <= 1500) and (2 + 2.5 * iZoneMexEquiv) or 0
+                            if aiBrain[M28Economy.refiGrossEnergyBaseIncome] < math.max(6, 2 * iZoneMexEquiv, iQuietInitialPowerFloor) * iResourceMod and ShouldOpeningBuildExtraPower(aiBrain, iCurPowerCount, iMassCrashNoHydroPowerCap, bOpeningMassCrash, bHardEnergyEmergency, sFunctionRef, bDebugMessages, tDebugContext) then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to build initial PGens') end
                                 ACUActionBuildPower(aiBrain, oACU)
                             else
@@ -1721,25 +1798,23 @@ function GetACUEarlyGameOrders(aiBrain, oACU)
                                     --e.g. if went 3 mex hydro then want to get 4th mex before factory
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want up to 4 mexes') end
                                     ACUActionBuildMex(aiBrain, oACU)
-                                elseif iCurLandFactories < 2 and iCurLandFactories + aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory) < 3 and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] and (not(tLZOrWZTeamData[M28Map.refbBaseInSafePosition]) or tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] >= 2 or aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory) == 0) and M28Conditions.WantMoreFactories(aiBrain.M28Team, iPlateauOrZero, iLZOrWZ) and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory) == 0 then
+                                elseif iCurLandFactories < 2 and iCurLandFactories + aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory) < 3 and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] and (not(tLZOrWZTeamData[M28Map.refbBaseInSafePosition]) or tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] >= 2 or aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory) == 0) and M28Conditions.WantMoreFactories(aiBrain.M28Team, iPlateauOrZero, iLZOrWZ) and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory) == 0 and aiBrain:GetEconomyStoredRatio('ENERGY') >= 0.99 and aiBrain:GetEconomyStored('MASS') >= 250 and aiBrain[M28Economy.refiNetMassBaseIncome] > 0 and aiBrain[M28Economy.refiNetEnergyBaseIncome] > 0 then
                                     local bBlockExtraLandFactory = ShouldBlockExtraLandFactoryOnDisconnectedIsland(aiBrain, iTeam, iPlateauOrZero, iLZOrWZ, tLZOrWZData, tLZOrWZTeamData, iCurLandFactories, sFunctionRef, bDebugMessages)
-                                    if aiBrain:GetEconomyStoredRatio('ENERGY') >= 0.99 and aiBrain:GetEconomyStored('MASS') >= 250 and aiBrain[M28Economy.refiNetMassBaseIncome] > 0 and aiBrain[M28Economy.refiNetEnergyBaseIncome] > 0 then
-                                        if bGoSecondAir or bBlockExtraLandFactory then
-                                            ACUActionBuildFactory(aiBrain, oACU, iPlateauOrZero, iLZOrWZ, tLZOrWZData, tLZOrWZTeamData, M28UnitInfo.refCategoryAirFactory, M28Engineer.refActionBuildAirFactory)
-                                            if bDebugMessages == true then
-                                                if bGoSecondAir then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to go second air')
-                                                else M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Disconnected island blocks a second land factory, so will get air instead')
-                                                end
+                                    if bGoSecondAir or bBlockExtraLandFactory then
+                                        ACUActionBuildFactory(aiBrain, oACU, iPlateauOrZero, iLZOrWZ, tLZOrWZData, tLZOrWZTeamData, M28UnitInfo.refCategoryAirFactory, M28Engineer.refActionBuildAirFactory)
+                                        if bDebugMessages == true then
+                                            if bGoSecondAir then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to go second air')
+                                            else M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Disconnected island blocks a second land factory, so will get air instead')
                                             end
-                                        else
-                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want 2 land factories') end
-                                            ACUActionBuildFactory(aiBrain, oACU, iPlateauOrZero, iLZOrWZ, tLZOrWZData, tLZOrWZTeamData)
                                         end
+                                    else
+                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want 2 land factories') end
+                                        ACUActionBuildFactory(aiBrain, oACU, iPlateauOrZero, iLZOrWZ, tLZOrWZData, tLZOrWZTeamData)
                                     end
                                 elseif aiBrain[M28Economy.refiGrossMassBaseIncome] < iMexInLandZone * 0.2 * iResourceMod and ((tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) ~= nil and next(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) ~= nil) and (not(M28Overseer.bNoRushActive) or not(M28Conditions.NoRushPreventingHydroOrMex(tLZOrWZData, true))) then
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to build on every mex in land zone') end
                                     ACUActionBuildMex(aiBrain, oACU)
-                                elseif iCurLandFactories < 2 and M28Map.iMapSize <= 512 and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] and (not(tLZOrWZTeamData[M28Map.refbBaseInSafePosition]) or tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] >= 2) and aiBrain:GetEconomyStored('MASS') >= 40 and iPlateauOrZero > 0 and (aiBrain:GetEconomyStored('MASS') >= 200 or M28Conditions.WantMoreFactories(iTeam, iPlateauOrZero, iLZOrWZ)) and not(M28Overseer.bNoRushActive) then
+                                elseif iCurLandFactories < 2 and M28Map.iMapSize <= 512 and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] and (not(tLZOrWZTeamData[M28Map.refbBaseInSafePosition]) or tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] >= 2) and aiBrain:GetEconomyStored('MASS') >= 40 and aiBrain:GetEconomyStoredRatio('ENERGY') >= 0.08 and iPlateauOrZero > 0 and (aiBrain:GetEconomyStored('MASS') >= 200 or M28Conditions.WantMoreFactories(iTeam, iPlateauOrZero, iLZOrWZ)) and not(M28Overseer.bNoRushActive) then
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont have 2 land facs yet so will get another') end
                                     --ACUActionBuildFactory(aiBrain, oACU, iPlateauOrZero, iLandOrWaterZone, tLZData, tLZTeamData, iFactoryCategoryOverride, iEngineerActionOverride)
                                     ACUActionBuildFactory(aiBrain, oACU, iPlateauOrZero, iLZOrWZ, tLZOrWZData, tLZOrWZTeamData,     M28UnitInfo.refCategoryLandFactory, M28Engineer.refActionBuildLandFactory)
@@ -1823,6 +1898,7 @@ function GetACUEarlyGameOrders(aiBrain, oACU)
                             local bHardEnergyEmergency = aiBrain:GetEconomyStored('ENERGY') <= math.max(iInitialBuildHardEnergyStoredFloor, iHydroExtraPgenEnergyStoredFloor) or aiBrain[M28Economy.refiGrossEnergyBaseIncome] < math.max(iFirstMexGrossEnergyFloor, 4 * iResourceMod) or (aiBrain[M28Economy.refiNetEnergyBaseIncome] <= 1 * iResourceMod and aiBrain:GetEconomyStored('ENERGY') < math.max(400, iHydroExtraPgenEnergyStoredFloor))
                             if iCurPowerCount == 0
                                     or ((iCurPowerCount == 1 and iCurMexCount >= iCurPowerCount and aiBrain:GetEconomyStored('ENERGY') <= math.min(2000, aiBrain:GetEconomyStored('MASS') * 20) and (aiBrain[M28Economy.refiGrossEnergyBaseIncome] < iFirstMexGrossEnergyFloor or aiBrain:GetEconomyStored('ENERGY') <= iHydroExtraPgenEnergyStoredFloor))
+                                    or (M28Utilities.bQuietModActive and iCurMexCount >= 2 and ((iCurPowerCount == 2 and aiBrain:GetEconomyStored('ENERGY') <= 1400) or (iCurPowerCount == 3 and aiBrain:GetEconomyStored('ENERGY') <= 900)))
                                     or (iCurPowerCount < iMinT1PowerCountBeforeHydro and iCurMexCount >= iPreferredMexCountBeforeHydro and aiBrain[M28Economy.refiGrossEnergyBaseIncome] < iFurtherMexGrossEnergyFloor and aiBrain:GetEconomyStored('ENERGY') <= math.max(iHydroExtraPgenEnergyStoredFloor, iFurtherMexEnergyStoredFloor)))
                                     and ShouldOpeningBuildExtraPower(aiBrain, iCurPowerCount, iMassCrashHydroPowerCap, bOpeningMassCrash, bHardEnergyEmergency, sFunctionRef, bDebugMessages, tDebugContext) then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Hydro opener = want the first pgen before hydro, but not an extra pgen unless energy is still genuinely low') end
@@ -1836,7 +1912,7 @@ function GetACUEarlyGameOrders(aiBrain, oACU)
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have underconstruction hydro and equiv of 3 mexes or every mex in zone so will try and assist it, oHydroToConsiderAssisting:GetFractionComplete()='..oHydroToConsiderAssisting:GetFractionComplete()..'; iClosestHydroDist='..iClosestHydroDist..'; E stored='..aiBrain:GetEconomyStored('ENERGY')..'; Resource multiplier='..aiBrain[M28Economy.refiBrainResourceMultiplier]..'; aiBrain[M28Economy.refiBrainBuildRateMultiplier]='..aiBrain[M28Economy.refiBrainBuildRateMultiplier]) end
                                 ACUActionAssistHydro(aiBrain, oACU, tLZOrWZData, tLZOrWZTeamData, oOptionalUnderConstructionHydro)
                             elseif not(bHaveCompleteHydro) and not(bHaveUnderConstructionFirstHydro) and iCurPowerCount >= iMinT1PowerCountBeforeHydro and iCurMexCount >= iPreferredMexCountBeforeHydro and aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= iFurtherMexGrossEnergyFloor and aiBrain:GetEconomyStored('ENERGY') >= iFurtherMexEnergyStoredFloor then
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Hydro opening math = energy is stable and mexes are secured so ACU should start the hydro now') end
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Hydro opening math = energy is stable and mexes are secured, so ACU should assist the hydro now') end
                                 ACUActionAssistHydro(aiBrain, oACU, tLZOrWZData, tLZOrWZTeamData, oOptionalUnderConstructionHydro)
                             elseif TryOpeningFactoryPivotAfterPowerCap(aiBrain, oACU, iTeam, iPlateauOrZero, iLZOrWZ, tLZOrWZData, tLZOrWZTeamData, iCurLandFactories, sFunctionRef, bDebugMessages) then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Mass-crash factory pivot now outranks the late hydro mex and power branches') end
@@ -1897,8 +1973,12 @@ function GetACUEarlyGameOrders(aiBrain, oACU)
                             end
                         end
                     else
+                        --Once >=2 factories and base engineers have taken over power, end initial build order so ACU pushes out instead of building 12+ PGens.
+                        if bHandOffOpeningPower then
+                            oACU[refbDoingInitialBuildOrder] = false
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Base engineers and 2+ factories are up, ending initial build order early to push ACU forward') end
                         --Have initial power and mexes built, get second factory now subject to the cap
-                        if iCurLandFactories + aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory) < iFactoryCap then
+                        elseif iCurLandFactories + aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory) < iFactoryCap then
                             local bBlockExtraLandFactory = ShouldBlockExtraLandFactoryOnDisconnectedIsland(aiBrain, iTeam, iPlateauOrZero, iLZOrWZ, tLZOrWZData, tLZOrWZTeamData, iCurLandFactories, sFunctionRef, bDebugMessages)
                             local bWantAirFactory = bBlockExtraLandFactory or M28Conditions.DoWeWantAirFactoryInsteadOfLandFactory(iTeam, tLZOrWZData, tLZOrWZTeamData, aiBrain, iPlateauOrZero, iLZOrWZ)
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if want more factories, iCurLandFactories='..iCurLandFactories..'; Want more factories='..tostring(M28Conditions.WantMoreFactories(aiBrain.M28Team, iPlateauOrZero, iLZOrWZ))..'; Cur air factories='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory)) end
@@ -3115,9 +3195,27 @@ function GetACUUpgradeWanted(oACU, bWantToDoTeleSnipe, tLZOrWZData, tLZOrWZTeamD
                                                 end
                                             end
                                             if bProceedWithUpgrade then --M28Conditions.GetThreatOfApproachingEnemyACUsAndNearestACU(tLZOrWZData, tLZOrWZTeamData, iPlateauOrZero, iLandOrWaterZone, iTeam, 150) >= 1500) then
+                                                -- Ensure the upgrading brain itself has enough factories and own eco to fund a heavy upgrade without stalling early growth (e.g. BlackOps 900M/16.5kE 165s weapon upgrades at 1.0x).
+                                                local bBrainCanFundHeavyUpgrade = true
+                                                if (tEnhancement.BuildCostMass or 0) >= 500
+                                                        and not(aiBrain[M28Economy.refbBuiltParagon])
+                                                        and not(M28Team.tTeamData[iTeam][M28Team.refbEnemyHasDangerousACU])
+                                                        and (aiBrain[M28Economy.refiOurHighestFactoryTechLevel] or 1) <= 1 then
+                                                    local iBrainFactories = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryFactory)
+                                                    local iBrainGrossMass = aiBrain[M28Economy.refiGrossMassBaseIncome] or 0
+                                                    local iBrainGrossEnergy = aiBrain[M28Economy.refiGrossEnergyBaseIncome] or 0
+                                                    local iBrainResMod = aiBrain[M28Economy.refiBrainResourceMultiplier] or 1
+                                                    local bHasFactoryBase = iBrainFactories >= 3 or GetGameTimeSeconds() >= 480 or aiBrain:GetEconomyStored('MASS') >= (tEnhancement.BuildCostMass or 0) * 0.6
+                                                    local bOwnEcoCoversCost = iBrainGrossMass >= iMassCostPerTick * 4.5 and iBrainGrossEnergy >= iEnergyCostPerTick * 2.5
+                                                    if not(bHasFactoryBase) or not(bOwnEcoCoversCost) then
+                                                        bBrainCanFundHeavyUpgrade = false
+                                                    elseif (oACU[refiUpgradeCount] or 0) >= 1 and GetGameTimeSeconds() <= 600 and iBrainGrossMass < 3.5 * iBrainResMod then
+                                                        bBrainCanFundHeavyUpgrade = false
+                                                    end
+                                                end
                                                 --Require T3 mex if 3rd+ upgrade and the upgrade has a significant cost
-                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': T3 mex count='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryT3Mex)..'; T2 mex count='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryT2Mex)) end
-                                                if (oACU[refiUpgradeCount] or 0) < 2 or tEnhancement.BuildCostMass <= 800 or aiBrain[M28Economy.refbBuiltParagon] or aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryT3Mex) > 1 or (tEnhancement.BuildCostMass <= 2000 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 4 and (oACU[refiUpgradeCount] or 0) == 2 and M28Team.tTeamData[iTeam][M28Team.refbEnemyHasDangerousACU] and M28UnitInfo.GetUpgradeCombatWeighting(sPotentialUpgrade) >= 1 and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryT2Mex) >= 6 * (tEnhancement.BuildCostMass - 1000) / 1000) then
+                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': T3 mex count='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryT3Mex)..'; T2 mex count='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryT2Mex)..'; bBrainCanFundHeavyUpgrade='..tostring(bBrainCanFundHeavyUpgrade)) end
+                                                if bBrainCanFundHeavyUpgrade and ((oACU[refiUpgradeCount] or 0) < 2 or tEnhancement.BuildCostMass <= 800 or aiBrain[M28Economy.refbBuiltParagon] or aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryT3Mex) > 1 or (tEnhancement.BuildCostMass <= 2000 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 4 and (oACU[refiUpgradeCount] or 0) == 2 and M28Team.tTeamData[iTeam][M28Team.refbEnemyHasDangerousACU] and M28UnitInfo.GetUpgradeCombatWeighting(sPotentialUpgrade) >= 1 and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryT2Mex) >= 6 * (tEnhancement.BuildCostMass - 1000) / 1000)) then
                                                     --Naval maps - delay getting upgrade until have t3 mexes if no threat on our land mass and no appraoching ACU
                                                     sUpgradeWanted = sPotentialUpgrade
                                                 end
