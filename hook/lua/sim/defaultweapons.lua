@@ -9,12 +9,8 @@ local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
 M28DefaultProjectileWeapon = DefaultProjectileWeapon
 
 DefaultProjectileWeapon = Class(M28DefaultProjectileWeapon) {
-    OnWeaponFired = function(self)
-        M28DefaultProjectileWeapon.OnWeaponFired(self)
-        M28Events.DispatchOnWeaponFired(self)
-    end,
     CalculateBallisticAcceleration = function(self, projectile)
-        ForkThread(M28Events.OnBombFired, self, projectile)
+        M28Events.DispatchOnBombFired(self, projectile)
         return M28DefaultProjectileWeapon.CalculateBallisticAcceleration(self, projectile)
     end,
     CreateProjectileAtMuzzle = function(self, muzzle)

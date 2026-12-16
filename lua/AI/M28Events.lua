@@ -147,7 +147,53 @@ function DispatchOnWeaponFired(oWeapon)
     oWeapon[refiLastWeaponDispatchTick] = iCurTick
 
     M28Profiler.IncrementPerformanceCounter('WeaponAdmitted')
-    ForkThread(OnWeaponFired, oWeapon)
+    if M28Map.bWaterZoneInitialCreation then
+        OnWeaponFired(oWeapon)
+    else
+        ForkThread(OnWeaponFired, oWeapon)
+    end
+end
+
+function DispatchOnBombFired(oWeapon, oProjectile)
+    if not(M28Utilities.bM28AIInGame) then return end
+    OnBombFired(oWeapon, oProjectile)
+end
+
+function DispatchOnCreateWreck(tPosition, iMass, iEnergy, oOptionalWreck)
+    if not(M28Utilities.bM28AIInGame) or not(tPosition) then return end
+    if M28Map.bReclaimManagerActive then
+        OnCreateWreck(tPosition, iMass, iEnergy, oOptionalWreck)
+    elseif GetGameTimeSeconds() >= 1 or (oOptionalWreck and oOptionalWreck.IsWreckage) then
+        if GetGameTimeSeconds() < 20 then
+            ForkThread(OnCreateWreck, tPosition, iMass, iEnergy, oOptionalWreck)
+        end
+    end
+end
+
+function DispatchOnImpactTerrain(oProjectile, targetType, targetEntity)
+    if not(M28Utilities.bM28AIInGame) or not(oProjectile) then return end
+    local oLauncher = oProjectile.Launcher
+    if oLauncher and not(IsDestroyed(oLauncher)) and oLauncher.UnitId and EntityCategoryContains(M28UnitInfo.refCategoryFixedT2Arti, oLauncher.UnitId) then
+        local aiBrain = oLauncher.GetAIBrain and oLauncher:GetAIBrain()
+        if aiBrain and aiBrain.M28AI then
+            OnImpactTerrain(oProjectile, targetType, targetEntity, oProjectile:GetPosition(), oProjectile:GetCurrentTargetPosition())
+        end
+    end
+end
+
+function DispatchProjectileCreated(oProjectile, inWater)
+    if not(M28Utilities.bM28AIInGame) or not(oProjectile) then return end
+    local oLauncher = oProjectile.Launcher or (oProjectile.GetLauncher and oProjectile:GetLauncher())
+    if oLauncher and oLauncher.UnitId and EntityCategoryContains(M28UnitInfo.refCategorySML, oLauncher.UnitId) then
+        ForkThread(ProjectileCreated, oProjectile, inWater)
+        return
+    end
+    if oProjectile.GetTrackingTarget then
+        local oTarget = oProjectile:GetTrackingTarget()
+        if oTarget and oTarget.UnitId and EntityCategoryContains(M28UnitInfo.refCategoryGunship, oTarget.UnitId) then
+            ForkThread(ProjectileCreated, oProjectile, inWater)
+        end
+    end
 end
 
 function DispatchOnShieldBubbleDamaged(oShield, oInstigator)
@@ -1814,7 +1860,7 @@ function OnWeaponFired(oWeapon)
                     end
                     --Dodge logic for certain other attacks (conditions for this are in considerdodgingshot)
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consider whether we want to dodge the shot, oWeapon.unit.UnitId='..(oWeapon.unit.UnitId or 'nil')) end
-                    ForkThread(M28Micro.ConsiderDodgingShot, oUnit, oWeapon)
+                    M28Micro.ConsiderDodgingShot(oUnit, oWeapon)
                 end
 
                 --Update overcharge tracking
@@ -3490,7 +3536,7 @@ function OnCreateWreck(tPosition, iMass, iEnergy, oOptionalWreck)
             local iReclaimSegmentX, iReclaimSegmentZ = M28Map.GetReclaimSegmentsFromLocation(tPosition)
             LOG('OnCreateWreck: Time='..GetGameTimeSeconds()..'; iMass='..iMass..'; tPosition='..repru(tPosition)..'; will record we want to update reclaim at this location, iPlateau='..(iPlateau or 'nil')..'; iLandZone='..(iLandZone or 'nil')..'; iReclaimSegmentX='..iReclaimSegmentX..'; iReclaimSegmentZ='..iReclaimSegmentZ)
         end--]]
-        ForkThread(M28Map.RecordThatWeWantToUpdateReclaimAtLocation, tPosition, 0)
+        M28Map.RecordThatWeWantToUpdateReclaimAtLocation(tPosition, 0)
     end
 end
 

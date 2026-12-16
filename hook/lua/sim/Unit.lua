@@ -4,6 +4,7 @@
 --- DateTime: 02/12/2022 09:13
 ---
 local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
+local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 
 do --Per Balthazaar - encasing the code in do .... end means that you dont have to worry about using unique variables
         --ORIG FAF HOOKS FROM V102 BEFORE LOUD COMPATIBILITY
@@ -288,42 +289,42 @@ do --Per Balthazaar - encasing the code in do .... end means that you dont have 
         end,
         OnSiloBuildEnd = function(self, weapon)
             --LOG('OnSiloBuildEnd triggered')
-            if M28OldUnit.OnMissileBuilt then M28OldUnit.OnSiloBuildEnd(self, weapon) end
-            M28Events.OnMissileBuilt(self, weapon)
+            if M28OldUnit.OnSiloBuildEnd then M28OldUnit.OnSiloBuildEnd(self, weapon) end
+            if M28Utilities.bM28AIInGame then M28Events.OnMissileBuilt(self, weapon) end
         end,
         OnStartBuild = function(self, built, order, ...)
-            ForkThread(M28Events.OnConstructionStarted, self, built, order)
+            if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnConstructionStarted, self, built, order) end
             if M28OldUnit.OnStartBuild then return M28OldUnit.OnStartBuild(self, built, order, unpack(arg)) end
         end,
         OnStartReclaim = function(self, target)
-            ForkThread(M28Events.OnReclaimStarted, self, target)
+            if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnReclaimStarted, self, target) end
             if M28OldUnit.OnStartReclaim then return M28OldUnit.OnStartReclaim(self, target) end
         end,
         OnStopReclaim = function(self, target)
-            ForkThread(M28Events.OnReclaimFinished, self, target)
+            if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnReclaimFinished, self, target) end
             if M28OldUnit.OnStopReclaim then return M28OldUnit.OnStopReclaim(self, target) end
         end,
 
         OnStopBuild = function(self, unit)
-            if unit and not(unit.Dead) and unit.GetFractionComplete and unit:GetFractionComplete() == 1 then
+            if M28Utilities.bM28AIInGame and unit and not(unit.Dead) and unit.GetFractionComplete and unit:GetFractionComplete() == 1 then
                 ForkThread(M28Events.OnConstructed, self, unit)
             end
             if M28OldUnit.OnStopBuild then return M28OldUnit.OnStopBuild(self, unit) end
         end,
 
         OnAttachedToTransport = function(self, transport, bone)
-            ForkThread(M28Events.OnTransportLoad, self, transport, bone)
+            if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnTransportLoad, self, transport, bone) end
             if M28OldUnit.OnAttachedToTransport then return M28OldUnit.OnAttachedToTransport(self, transport, bone) end
         end,
         OnDetachedFromTransport = function(self, transport, bone)
-            ForkThread(M28Events.OnTransportUnload, self, transport, bone)
+            if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnTransportUnload, self, transport, bone) end
             if M28OldUnit.OnDetachedFromTransport then return M28OldUnit.OnDetachedFromTransport(self, transport, bone) end
         end,
 
 
         OnTransportDetach = function(self, attachBone, detachedUnit)
             M28OldUnit.OnTransportDetach(self, attachBone, detachedUnit)
-            if not(M28OldUnit.OnDetachedFromTransport) then
+            if M28Utilities.bM28AIInGame and not(M28OldUnit.OnDetachedFromTransport) then
                 ForkThread(M28Events.OnTransportUnload, detachedUnit, self, attachBone)
             end
         end,
@@ -340,38 +341,40 @@ do --Per Balthazaar - encasing the code in do .... end means that you dont have 
         CreateEnhancement = function(self, enh)
             -- WorkingState.OnWorkEnd bypasses Unit.OnWorkEnd in native QUIET.
             M28Events.OnEnhancementWorkEnded(self, enh)
-            ForkThread(M28Events.OnEnhancementComplete, self, enh)
+            if M28Utilities.bM28AIInGame then
+                ForkThread(M28Events.OnEnhancementComplete, self, enh)
+            end
             if M28OldUnit.CreateEnhancement then return M28OldUnit.CreateEnhancement(self, enh) end
         end,
         OnMissileImpactTerrain = function(self, target, position)
-            ForkThread(M28Events.OnMissileImpactTerrain, self, target, position)
+            if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnMissileImpactTerrain, self, target, position) end
             if M28OldUnit.OnMissileImpactTerrain then return M28OldUnit.OnMissileImpactTerrain(self, target, position) end
         end,
         OnMissileIntercepted = function(self, target, defense, position, projectile)
             --LOG('OnMissileIntercepted triggered')
             if M28OldUnit.OnMissileIntercepted then M28OldUnit.OnMissileIntercepted(self, target, defense, position, projectile) end
-            M28Events.OnMissileIntercepted(self, target, defense, position, projectile) --Cant do via forked thread if want to reference projectile values, so wont do as return, and wont do as forked thread
+            if M28Utilities.bM28AIInGame then M28Events.OnMissileIntercepted(self, target, defense, position, projectile) end --Cant do via forked thread if want to reference projectile values, so wont do as return, and wont do as forked thread
         end,
         OnTeleportUnit = function(self, teleporter, location, orientation)
-            ForkThread(M28Events.OnTeleportComplete, self, teleporter, location, orientation)
+            if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnTeleportComplete, self, teleporter, location, orientation) end
             if M28OldUnit.OnTeleportUnit then return M28OldUnit.OnTeleportUnit(self, teleporter, location, orientation) end
         end,
                                     --function(self, teleporter, bp, location, teledistance, teleRange, orientation, telecostpaid)
         InitiateTeleportThread = function(self, teleporter, ...) --LOUD uses different variables
-            ForkThread(M28Events.OnStartTeleport, self, teleporter, unpack(arg))
+            if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnStartTeleport, self, teleporter, unpack(arg)) end
             if M28OldUnit.InitiateTeleportThread then return M28OldUnit.InitiateTeleportThread(self, teleporter, unpack(arg)) end
         end,
         --LOUD specific
         OnShieldIsCharging = function(self)
-            ForkThread(M28Events.ShieldRechargeStarted, self)
+            if M28Utilities.bM28AIInGame then ForkThread(M28Events.ShieldRechargeStarted, self) end
             if M28OldUnit.OnShieldIsCharging then return M28OldUnit.OnShieldIsCharging(self) end
         end,
         OnShieldEnabled = function(self)
-            ForkThread(M28Events.ShieldEnabled, self)
+            if M28Utilities.bM28AIInGame then ForkThread(M28Events.ShieldEnabled, self) end
             if M28OldUnit.OnShieldEnabled then return M28OldUnit.OnShieldEnabled(self) end
         end,
         OnShieldDisabled = function(self)
-            ForkThread(M28Events.ShieldDisabled, self)
+            if M28Utilities.bM28AIInGame then ForkThread(M28Events.ShieldDisabled, self) end
             if M28OldUnit.OnShieldDisabled then return M28OldUnit.OnShieldDisabled(self) end
         end,
 

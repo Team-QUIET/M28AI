@@ -8,14 +8,10 @@ local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
 
 local M28OldProp = Prop
 Prop = Class(M28OldProp) {
-    Destroy = function(self)
-        M28Events.OnPropDestroyed(self)
-        M28OldProp.Destroy(self)
-    end,
     OnCreate = function(self)
         M28OldProp.OnCreate(self)
         if self.CachePosition then
-            ForkThread(M28Events.OnCreateWreck, self.CachePosition, self.MaxMassReclaim, self.MaxEnergyReclaim, self)
+            M28Events.DispatchOnCreateWreck(self.CachePosition, self.MaxMassReclaim, self.MaxEnergyReclaim, self)
         end
     end,
 }

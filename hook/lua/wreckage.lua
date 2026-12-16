@@ -25,7 +25,7 @@ local M28CreateWreckage = safeGetGlobal('CreateWreckage') or function() end
 
 if safeGetGlobal('CreateWreckage') then
     function CreateWreckage(bp, position, orientation, mass, energy, time, deathHitBox)
-        ForkThread(M28Events.OnCreateWreck, position, mass, energy)
+        M28Events.DispatchOnCreateWreck(position, mass, energy)
         return M28CreateWreckage(bp, position, orientation, mass, energy, time, deathHitBox)
     end
 else
@@ -35,7 +35,7 @@ else
             --LOG('M28OnCreate triggering from unit.lua')
             M28Wreckage.OnCreate(self)
             if self.CachePosition and (self.MaxMassReclaim or self.MaxEnergyReclaim) then
-                ForkThread(M28Events.OnCreateWreck, self.CachePosition, self.MaxMassReclaim or self.MaxEnergyReclaim, self)
+                M28Events.DispatchOnCreateWreck(self.CachePosition, self.MaxMassReclaim, self.MaxEnergyReclaim, self)
             end
         end,
     }

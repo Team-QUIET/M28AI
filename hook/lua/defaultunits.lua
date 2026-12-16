@@ -4,23 +4,28 @@
 ---
 ---
 local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
+local M28Economy
+local function GetM28Economy()
+    if not(M28Economy) then M28Economy = import('/mods/M28AI/lua/AI/M28Economy.lua') end
+    return M28Economy
+end
 local M28OldMassFabricationUnit = MassFabricationUnit
 MassFabricationUnit = Class(M28OldMassFabricationUnit) {
     OnPaused = function(self)
         self.M28FabNativePaused = true
         M28OldMassFabricationUnit.OnPaused(self)
-        if self:GetAIBrain().M28AI then import('/mods/M28AI/lua/AI/M28Economy.lua').UpdateGrossIncomeForUnit(self) end
+        if self:GetAIBrain().M28AI then GetM28Economy().UpdateGrossIncomeForUnit(self) end
     end,
     OnUnpaused = function(self)
         self.M28FabNativePaused = false
         M28OldMassFabricationUnit.OnUnpaused(self)
-        if self:GetAIBrain().M28AI then import('/mods/M28AI/lua/AI/M28Economy.lua').UpdateGrossIncomeForUnit(self) end
+        if self:GetAIBrain().M28AI then GetM28Economy().UpdateGrossIncomeForUnit(self) end
     end,
     OnProductionPaused = function(self)
         if self:GetAIBrain().M28AI and self.M28FabProductionPaused == true then return end
         self.M28FabProductionPaused = true
         M28OldMassFabricationUnit.OnProductionPaused(self)
-        if self:GetAIBrain().M28AI then import('/mods/M28AI/lua/AI/M28Economy.lua').UpdateGrossIncomeForUnit(self) end
+        if self:GetAIBrain().M28AI then GetM28Economy().UpdateGrossIncomeForUnit(self) end
     end,
     OnProductionUnpaused = function(self)
         -- QUIET's automatic converter restart must respect an M28 energy pause.
@@ -28,7 +33,7 @@ MassFabricationUnit = Class(M28OldMassFabricationUnit) {
         if self:GetAIBrain().M28AI and self.M28FabProductionPaused == false then return end
         self.M28FabProductionPaused = false
         M28OldMassFabricationUnit.OnProductionUnpaused(self)
-        if self:GetAIBrain().M28AI then import('/mods/M28AI/lua/AI/M28Economy.lua').UpdateGrossIncomeForUnit(self) end
+        if self:GetAIBrain().M28AI then GetM28Economy().UpdateGrossIncomeForUnit(self) end
     end,
 }
 
