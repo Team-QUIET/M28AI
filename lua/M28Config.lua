@@ -15,8 +15,8 @@ M28ProfilerOutputIntervalTicks = 100 --Ticks between sample starts, or output in
 M28ProfilerSampleTicks = 10 --Profile this many ticks per interval; 0 records continuously with substantial hook overhead
 M28ProfilerIgnoreFirst2Seconds = false --Means logic relating to pathing generation gets ignored
 M28RunMemoryProfiling = false --if this is true then every 60s will list out how much memory each file in M28 is using
-M28RunGamePerformanceCheck = true --Low-overhead 10s sim-performance summary, including unit count and M28 hot-path counters
-M28RunMicroStutterCheck = true --Logs individual delayed sim ticks and a rolling actual tick rate without changing synced state
+M28RunGamePerformanceCheck = false --Low-overhead 10s sim-performance summary, including unit count and M28 hot-path counters
+M28RunMicroStutterCheck = false --Logs individual delayed sim ticks and a rolling actual tick rate without changing synced state
 M28MicroStutterTickThreshold = 0.12 --Wall-clock seconds for one sim tick before it is logged as a stutter
 M28MicroStutterSummaryTicks = 50 --Emit an actual sim-tick-rate summary after this many ticks
 --Simple profiling option:
