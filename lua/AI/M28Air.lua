@@ -1029,42 +1029,65 @@ function DoesBomberIgnoreT1GroundAA(oAirUnit)
     return M28UnitInfo.IsUnitValid(oAirUnit) and EntityCategoryContains((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (M28UnitInfo.refCategoryBomber - categories.EXPERIMENTAL)), oAirUnit.UnitId) and EntityCategoryContains((_m28Cat and _m28Cat[5] or _m28InitCat and _m28InitCat()[5] or (categories.TECH2 + categories.TECH3)), oAirUnit.UnitId)
 end
 
+local tAdjustedGroundAAMultCache = {}
+
 function GetAirUnitAdjustedGroundAAThreatForUnit(oAirUnit, oUnit)
-    if not(M28UnitInfo.IsUnitValid(oUnit)) or not(EntityCategoryContains(M28UnitInfo.refCategoryGroundAA, oUnit.UnitId)) then
+    if not(oUnit) or oUnit.Dead or oUnit.UnitId == nil or oUnit.GetAIBrain == nil then
+        return 0
+    end
+    local sUnitId = oUnit.UnitId
+    if not(EntityCategoryContains(M28UnitInfo.refCategoryGroundAA, sUnitId)) then
         return 0
     end
 
-    local iBaseThreat = M28UnitInfo.GetAirThreatLevel({oUnit}, true, false, true, false, false, false)
-    if iBaseThreat <= 0 or not(DoesAirUnitUseAdjustedGroundAAScoring(oAirUnit)) then
+    local fnUnitAirThreat = M28UnitInfo.GetUnitAirThreat
+    local iBaseThreat = fnUnitAirThreat and fnUnitAirThreat(oUnit, true, false, true, false, false, false)
+        or M28UnitInfo.GetAirThreatLevel({oUnit}, true, false, true, false, false, false)
+    if iBaseThreat <= 0 or not(oAirUnit) or oAirUnit.Dead or oAirUnit.UnitId == nil or oAirUnit.GetAIBrain == nil then
         return iBaseThreat
     end
 
-    local bIsBomber = EntityCategoryContains((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (M28UnitInfo.refCategoryBomber - categories.EXPERIMENTAL)), oAirUnit.UnitId)
-    if DoesBomberIgnoreT1GroundAA(oAirUnit) and EntityCategoryContains(categories.TECH1, oUnit.UnitId) then
-        return 0
+    local sAirId = oAirUnit.UnitId
+    local tByAir = tAdjustedGroundAAMultCache and tAdjustedGroundAAMultCache[sAirId]
+    local iMult = tByAir and tByAir[sUnitId]
+    if iMult ~= nil then
+        return iBaseThreat * iMult
     end
 
-    if EntityCategoryContains((_m28Cat and _m28Cat[6] or _m28InitCat and _m28InitCat()[6] or (categories.MOBILE * (categories.LAND + categories.NAVAL))), oUnit.UnitId) then
-        if EntityCategoryContains(categories.TECH3, oUnit.UnitId) then
-            return iBaseThreat * 4
-        elseif EntityCategoryContains(categories.TECH2, oUnit.UnitId) then
-            return iBaseThreat * 3.5
-        end
-    elseif bIsBomber and EntityCategoryContains(M28UnitInfo.refCategoryStructureAA, oUnit.UnitId) then
-        if EntityCategoryContains(categories.TECH3, oUnit.UnitId) then
-            return iBaseThreat * 1.6
-        elseif EntityCategoryContains(categories.TECH2, oUnit.UnitId) then
-            return iBaseThreat * 1.35
-        end
-    elseif bIsBomber then
-        if EntityCategoryContains(categories.TECH3, oUnit.UnitId) then
-            return iBaseThreat * 2
-        elseif EntityCategoryContains(categories.TECH2, oUnit.UnitId) then
-            return iBaseThreat * 1.5
+    iMult = 1
+    if DoesAirUnitUseAdjustedGroundAAScoring(oAirUnit) then
+        local bIsBomber = EntityCategoryContains((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (M28UnitInfo.refCategoryBomber - categories.EXPERIMENTAL)), sAirId)
+        if DoesBomberIgnoreT1GroundAA(oAirUnit) and EntityCategoryContains(categories.TECH1, sUnitId) then
+            iMult = 0
+        elseif EntityCategoryContains((_m28Cat and _m28Cat[6] or _m28InitCat and _m28InitCat()[6] or (categories.MOBILE * (categories.LAND + categories.NAVAL))), sUnitId) then
+            if EntityCategoryContains(categories.TECH3, sUnitId) then
+                iMult = 4
+            elseif EntityCategoryContains(categories.TECH2, sUnitId) then
+                iMult = 3.5
+            end
+        elseif bIsBomber and EntityCategoryContains(M28UnitInfo.refCategoryStructureAA, sUnitId) then
+            if EntityCategoryContains(categories.TECH3, sUnitId) then
+                iMult = 1.6
+            elseif EntityCategoryContains(categories.TECH2, sUnitId) then
+                iMult = 1.35
+            end
+        elseif bIsBomber then
+            if EntityCategoryContains(categories.TECH3, sUnitId) then
+                iMult = 2
+            elseif EntityCategoryContains(categories.TECH2, sUnitId) then
+                iMult = 1.5
+            end
         end
     end
 
-    return iBaseThreat
+    if tAdjustedGroundAAMultCache then
+        if not(tByAir) then
+            tByAir = {}
+            tAdjustedGroundAAMultCache[sAirId] = tByAir
+        end
+        tByAir[sUnitId] = iMult
+    end
+    return iBaseThreat * iMult
 end
 
 function GetAirUnitAdjustedGroundAAThreat(oAirUnit, tEnemyUnits)
@@ -3712,7 +3735,6 @@ function UpdateAirRallyAndSupportPoints(iTeam, iAirSubteam)
 function GetStrikeRouteGroundAAThreat(oAircraft, tStart, tEnd, iMargin, bAllowEscape, tCountedAA)
     local sx, sz = tStart[1], tStart[3]
     local ex, ez = tEnd[1], tEnd[3]
-    local tMidpoint = {(sx + ex) * 0.5, 0, (sz + ez) * 0.5}
     local iDX, iDZ = ex - sx, ez - sz
     local iLengthSquared = iDX * iDX + iDZ * iDZ
     local iSegMinX = sx < ex and sx or ex
@@ -3720,9 +3742,146 @@ function GetStrikeRouteGroundAAThreat(oAircraft, tStart, tEnd, iMargin, bAllowEs
     local iSegMinZ = sz < ez and sz or ez
     local iSegMaxZ = sz > ez and sz or ez
     local iMarginVal = iMargin or 10
-    local iMaxAAQueryPad = 160 + iMarginVal
     local iThreat = 0
     local aiBrain = oAircraft:GetAIBrain()
+    local iTeam = aiBrain.M28Team
+    local fnGetTick = rawget(_G, 'GetGameTick')
+    local tTeam = fnGetTick and iTeam and type(M28Team.tTeamData) == 'table' and M28Team.tTeamData[iTeam]
+    local iMapSize = tTeam and type(M28Map.iMapSize) == 'number' and M28Map.iMapSize or 0
+    if tTeam and iMapSize > 0 then
+        local iTick = fnGetTick()
+        local tSnap = tTeam.M28GroundAARouteSnap
+        if not(tSnap) or tSnap.tick ~= iTick then
+            local iNow = GetGameTimeSeconds()
+            local tRaw, tAdded, tKnownVisible = {}, {}, {}
+            local iRawCount = 0
+            for _, oAA in M28Intel.GetKnownGroundAA(aiBrain) do
+                if not(tAdded[oAA]) and oAA and not(oAA.Dead) and oAA.UnitId ~= nil and oAA.GetAIBrain ~= nil and oAA:GetFractionComplete() >= 0.8 then
+                    tAdded[oAA] = true
+                    iRawCount = iRawCount + 1
+                    tRaw[iRawCount] = oAA
+                end
+            end
+            local iHalf = iMapSize * 0.5
+            local tLiveAA = aiBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryGroundAA, {iHalf, 0, iHalf}, iMapSize * 0.8, 'Enemy')
+            if tLiveAA then
+                for _, oAA in tLiveAA do
+                    if not(tAdded[oAA]) and oAA and not(oAA.Dead) and oAA.UnitId ~= nil and oAA.GetAIBrain ~= nil and oAA:GetFractionComplete() >= 0.8 then
+                        if M28UnitInfo.CanSeeUnit(aiBrain, oAA) then
+                            tAdded[oAA] = true
+                            tKnownVisible[oAA] = oAA:GetPosition()
+                            iRawCount = iRawCount + 1
+                            tRaw[iRawCount] = oAA
+                        end
+                    end
+                end
+            end
+            if iRawCount > 1 then
+                table.sort(tRaw, function(a, b) return a.EntityId < b.EntityId end)
+            end
+            local tColumns, tCells = {}, {}
+            local iAllMinX, iAllMaxX, iAllMinZ, iAllMaxZ
+            local MathFloor = math.floor
+            for idx = 1, iRawCount do
+                local oAA = tRaw[idx]
+                local tAA, iContactAge
+                local tVisPos = tKnownVisible[oAA]
+                if tVisPos then
+                    local tTimes = oAA[M28UnitInfo.reftLastContactTimeByTeam]
+                    if not(tTimes and tTimes[iTeam] == iNow) and type(M28Team.UpdateUnitLastKnownPosition) == 'function' then
+                        M28Team.UpdateUnitLastKnownPosition(aiBrain, oAA, true)
+                    end
+                    tAA, iContactAge = tVisPos, 0
+                else
+                    local _
+                    tAA, _, iContactAge = M28Intel.GetKnownThreatPosition(aiBrain, oAA, 45)
+                end
+                if tAA then
+                    if not(oAA[M28UnitInfo.refiAARange]) then M28UnitInfo.RecordUnitRange(oAA) end
+                    local iBaseRange = (oAA[M28UnitInfo.refiAARange] or 0)
+                    local bIsStruct = oAA._m28IsStruct
+                    if bIsStruct == nil then
+                        bIsStruct = EntityCategoryContains(categories.STRUCTURE, oAA.UnitId) and true or false
+                        oAA._m28IsStruct = bIsStruct
+                    end
+                    if not(bIsStruct) then
+                        local iExtra = iContactAge * 2
+                        if iExtra > 20 then iExtra = 20 end
+                        iBaseRange = iBaseRange + iExtra
+                    end
+                    local ax, az = tAA[1], tAA[3]
+                    local iMinX, iMaxX = ax - iBaseRange, ax + iBaseRange
+                    local iMinZ, iMaxZ = az - iBaseRange, az + iBaseRange
+                    if not(iAllMinX) then
+                        iAllMinX, iAllMaxX, iAllMinZ, iAllMaxZ = iMinX, iMaxX, iMinZ, iMaxZ
+                    else
+                        if iMinX < iAllMinX then iAllMinX = iMinX end
+                        if iMaxX > iAllMaxX then iAllMaxX = iMaxX end
+                        if iMinZ < iAllMinZ then iAllMinZ = iMinZ end
+                        if iMaxZ > iAllMaxZ then iAllMaxZ = iMaxZ end
+                    end
+                    local iCellX = MathFloor(ax / 64)
+                    local iCellZ = MathFloor(az / 64)
+                    local tCol = tColumns[iCellX]
+                    if not(tCol) then tCol = {}; tColumns[iCellX] = tCol end
+                    local tCell = tCol[iCellZ]
+                    if not(tCell) then
+                        tCell = {items = {}, minX = iMinX, maxX = iMaxX, minZ = iMinZ, maxZ = iMaxZ}
+                        tCol[iCellZ] = tCell
+                        table.insert(tCells, tCell)
+                    else
+                        if iMinX < tCell.minX then tCell.minX = iMinX end
+                        if iMaxX > tCell.maxX then tCell.maxX = iMaxX end
+                        if iMinZ < tCell.minZ then tCell.minZ = iMinZ end
+                        if iMaxZ > tCell.maxZ then tCell.maxZ = iMaxZ end
+                    end
+                    table.insert(tCell.items, {unit = oAA, x = ax, z = az, baseRange = iBaseRange})
+                end
+            end
+            tSnap = {tick = iTick, cells = tCells, minX = iAllMinX, maxX = iAllMaxX, minZ = iAllMinZ, maxZ = iAllMaxZ}
+            tTeam.M28GroundAARouteSnap = tSnap
+        end
+        if not(tSnap.minX) then return 0 end
+        local iQMinX, iQMaxX = iSegMinX - iMarginVal, iSegMaxX + iMarginVal
+        local iQMinZ, iQMaxZ = iSegMinZ - iMarginVal, iSegMaxZ + iMarginVal
+        if iQMaxX < tSnap.minX or iQMinX > tSnap.maxX or iQMaxZ < tSnap.minZ or iQMinZ > tSnap.maxZ then
+            return 0
+        end
+        for _, tCell in tSnap.cells do
+            if iQMaxX >= tCell.minX and iQMinX <= tCell.maxX and iQMaxZ >= tCell.minZ and iQMinZ <= tCell.maxZ then
+                for _, tItem in tCell.items do
+                    local oAA = tItem.unit
+                    if not(tCountedAA and tCountedAA[oAA]) and not(oAA.Dead) then
+                        local iRange = tItem.baseRange + iMarginVal
+                        local ax, az = tItem.x, tItem.z
+                        if ax >= iSegMinX - iRange and ax <= iSegMaxX + iRange
+                                and az >= iSegMinZ - iRange and az <= iSegMaxZ + iRange then
+                            local iProjection = 0
+                            if iLengthSquared > 0 then
+                                iProjection = ((ax - sx) * iDX + (az - sz) * iDZ) / iLengthSquared
+                                if iProjection < 0 then iProjection = 0 elseif iProjection > 1 then iProjection = 1 end
+                            end
+                            local iX, iZ = ax - sx - iProjection * iDX, az - sz - iProjection * iDZ
+                            local iRangeSq = iRange * iRange
+                            if iX * iX + iZ * iZ <= iRangeSq then
+                                local iAwayX, iAwayZ = sx - ax, sz - az
+                                local edx, edz = ex - ax, ez - az
+                                local bEscaping = bAllowEscape and iAwayX * iDX + iAwayZ * iDZ >= 0
+                                    and (edx * edx + edz * edz) > iRangeSq
+                                if not(bEscaping) then
+                                    iThreat = iThreat + GetAirUnitAdjustedGroundAAThreatForUnit(oAircraft, oAA)
+                                    if tCountedAA then tCountedAA[oAA] = true end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return iThreat
+    end
+    local tMidpoint = {(sx + ex) * 0.5, 0, (sz + ez) * 0.5}
+    local iMaxAAQueryPad = 160 + iMarginVal
     local tCandidates, tAdded, tKnownVisible = {}, {}, {}
     local function AddCandidate(oAA)
         if not(tAdded[oAA]) and not(tCountedAA and tCountedAA[oAA]) and M28UnitInfo.IsUnitValid(oAA) and oAA:GetFractionComplete() >= 0.8 then
@@ -3748,9 +3907,11 @@ function GetStrikeRouteGroundAAThreat(oAircraft, tStart, tEnd, iMargin, bAllowEs
             end
         end
     end
-    if table.getn(tCandidates) == 0 then return 0 end
-    table.sort(tCandidates, function(a,b) return a.EntityId < b.EntityId end)
-    local iTeam = aiBrain.M28Team
+    local iCandCount = table.getn(tCandidates)
+    if iCandCount == 0 then return 0 end
+    if iCandCount > 1 then
+        table.sort(tCandidates, function(a,b) return a.EntityId < b.EntityId end)
+    end
     local iNow = GetGameTimeSeconds()
     for _, oAA in tCandidates do
         local tAA, iContactAge
@@ -3798,17 +3959,125 @@ end
 function GetLocalAirAAFightStrength(oFighter, tPosition)
     local aiBrain = oFighter:GetAIBrain()
     local tOwnPosition = oFighter:GetPosition()
-    local iArrivalTime = M28Utilities.GetDistanceBetweenPositions(tOwnPosition, tPosition)
-        / math.max(1, (oFighter:GetBlueprint().Physics or {}).MaxSpeed or 1)
+    local ox, oz = tOwnPosition[1], tOwnPosition[3]
+    local tx, tz = tPosition[1], tPosition[3]
+    local dxOwn, dzOwn = ox - tx, oz - tz
+    local iOwnSpeed = ((__blueprints and oFighter.UnitId and __blueprints[oFighter.UnitId] and __blueprints[oFighter.UnitId].Physics)
+        or (oFighter:GetBlueprint().Physics) or {}).MaxSpeed or 1
+    if iOwnSpeed < 1 then iOwnSpeed = 1 end
+    local iArrivalTime = math.sqrt(dxOwn * dxOwn + dzOwn * dzOwn) / iOwnSpeed
+    local iTeam = aiBrain.M28Team
+    local iSubteam = aiBrain.M28AirSubteam
+    local fnGetTick = rawget(_G, 'GetGameTick')
+    local tTeam = fnGetTick and iTeam and type(M28Team.tTeamData) == 'table' and M28Team.tTeamData[iTeam]
+    local tSubteam = tTeam and iSubteam and type(M28Team.tAirSubteamData) == 'table' and M28Team.tAirSubteamData[iSubteam]
+    local fnUnitAirThreat = M28UnitInfo.GetUnitAirThreat
+    if tSubteam and fnUnitAirThreat then
+        local iTick = fnGetTick()
+        -- Cache enemy Air-AA known positions, speeds, and threats once per team per tick.
+        local tEnemySnap = tTeam.M28EnemyAirAAFightSnap
+        if not(tEnemySnap) or tEnemySnap.tick ~= iTick then
+            local tItems = {}
+            local iN = 0
+            for _, oEnemy in tTeam[M28Team.reftoEnemyAirAA] or {} do
+                local tKnown, _, iAge = M28Intel.GetKnownThreatPosition(aiBrain, oEnemy, 20)
+                if tKnown then
+                    local iThreat = fnUnitAirThreat(oEnemy, true, true, false, false, false, false)
+                    if iThreat > 0 then
+                        local oBP = (__blueprints and oEnemy.UnitId and __blueprints[oEnemy.UnitId]) or (oEnemy.GetBlueprint and oEnemy:GetBlueprint())
+                        local iMaxSpeed = (oBP and oBP.Physics and oBP.Physics.MaxSpeed) or 10
+                        iN = iN + 1
+                        tItems[iN] = {x = tKnown[1], z = tKnown[3], age = iAge, maxSpeed = iMaxSpeed, threat = iThreat}
+                    end
+                end
+            end
+            tEnemySnap = {tick = iTick, items = tItems, count = iN}
+            tTeam.M28EnemyAirAAFightSnap = tEnemySnap
+        end
+        local iEnemyThreat = 0
+        local tEItems = tEnemySnap.items
+        for i = 1, tEnemySnap.count do
+            local e = tEItems[i]
+            local iAgeReach = e.age * 10
+            local iArrReach = iArrivalTime * e.maxSpeed
+            local iReach = iAgeReach > iArrReach and iAgeReach or iArrReach
+            if iReach > 150 then iReach = 150 end
+            local iLimit = 100 + iReach
+            local ex, ez = e.x - tx, e.z - tz
+            if ex * ex + ez * ez <= iLimit * iLimit then
+                iEnemyThreat = iEnemyThreat + e.threat
+            end
+        end
+
+        -- Cache ally Air-AA queries by coarse 24-unit cell per air subteam per tick so 9-step staging
+        -- checks and clustered fighters share one GetUnitsAroundPoint + operational pre-filter.
+        local tAllyCache = tSubteam.M28AllyAirAACellSnap
+        if not(tAllyCache) or tAllyCache.tick ~= iTick then
+            tAllyCache = {tick = iTick, cells = {}}
+            tSubteam.M28AllyAirAACellSnap = tAllyCache
+        end
+        local iCellKey = math.floor(ox / 24) * 65536 + math.floor(oz / 24)
+        local tCellEntries = tAllyCache.cells[iCellKey]
+        if not(tCellEntries) then
+            tCellEntries = {}
+            local iACount = 0
+            for _, oAlly in aiBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryAirAA, tOwnPosition, 100, 'Ally') do
+                if IsAirAAOperationalForLocalEscort(iSubteam, oAlly) then
+                    local iAThreat = fnUnitAirThreat(oAlly, false, true, false, false, false, false)
+                    if iAThreat > 0 then
+                        local tAPos = oAlly:GetPosition()
+                        local oABP = (__blueprints and oAlly.UnitId and __blueprints[oAlly.UnitId]) or (oAlly.GetBlueprint and oAlly:GetBlueprint())
+                        local iASpeed = (oABP and oABP.Physics and oABP.Physics.MaxSpeed) or 1
+                        if iASpeed < 1 then iASpeed = 1 end
+                        local tRetainedPos = nil
+                        local oCurTarget = oAlly[refoAirAACurTarget]
+                        if oCurTarget and not(oCurTarget.Dead) and oCurTarget.UnitId and oCurTarget.GetAIBrain
+                                and EntityCategoryContains(refCategoryAirAAPriorityRetainedTarget, oCurTarget.UnitId) then
+                            tRetainedPos = M28Intel.GetKnownThreatPosition(oAlly:GetAIBrain(), oCurTarget, 12)
+                        end
+                        iACount = iACount + 1
+                        tCellEntries[iACount] = {
+                            x = tAPos[1], z = tAPos[3],
+                            invSpeed = 1 / iASpeed, threat = iAThreat,
+                            rx = tRetainedPos and tRetainedPos[1] or nil,
+                            rz = tRetainedPos and tRetainedPos[3] or nil,
+                        }
+                    end
+                end
+            end
+            tCellEntries.count = iACount
+            tAllyCache.cells[iCellKey] = tCellEntries
+        end
+        local iFriendlyThreat = 0
+        local iMaxArrive = iArrivalTime + 3
+        local iExtFocusSq = iUrgentEscortExtendedFocusDistance * iUrgentEscortExtendedFocusDistance
+        for i = 1, tCellEntries.count do
+            local a = tCellEntries[i]
+            local bOk = true
+            if a.rx then
+                local rdx, rdz = a.rx - tx, a.rz - tz
+                if rdx * rdx + rdz * rdz > iExtFocusSq then bOk = false end
+            end
+            if bOk then
+                local adx, adz = a.x - tx, a.z - tz
+                local iMaxDist = iMaxArrive / a.invSpeed
+                if adx * adx + adz * adz <= iMaxDist * iMaxDist then
+                    iFriendlyThreat = iFriendlyThreat + a.threat
+                end
+            end
+        end
+        return iFriendlyThreat, iEnemyThreat
+    end
+
     local tFriendly, tEnemy = {}, {}
     for _, oAlly in aiBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryAirAA, tOwnPosition, 100, 'Ally') do
-        if IsAirAAOperationalForLocalEscort(aiBrain.M28AirSubteam, oAlly, tPosition)
+        if IsAirAAOperationalForLocalEscort(iSubteam, oAlly, tPosition)
                 and M28Utilities.GetDistanceBetweenPositions(oAlly:GetPosition(),tPosition)
                     / math.max(1, (oAlly:GetBlueprint().Physics or {}).MaxSpeed or 1) <= iArrivalTime + 3 then
             table.insert(tFriendly,oAlly)
         end
     end
-    for _, oEnemy in M28Team.tTeamData[aiBrain.M28Team][M28Team.reftoEnemyAirAA] or {} do
+    for _, oEnemy in M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirAA] or {} do
         local tKnown, _, iAge = M28Intel.GetKnownThreatPosition(aiBrain,oEnemy,20)
         if tKnown then
             local iReach = math.min(150, math.max(iAge * 10, iArrivalTime * ((oEnemy:GetBlueprint().Physics or {}).MaxSpeed or 10)))
@@ -3822,11 +4091,26 @@ function GetLocalAirAAFightStrength(oFighter, tPosition)
 end
 
 function GetSafeAirAAStagingPoint(tAircraft, iAirSubteam, tCandidate)
-    if M28Utilities.IsTableEmpty(tAircraft) or M28Utilities.IsTableEmpty(tCandidate) then return tCandidate end
+    if not(tAircraft) or (tAircraft[1] == nil and next(tAircraft) == nil) or not(tCandidate) or (tCandidate[1] == nil and next(tCandidate) == nil) then return tCandidate end
     local tCenter, _, oFighter = GetStrikeAircraftCohortData(tAircraft)
     if not(oFighter) then return tCandidate end
+    local fnGetTick = rawget(_G, 'GetGameTick')
+    local tSubteam = fnGetTick and iAirSubteam and type(M28Team.tAirSubteamData) == 'table' and M28Team.tAirSubteamData[iAirSubteam]
+    local sCacheKey, tStagingCache
+    if tSubteam then
+        local iTick = fnGetTick()
+        tStagingCache = tSubteam.M28SafeAAStagingCache
+        if not(tStagingCache) or tStagingCache.tick ~= iTick then
+            tStagingCache = {tick = iTick, entries = {}}
+            tSubteam.M28SafeAAStagingCache = tStagingCache
+        end
+        local MathFloor = math.floor
+        sCacheKey = MathFloor(tCenter[1] / 32)..','..MathFloor(tCenter[3] / 32)..':'..MathFloor(tCandidate[1] / 32)..','..MathFloor(tCandidate[3] / 32)
+        local tCached = tStagingCache.entries[sCacheKey]
+        if tCached then return tCached end
+    end
     local tRear = M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubRallyPoint]
-    if M28Utilities.IsTableEmpty(tRear) then tRear = M28Map.GetPlayerStartPosition(oFighter:GetAIBrain()) end
+    if not(tRear) or (tRear[1] == nil and next(tRear) == nil) then tRear = M28Map.GetPlayerStartPosition(oFighter:GetAIBrain()) end
     local iDistance = M28Utilities.GetDistanceBetweenPositions(tCandidate,tRear)
     local iAngle = M28Utilities.GetAngleFromAToB(tCandidate,tRear)
     local tBest, iBestRisk
@@ -3839,7 +4123,9 @@ function GetSafeAirAAStagingPoint(tAircraft, iAirSubteam, tCandidate)
         if not(iBestRisk) or iRisk < iBestRisk then tBest,iBestRisk=tPoint,iRisk end
         if iRisk==0 then break end
     end
-    return tBest or tRear
+    local tResult = tBest or tRear
+    if tStagingCache then tStagingCache.entries[sCacheKey] = tResult end
+    return tResult
 end
 
 function ShouldAvoidAirAAPursuit(oFighter, oTarget, tTargetPosition)
@@ -4207,28 +4493,51 @@ function SendUnitsForRefueling(tUnitsForRefueling, iTeam, iAirSubteam, bDontRele
         end
     end
     tSubteam.M28AirRefuelQueue = tQueue
+    local tPreparedAirStaging = nil
     local function GetRefuelWaitingPosition(oUnit, tFallback)
         if EntityCategoryContains((_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (categories.CANNOTUSEAIRSTAGING + categories.EXPERIMENTAL)), oUnit.UnitId) then
             oUnit.M28AirRefuelWaitSince = nil
             return tFallback
         end
-        local oClosest, iClosestCost
-        for _, oStaging in tAllAirStaging do
-            if GetAirStagingCapacity(oStaging) >= GetUnitAirStagingSize(oUnit, oStaging) then
-                local _, tZone = M28Map.GetLandOrWaterZoneData(oStaging:GetPosition(), true, iTeam)
-                local iCost = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oStaging:GetPosition())
-                if not(tZone[M28Map.subrefLZbCoreBase]) then iCost = iCost + 250 end
-                if not(iClosestCost) or iCost < iClosestCost then oClosest, iClosestCost = oStaging, iCost end
+        if not(tPreparedAirStaging) then
+            tPreparedAirStaging = {}
+            local iPrepared = 0
+            for _, oStaging in tAllAirStaging do
+                local tSPos = oStaging:GetPosition()
+                local _, tZone = M28Map.GetLandOrWaterZoneData(tSPos, true, iTeam)
+                iPrepared = iPrepared + 1
+                tPreparedAirStaging[iPrepared] = {
+                    staging = oStaging,
+                    pos = tSPos,
+                    x = tSPos[1],
+                    z = tSPos[3],
+                    cap = GetAirStagingCapacity(oStaging),
+                    penalty = (tZone and tZone[M28Map.subrefLZbCoreBase]) and 0 or 250,
+                }
+            end
+            tPreparedAirStaging.count = iPrepared
+        end
+        local oClosest, tClosestPos, iClosestCost
+        local tUnitPos = oUnit:GetPosition()
+        local ux, uz = tUnitPos[1], tUnitPos[3]
+        local MathSqrt = math.sqrt
+        for i = 1, tPreparedAirStaging.count do
+            local entry = tPreparedAirStaging[i]
+            if entry.cap >= GetUnitAirStagingSize(oUnit, entry.staging) then
+                local dx, dz = ux - entry.x, uz - entry.z
+                local iCost = MathSqrt(dx * dx + dz * dz) + entry.penalty
+                if not(iClosestCost) or iCost < iClosestCost then
+                    oClosest, tClosestPos, iClosestCost = entry.staging, entry.pos, iCost
+                end
             end
         end
         tQueue[oUnit] = true
         if oClosest then
             oClosest.M28AirRefuelQueueCount = oClosest.M28AirRefuelQueueCount + 1
             oClosest.M28AirRefuelOldestWait = math.max(oClosest.M28AirRefuelOldestWait, iNow - (oUnit.M28AirRefuelWaitSince or iNow))
-            local tPosition = oClosest:GetPosition()
             -- Wait beside the pad so a newly free slot does not require another long base-to-pad flight.
             local iOffset = 12 + math.mod(oUnit.EntityId or 0, 9)
-            return {tPosition[1] + iOffset, tPosition[2], tPosition[3]}
+            return {tClosestPos[1] + iOffset, tClosestPos[2], tClosestPos[3]}
         end
         return tFallback
     end
@@ -4298,7 +4607,31 @@ function TargetUnitWithAirAA(oAirAA, oEnemyUnit, iOptionalClosestDist)
     local aiBrain = oAirAA:GetAIBrain()
     local tEnemyPosition, _, iContactAge = M28Intel.GetKnownThreatPosition(aiBrain,oEnemyUnit,12)
     local bExperimentalThreat = EntityCategoryContains(categories.EXPERIMENTAL,oEnemyUnit.UnitId)
-    if not(tEnemyPosition) or (not(bExperimentalThreat) and ShouldAvoidAirAAPursuit(oAirAA,oEnemyUnit,tEnemyPosition)) then
+    local bAvoidPursuit = false
+    if tEnemyPosition and not(bExperimentalThreat) then
+        local fnGetTick = rawget(_G, 'GetGameTick')
+        local iSub = aiBrain.M28AirSubteam
+        local tSub = fnGetTick and iSub and type(M28Team.tAirSubteamData) == 'table' and M28Team.tAirSubteamData[iSub]
+        if tSub then
+            local iTick = fnGetTick()
+            local tAvoidCache = tSub.M28AvoidPursuitCache
+            if not(tAvoidCache) or tAvoidCache.tick ~= iTick then
+                tAvoidCache = {tick = iTick, entries = {}}
+                tSub.M28AvoidPursuitCache = tAvoidCache
+            end
+            local tOwnPos = oAirAA:GetPosition()
+            local sAvoidKey = (oEnemyUnit.EntityId or 0)..':'..math.floor(tOwnPos[1] / 32)..','..math.floor(tOwnPos[3] / 32)..':'..(oAirAA[refbLandArmyBomberInterception] and '1' or '0')
+            local bCached = tAvoidCache.entries[sAvoidKey]
+            if bCached == nil then
+                bCached = ShouldAvoidAirAAPursuit(oAirAA, oEnemyUnit, tEnemyPosition) and true or false
+                tAvoidCache.entries[sAvoidKey] = bCached
+            end
+            bAvoidPursuit = bCached
+        else
+            bAvoidPursuit = ShouldAvoidAirAAPursuit(oAirAA, oEnemyUnit, tEnemyPosition)
+        end
+    end
+    if not(tEnemyPosition) or bAvoidPursuit then
         local tFallback = GetSafeAirAAStagingPoint({oAirAA},aiBrain.M28AirSubteam,
             M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.reftAirSubSupportPoint])
         oAirAA[refoAirAACurTarget] = nil
@@ -4465,6 +4798,28 @@ function AssignAirAATargets(tAvailableAirAA, tEnemyTargets, iTeam, iAirSubteam, 
         end
     end
 
+    local fnUnitAirThreat = M28UnitInfo.GetUnitAirThreat
+    local tAvailX, tAvailZ, tAvailOp = {}, {}, {}
+    local iOrigAvailCount = table.getn(tAvailableAirAA)
+    local iAvailCount = 0
+    for i = 1, iOrigAvailCount do
+        local oAA = tAvailableAirAA[i]
+        if oAA and not(oAA.Dead) and oAA.UnitId and oAA.GetAIBrain then
+            iAvailCount = iAvailCount + 1
+            if iAvailCount ~= i then
+                tAvailableAirAA[iAvailCount] = oAA
+            end
+            local p = oAA:GetPosition()
+            tAvailX[iAvailCount], tAvailZ[iAvailCount] = p[1], p[3]
+            if bProtectLandArmy then
+                tAvailOp[iAvailCount] = IsAirAAOperationalForLocalEscort(iAirSubteam, oAA) and true or false
+            end
+        end
+    end
+    for i = iOrigAvailCount, iAvailCount + 1, -1 do
+        table.remove(tAvailableAirAA, i)
+    end
+
     local function ConsiderAttackingUnit(oEnemyUnit, iThreatToAssign)
         iCurLoopCount = 0
         iCurValueAssigned = (tExistingThreatAssignedByUnitRef[oEnemyUnit.EntityId] or 0)
@@ -4476,23 +4831,27 @@ function AssignAirAATargets(tAvailableAirAA, tEnemyTargets, iTeam, iAirSubteam, 
             tBasePosition = oEnemyUnit:GetPosition()
         end
         if not(tBasePosition) then return end
+        local bx, bz = tBasePosition[1], tBasePosition[3]
+        local MathAbs = math.abs
         while iCurValueAssigned < iThreatToAssign do
             iCurLoopCount = iCurLoopCount + 1
-            if iCurLoopCount > iMaxLoopCount then break end
-            if M28Utilities.IsTableEmpty(tAvailableAirAA) then break end
+            if iCurLoopCount > iMaxLoopCount or iAvailCount == 0 then break end
             iClosestUnitDist = 100000
             oClosestUnit = nil
             iClosestAARef = nil
-            for iAAUnit, oAAUnit in tAvailableAirAA do
-                iCurDist = GetRoughDistanceBetweenPositions(tBasePosition, oAAUnit:GetPosition())
-                if iCurDist < iClosestUnitDist
-                        and (not(bProtectLandArmy) or IsAirAAOperationalForLocalEscort(iAirSubteam, oAAUnit)) then
-                    iClosestUnitDist = iCurDist
-                    oClosestUnit = oAAUnit
-                    iClosestAARef = iAAUnit
+            for iAAUnit = 1, iAvailCount do
+                if not(bProtectLandArmy) or tAvailOp[iAAUnit] then
+                    local dx = MathAbs(bx - tAvailX[iAAUnit])
+                    local dz = MathAbs(bz - tAvailZ[iAAUnit])
+                    iCurDist = dx > dz and dx or dz
+                    if iCurDist < iClosestUnitDist or (iCurDist == iClosestUnitDist and oClosestUnit and tAvailableAirAA[iAAUnit].EntityId < oClosestUnit.EntityId) then
+                        iClosestUnitDist = iCurDist
+                        oClosestUnit = tAvailableAirAA[iAAUnit]
+                        iClosestAARef = iAAUnit
+                    end
                 end
             end
-            if not(iClosestAARef) or not(M28UnitInfo.IsUnitValid(oClosestUnit)) then break end
+            if not(iClosestAARef) or not(oClosestUnit and not(oClosestUnit.Dead) and oClosestUnit.UnitId and oClosestUnit.GetAIBrain) then break end
             if bDebugMessages == true then
                 local iEnemyPlateauOrZero, iEnemyLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oClosestUnit:GetPosition())
                 LOG(sFunctionRef..': iClosestUnitDist='..iClosestUnitDist..'; oClosestUnit='..oClosestUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestUnit)..'; will issue attack order if far away and have visibility; iEnemyPlateauOrZero='..iEnemyPlateauOrZero..'; iEnemyLandOrWaterZone='..iEnemyLandOrWaterZone..' tBasePosition='..repru(tBasePosition)..'; In playable area='..tostring(M28Conditions.IsLocationInPlayableArea(tBasePosition))..'; Can see enemy='..tostring(M28UnitInfo.CanSeeUnit(oClosestUnit:GetAIBrain(), oEnemyUnit))..'; enemy unit pos='..repru(oEnemyUnit:GetPosition())..'; terrain height='..GetTerrainHeight(oEnemyUnit:GetPosition()[1],oEnemyUnit:GetPosition()[3])..'; currentlayer='..oEnemyUnit:GetCurrentLayer())
@@ -4502,32 +4861,47 @@ function AssignAirAATargets(tAvailableAirAA, tEnemyTargets, iTeam, iAirSubteam, 
                 TargetUnitWithAirAA(oClosestUnit, oEnemyUnit, iClosestUnitDist)
             end
             if oClosestUnit[refoAirAACurTarget] == oEnemyUnit then
-                iCurValueAssigned = iCurValueAssigned + M28UnitInfo.GetAirThreatLevel({ oClosestUnit }, false, true, false, true, true, true)
+                local iAssignedThreat = fnUnitAirThreat and fnUnitAirThreat(oClosestUnit, false, true, false, true, true, true)
+                    or M28UnitInfo.GetAirThreatLevel({ oClosestUnit }, false, true, false, true, true, true)
+                iCurValueAssigned = iCurValueAssigned + iAssignedThreat
                 tExistingThreatAssignedByUnitRef[oEnemyUnit.EntityId] = iCurValueAssigned
             end
-            table.remove(tAvailableAirAA, iClosestAARef)
-            if M28Utilities.IsTableEmpty(tAvailableAirAA) then break end
+            -- O(1) swap-pop removal: pop the last index via table.remove so LuaPlus 5.0 t.n stays exact.
+            if iClosestAARef ~= iAvailCount then
+                tAvailableAirAA[iClosestAARef] = tAvailableAirAA[iAvailCount]
+                tAvailX[iClosestAARef] = tAvailX[iAvailCount]
+                tAvailZ[iClosestAARef] = tAvailZ[iAvailCount]
+                tAvailOp[iClosestAARef] = tAvailOp[iAvailCount]
+            end
+            table.remove(tAvailableAirAA, iAvailCount)
+            tAvailX[iAvailCount] = nil
+            tAvailZ[iAvailCount] = nil
+            tAvailOp[iAvailCount] = nil
+            iAvailCount = iAvailCount - 1
+            if iAvailCount == 0 then break end
         end
     end
 
     if tPriorityEnemyTargets then
         for iEnemyUnit, oEnemyUnit in tPriorityEnemyTargets do
-            if M28UnitInfo.IsUnitValid(oEnemyUnit) then --redundancy due to lua message that saw once
-                iThreatWanted = M28UnitInfo.GetAirThreatLevel({ oEnemyUnit }, true, true, false, true, true, true)
+            if oEnemyUnit and not(oEnemyUnit.Dead) and oEnemyUnit.UnitId and oEnemyUnit.GetAIBrain then
+                iThreatWanted = fnUnitAirThreat and fnUnitAirThreat(oEnemyUnit, true, true, false, true, true, true)
+                    or M28UnitInfo.GetAirThreatLevel({ oEnemyUnit }, true, true, false, true, true, true)
                 if bLastEnemiesToTarget then iThreatWanted = iThreatWanted * 3 end
                 ConsiderAttackingUnit(oEnemyUnit, iThreatWanted)
-                if M28Utilities.IsTableEmpty(tAvailableAirAA) then break end
+                if iAvailCount == 0 then break end
             end
         end
     end
 
-    if M28Utilities.IsTableEmpty(tAvailableAirAA) == false then
+    if iAvailCount > 0 then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to cycle through each enemy target, iEnemyTargetSize='..iEnemyTargetSize) end
         local tiDistPerTarget = {}
+        local oFirstBrain = bProtectLandArmy and M28Team.GetFirstActiveM28Brain(iTeam) or nil
         for iCurEnemyUnit = 1, iEnemyTargetSize do
             local tPosition
             if bProtectLandArmy then
-                tPosition = M28Intel.GetKnownThreatPosition(M28Team.GetFirstActiveM28Brain(iTeam), tEnemyTargets[iCurEnemyUnit], 12)
+                tPosition = M28Intel.GetKnownThreatPosition(oFirstBrain, tEnemyTargets[iCurEnemyUnit], 12)
             else
                 tPosition = tEnemyTargets[iCurEnemyUnit]:GetPosition()
             end
@@ -4535,7 +4909,8 @@ function AssignAirAATargets(tAvailableAirAA, tEnemyTargets, iTeam, iAirSubteam, 
         end
         for iEntry, iDist in M28Utilities.SortTableByValue(tiDistPerTarget, false) do
             local oEnemyUnit = tEnemyTargets[iEntry]
-            iThreatWanted = M28UnitInfo.GetAirThreatLevel({ oEnemyUnit }, true, true, false, true, true, true)
+            iThreatWanted = fnUnitAirThreat and fnUnitAirThreat(oEnemyUnit, true, true, false, true, true, true)
+                or M28UnitInfo.GetAirThreatLevel({ oEnemyUnit }, true, true, false, true, true, true)
             --Increase threat to assign to AA units
             if EntityCategoryContains((_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (M28UnitInfo.refCategoryAntiAir + categories.EXPERIMENTAL)), oEnemyUnit.UnitId) then
                 iThreatWanted = iThreatWanted * 3
@@ -4551,19 +4926,23 @@ function AssignAirAATargets(tAvailableAirAA, tEnemyTargets, iTeam, iAirSubteam, 
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dist based approach, iEntry='..iEntry..'; iDist='..iDist..'; enemy unit='..tEnemyTargets[iEntry].UnitId..M28UnitInfo.GetUnitLifetimeCount(tEnemyTargets[iEntry])..'; iThreatWanted='..iThreatWanted) end
 
             ConsiderAttackingUnit(oEnemyUnit, iThreatWanted)
-            if M28Utilities.IsTableEmpty(tAvailableAirAA) then break end
+            if iAvailCount == 0 then break end
         end
 
-        if M28Utilities.IsTableEmpty(tAvailableAirAA) == false and M28Utilities.IsTableEmpty(tEnemyAirAAAndCargoUnits) == false then
+        if iAvailCount > 0 and tEnemyAirAAAndCargoUnits[1] ~= nil then
             -- Reinforce fighter targets after covering the other contacts; totals include earlier assignment passes.
             for iUnit, oUnit in tEnemyAirAAAndCargoUnits do
-                iThreatWanted = M28UnitInfo.GetAirThreatLevel({ oUnit }, true, true, false, true, true, true) * 7
+                iThreatWanted = (fnUnitAirThreat and fnUnitAirThreat(oUnit, true, true, false, true, true, true)
+                    or M28UnitInfo.GetAirThreatLevel({ oUnit }, true, true, false, true, true, true)) * 7
                 ConsiderAttackingUnit(oUnit, iThreatWanted)
+                if iAvailCount == 0 then break end
             end
-            if M28Utilities.IsTableEmpty(tAvailableAirAA) == false and table.getn(tEnemyAirAAAndCargoUnits) >= 5 then
+            if iAvailCount > 0 and table.getn(tEnemyAirAAAndCargoUnits) >= 5 then
                 for iUnit, oUnit in tEnemyAirAAAndCargoUnits do
-                    iThreatWanted = M28UnitInfo.GetAirThreatLevel({ oUnit }, true, true, false, true, true, true) * 16
+                    iThreatWanted = (fnUnitAirThreat and fnUnitAirThreat(oUnit, true, true, false, true, true, true)
+                        or M28UnitInfo.GetAirThreatLevel({ oUnit }, true, true, false, true, true, true)) * 16
                     ConsiderAttackingUnit(oUnit, iThreatWanted)
+                    if iAvailCount == 0 then break end
                 end
             end
         end
