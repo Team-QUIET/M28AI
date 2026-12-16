@@ -3041,7 +3041,9 @@ function ManageEnergyStalls(iTeam)
             local bChangeRequired = false
             local iUnitsAdjusted = 0
             local bHaveWeCappedUnpauseAmount = false
-            if M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy] or (GetGameTimeSeconds() >= 120 or (GetGameTimeSeconds() >= 40 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 15)) then
+            local iActiveBrains = math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or 1)
+            local bWasStallingEnergy = M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy] or false
+            if bWasStallingEnergy or (GetGameTimeSeconds() >= 120 or (GetGameTimeSeconds() >= 40 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 10 * iActiveBrains)) then
                 --Only consider power stall management after 2m, otherwise risk pausing things such as early microbots when we would probably be ok after a couple of seconds; lower time limit put in as a theroetical possibility due to AIX
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': About to consider if we have an energy stall or not. Lowest energy % stored=' .. M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] .. '; M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy]=' .. M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] .. '; M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]=' .. tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])) end
                 --First consider unpausing
@@ -3058,22 +3060,30 @@ function ManageEnergyStalls(iTeam)
                 end
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': If are in stall mode will check if want to come out. M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])..'; Gross income='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy]..'; Stored ratio='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored]..'; Net income='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy]..'; iNetMod='..iNetMod..'; iPercentMod='..iPercentMod..'; GameTime='..GetGameTimeSeconds()..'; M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled]='..M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled]..'; Changei n power since then='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] - M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled]) end
 
-                if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 800 then iPercentMod = math.max(iPercentMod,  math.min(iPercentMod + 0.2, 0.275)) end
+                if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 800 then iPercentMod = math.max(iPercentMod, math.min(iPercentMod + 0.1, 0.15)) end
 
                 if M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy] and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] - M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled] >= 45 then
                     iPercentMod = iPercentMod -0.3
                 end
 
                 --Overcharge - pause even if we dont have terrible E income
+                local bOverchargeEnergyWanted = false
                 if GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeLastNeededEnergyForOvercharge] or -10) <= 1 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] < 0.9 then
                     bPauseNotUnpause = true
+                    bOverchargeEnergyWanted = true
                     iPercentMod = math.max(0.5, iPercentMod)
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ACU needs energy so will set percentmod to 50% at time '..GetGameTimeSeconds()) end
                 end
                 if M28Team.tTeamData[iTeam][M28Team.subrefiTeamEnergyStored] >= 200000 and iPercentMod > -0.6 then iPercentMod = iPercentMod - 0.1 end
 
 
-                if (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 100000 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] > math.min(0.95, (0.8 + iPercentMod)) or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] > (0.7 + iPercentMod) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] > (1 + iNetMod)) or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] > (0.5 + iPercentMod) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] > (4 + iNetMod)) or (GetGameTimeSeconds() <= 180 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.3 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] > M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled] * 1.2 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] > 250 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] > 0) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] > 0.1 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] > 25000)))))) then
+                if (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 100000
+                        or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] > math.min(0.95, (0.8 + iPercentMod))
+                        or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] > (0.7 + iPercentMod) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] > (1 + iNetMod))
+                        or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] > (0.5 + iPercentMod) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] > (4 + iNetMod))
+                        or (not(bOverchargeEnergyWanted) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= (0.25 + math.min(0.15, math.max(0, iPercentMod))) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] >= math.max(3 * iActiveBrains, M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] * 0.04))
+                        or (not(bOverchargeEnergyWanted) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.12 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] >= math.max(6 * iActiveBrains, M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] * 0.08))
+                        or (GetGameTimeSeconds() <= 180 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.3 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] > M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled] * 1.2 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] > 250 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] > 0) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] > 0.1 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] > 25000))))) then
                     --M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy] = false
                     if bDebugMessages == true then
                         LOG(sFunctionRef .. ': Have enough energy stored or income to start unpausing things if any are paused, refiPausedUnitCount='..M28Team.tTeamData[iTeam][M28Team.refiPausedUnitCount])
@@ -3125,8 +3135,12 @@ function ManageEnergyStalls(iTeam)
                         bChangeRequired = true
                     end
                 end
-                --Check if should manage energy stall
-                if bChangeRequired == false and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] <= (0.08 + iPercentMod) or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] <= (0.6 + iPercentMod) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] < (2 + iNetMod)) or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] <= (0.4 + iPercentMod) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] < (0.5 + (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] - 1) * 5 + iNetMod))) then
+                --Check if should manage energy stall (genuine low storage or active drain, not healthy 40-60% mid-game dips)
+                local iSevereEnergyDrainThreshold = -math.max(4 * iActiveBrains, M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] * 0.08)
+                if bChangeRequired == false and (
+                        M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] <= (0.08 + iPercentMod)
+                        or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] <= (0.30 + iPercentMod) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] < 0)
+                        or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] <= (0.50 + iPercentMod) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] < iSevereEnergyDrainThreshold)) then
                     if bDebugMessages == true then
                         LOG(sFunctionRef .. ': We are stalling energy, will look for units to pause, subject to early game check')
                     end
@@ -3134,7 +3148,7 @@ function ManageEnergyStalls(iTeam)
                     if GetGameTimeSeconds() >= 180 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] <= 0.04 then
                         M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy] = true
                         bChangeRequired = true
-                        if not(M28Team.tTeamData[iTeam][M28Team.refbJustBuiltLotsOfPower]) then M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled] = M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] end
+                        if not(M28Team.tTeamData[iTeam][M28Team.refbJustBuiltLotsOfPower]) and (not(bWasStallingEnergy) or (M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled] or 0) <= 0) then M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled] = M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] end
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': early game check cleared, so are stalling energy') end
                     end
                 end
@@ -3173,7 +3187,7 @@ function ManageEnergyStalls(iTeam)
                     if bPauseNotUnpause then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Change is required and we want to pause units, time='..GetGameTimeSeconds()) end
                         M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy] = true
-                        if not(M28Team.tTeamData[iTeam][M28Team.refbJustBuiltLotsOfPower]) then M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled] = M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] end
+                        if not(M28Team.tTeamData[iTeam][M28Team.refbJustBuiltLotsOfPower]) and (not(bWasStallingEnergy) or (M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled] or 0) <= 0) then M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled] = M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] end
                         if M28Team.tTeamData[iTeam][M28Team.refbFocusOnT1Spam] and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.25 then bStopPausingIfGotToFactoriesAndHaveSomeEnergy = true end
                     end --redundancy
                     M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastEnergyStall] = GetGameTimeSeconds() --Have even if unpausing, since we may only unpause some of the units

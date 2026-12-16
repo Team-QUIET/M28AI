@@ -1258,9 +1258,9 @@ function WantMorePower(iTeam)
     local iCombatEnergyDemand = M28Factory.GetCombatProductionEnergyDemand(iTeam) + M28Economy.GetPausedEnergyDemand(iTeam)
     local bPowerStillTightAfterProjectedIncome = iProjectedNetEnergy < math.max(6 * iActiveBrains, iProjectedGrossEnergy * 0.08) or (iGrossEnergyWhenStalled > 0 and iProjectedGrossEnergy < iGrossEnergyWhenStalled * (iTeamAvgMassStored >= 0.5 and 1.25 or 1.1))
     local bEarlyT1PowerPush = GetGameTimeSeconds() <= 480 and ShouldKeepT1RecoveryPowerOpen(iTeam) and iHighestTeamTech <= 2 and (
-            iProjectedGrossEnergy < 30 * iActiveBrains * iResourceMod
-            or iProjectedNetEnergy < 9 * iActiveBrains * iResourceMod
-            or (iTeamAvgEnergyStored < 0.98 and iProjectedGrossEnergy < 40 * iActiveBrains * iResourceMod)
+            iProjectedGrossEnergy < 18 * iActiveBrains * iResourceMod
+            or iProjectedNetEnergy < 3.5 * iActiveBrains * iResourceMod
+            or (iTeamAvgEnergyStored < 0.75 and iProjectedGrossEnergy < 24 * iActiveBrains * iResourceMod)
     )
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code at time '..GetGameTimeSeconds()..'; Gross energy='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy]..'; Energy when last unable to build air='..(M28Team.tTeamData[iTeam][M28Team.refiEnergyWhenAirFactoryLastUnableToBuildAir] or 0)..'; Highest factory tech='..M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech]..'; M28Team.tTeamData[iTeam][M28Team.refiHighestBrainResourceMultiplier]='..M28Team.tTeamData[iTeam][M28Team.refiHighestBrainResourceMultiplier]..'; M28Team.tTeamData[iTeam][M28Team.refbJustBuiltLotsOfPower]='..tostring(M28Team.tTeamData[iTeam][M28Team.refbJustBuiltLotsOfPower] or false)..'; HaveLowPower(iTeam)='..tostring(HaveLowPower(iTeam))..'; Pending high-tech power count='..iPendingHighTechPowerCount..'; Pending high-tech power income='..iPendingHighTechPowerIncome..'; Hold off fresh high-tech power='..tostring(bHoldOffFreshHighTechPower)..'; Hold off power for mass crash='..tostring(bHoldOffPowerForMassCrash)..'; M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled]='..(M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled] or 'nil')) end
     if bEarlyT1PowerPush and not(bHoldOffPowerForMassCrash) then
@@ -2042,7 +2042,6 @@ function WantMoreFactories(iTeam, iPlateau, iLandZone, bIgnoreMainEcoConditions)
                         end
                     end
                 end
-                if (iAirFacsInZone > 0 or not(bCanBuildAirFac)) and iLandFacsInZone > 0 then bDontWantDueToUnitCap = true end
 
                 --Have we failed to build something at existing land and air factories recently?
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]='..M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]..'; iAverageCurAirAndLandFactories='..iAverageCurAirAndLandFactories..'; Map size='..(M28Map.iMapSize or 'nil')..'; % Stored='..(M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] or 'nil')..'; AIx='..(M28Team.tTeamData[iTeam][M28Team.refiHighestBrainBuildMultiplier] or 'nil')..'; Gross mass='..(M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] or 'nil')..'; Time of last stall='..(M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastMassStall] or 'nil')..'; Highest air fac tech='..(M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] or 'nil')..'; Mex count by tech='..repru(tLZTeamData[M28Map.subrefMexCountByTech])..'; Time of last energy stall='..(M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastEnergyStall] or 'nil')..'; Team has air control='..tostring(TeamHasAirControl(iTeam))..'; iAirFacsInZone (if calculated)='..(iAirFacsInZone or 'nil')..'; M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass] or false)) end
@@ -2618,9 +2617,16 @@ function DoWeWantAirFactoryInsteadOfLandFactory(iTeam, tLZData, tLZTeamData, oOp
 
         --QUIET mod: Check energy economy before allowing air factory - air factories are more expensive
         if M28Utilities.bQuietModActive and iLandFactoriesHave >= 1 then
-            local iMinGrossEnergyForAir = 20 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]
-            local iMinEnergyStoredPercent = 0.4
-            local iMinNetEnergy = 2
+            if iLandFactoriesHave < 2 and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]
+                    and not(aiBrain[M28Economy.refbGoingSecondAir])
+                    and not(aiBrain[M28Overseer.refbPrioritiseAir])
+                    and not(M28Overseer.bNoRushActive) then
+                return false
+            end
+            local bFirstTeamAirFactory = (M28Team.tTeamData[iTeam][M28Team.subrefiTotalFactoryCountByType][M28Factory.refiFactoryTypeAir] or 0) == 0 and iLandFactoriesHave >= 2
+            local iMinGrossEnergyForAir = (bFirstTeamAirFactory and 15 or 20) * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]
+            local iMinEnergyStoredPercent = bFirstTeamAirFactory and 0.25 or 0.4
+            local iMinNetEnergy = bFirstTeamAirFactory and 0 or 2
             --If we don't have enough energy, prefer land factory
             if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] < iMinGrossEnergyForAir or
                M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] < iMinEnergyStoredPercent or
@@ -4069,10 +4075,10 @@ function GetPowerInsteadOfHydroEvenIfHydroAvailable(iTeam, tLZData, tLZTeamData,
         return true
     end
     if tLZTeamData[M28Map.subrefLZbCoreBase] and ShouldKeepT1RecoveryPowerOpen(iTeam) and GetGameTimeSeconds() <= 420 and (
-            iCurrentPowerCount < 5
-            or iTeamGrossEnergy <= 18 * iActiveBrains * iResourceMod
-            or iTeamNetEnergy <= 6 * iActiveBrains * iResourceMod
-            or iTeamAvgEnergyStored <= 0.92
+            iCurrentPowerCount < 2 * iActiveBrains
+            or iTeamGrossEnergy < 6 * iActiveBrains * iResourceMod
+            or M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]
+            or iTeamAvgEnergyStored < 0.25
     ) then
         return true
     end

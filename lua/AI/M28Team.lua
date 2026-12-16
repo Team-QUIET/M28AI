@@ -3349,6 +3349,20 @@ local function DoesBrainMeetHQMexGate(oBrain, iM28Team, iFactoryCategory, sFunct
     if sMexRequirementRef == 'T3+' then
         iCoreBaseRelevantMexes = (tMexCountByTech[3] or 0) + (tMexCountByTech[4] or 0)
     end
+    -- Expansion extractors owned by this brain fund its T2 land transition just like core extractors.
+    if iCoreBaseRelevantMexes < iRequiredMexes and oBrain.GetListOfUnits then
+        local iOwnedRelevantMexes = 0
+        local iMexCat = sMexRequirementRef == 'T3+' and (_m28Cat and _m28Cat[37] or _m28InitCat and _m28InitCat()[37] or (categories.TECH3 + categories.EXPERIMENTAL)) or (_m28Cat and _m28Cat[38] or _m28InitCat and _m28InitCat()[38] or (categories.TECH2 + categories.TECH3 + categories.EXPERIMENTAL))
+        for _, oMex in oBrain:GetListOfUnits(categories.MASSEXTRACTION, false, true) do
+            if M28UnitInfo.IsUnitValid(oMex) and oMex:GetFractionComplete() == 1 and EntityCategoryContains(iMexCat, oMex.UnitId) then
+                iOwnedRelevantMexes = iOwnedRelevantMexes + 1
+            end
+        end
+        if iOwnedRelevantMexes > iCoreBaseRelevantMexes then
+            iCoreBaseRelevantMexes = iOwnedRelevantMexes
+            sMexGateScope = 'owned'
+        end
+    end
     if bDebugMessages == true then
         LOG(sFunctionRef..': '..sMexGateScope..' '..sHQType..' HQ mex gate for brain '..oBrain.Nickname..'; '..sMexRequirementRef..' mexes='..iCoreBaseRelevantMexes..'/'..iTotalMexes..'; required='..iRequiredMexes)
     end
