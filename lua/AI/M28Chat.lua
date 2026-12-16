@@ -1,12 +1,3 @@
-local file_exists = function(name)
-    local file = DiskGetFileInfo(name)
-    if file == false or file == nil then
-        return false
-    else
-        return true
-    end
-end
-
 local SimPing = import("/lua/simping.lua")
 local M28UnitInfo = import('/mods/M28AI/lua/AI/M28UnitInfo.lua')
 local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
@@ -16,14 +7,8 @@ local M28Profiler = import('/mods/M28AI/lua/AI/M28Profiler.lua')
 local M28Economy = import('/mods/M28AI/lua/AI/M28Economy.lua')
 local M28Map = import('/mods/M28AI/lua/AI/M28Map.lua')
 local M28Conditions = import('/mods/M28AI/lua/AI/M28Conditions.lua')
-local SUtils
-if file_exists('/lua/AI/sorianutilities.lua') then SUtils = import('/lua/AI/sorianutilities.lua')
-else SUtils = import('/mods/M28AI/lua/AI/Steam/sorianutilities.lua')
-end
-local SimSyncUtils
-if file_exists('/lua/simsyncutils.lua') then SimSyncUtils = import('/lua/simsyncutils.lua')
-else SimSyncUtils = import('/mods/M28AI/lua/AI/LOUD/M28SimSyncUtils.lua')
-end
+local SUtils = import('/lua/AI/sorianutilities.lua')
+local SimSyncUtils = import('/mods/M28AI/lua/AI/LOUD/M28SimSyncUtils.lua')
 
 tiM28VoiceTauntByType = {} --[x] = string for the type of voice taunt (functionref), returns gametimeseconds it was last issued
 bConsideredSpecificMessage = false --set to true by any AI, e.g. for start of game messages (not implemented, see M27 for example implementation)
@@ -154,7 +139,7 @@ function SendGloatingMessage(aiBrain, iDelayBeforeSending, iMinDelayBetweenSimil
         local tsTeamCueIndex = {}
         local tsTeamBankIndex = {}
 
-        function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
+        local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
             if bIsTeamMessage then
                 table.insert(tsPotentialTeamMessages, sMessage)
                 if sOptionalCue and sOptionalBank then
@@ -678,7 +663,7 @@ function ConsiderEndOfGameMessage(oBrainDefeated)
         local tsTeamCueIndex = {}
         local tsTeamBankIndex = {}
 
-        function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
+        local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
             if bIsTeamMessage then
                 table.insert(tsPotentialTeamMessages, sMessage)
                 if sOptionalCue and sOptionalBank then
@@ -1290,7 +1275,7 @@ function SendStartOfGameMessage(oOrigBrain, iOptionalExtraDelayInSeconds, sOptio
     local tsTeamCueIndex = {}
     local tsTeamBankIndex = {}
 
-    function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
+    local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
         if bIsTeamMessage then
             table.insert(tsPotentialTeamMessages, sMessage)
             if sOptionalCue and sOptionalBank then
@@ -1633,7 +1618,7 @@ function ConsiderMessageForACUInTrouble(oACU, aiBrain)
         local tsTeamCueIndex = {}
         local tsTeamBankIndex = {}
 
-        function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
+        local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
             if bIsTeamMessage then
                 table.insert(tsPotentialTeamMessages, sMessage)
                 if sOptionalCue and sOptionalBank then
@@ -1779,7 +1764,7 @@ function JustLostValuableUnit(oUnitID, oKilledUnitBrain, oKillerBrain)
         local tsTeamCueIndex = {}
         local tsTeamBankIndex = {}
 
-        function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
+        local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
             if bIsTeamMessage then
                 table.insert(tsPotentialTeamMessages, sMessage)
                 if sOptionalCue and sOptionalBank then
@@ -1879,7 +1864,7 @@ function JustKilledEnemyValuableUnit(oUnitID, oKilledUnitBrain, oKillerBrain)
         local tsTeamCueIndex = {}
         local tsTeamBankIndex = {}
 
-        function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
+        local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
             if bIsTeamMessage then
                 table.insert(tsPotentialTeamMessages, sMessage)
                 if sOptionalCue and sOptionalBank then
@@ -2083,7 +2068,7 @@ function PartCompleteExperimentalDamaged(oUnitDamaged, oUnitCausingDamage)
             local tsTeamCueIndex = {}
             local tsTeamBankIndex = {}
 
-            function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
+            local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
                 if bIsTeamMessage then
                     table.insert(tsPotentialTeamMessages, sMessage)
                     if sOptionalCue and sOptionalBank then
@@ -2277,7 +2262,7 @@ function SendMessageAboutTooManyPings(iTeam)
         local tsPotentialMessages = {}
         local tsCueByMessageIndex = {}
         local tsBankBymessageIndex = {}
-        function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
+        local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
             if bIsTeamMessage then
                 table.insert(tsPotentialTeamMessages, sMessage)
                 if sOptionalCue and sOptionalBank then

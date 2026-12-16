@@ -88,117 +88,64 @@ end
 --extraInfo == 7 - this is used by blacksun only, so wouldn't expect it to cause issues more generally
 defaultOrdersTable['M28Toggle'] = {                       helpText = "M28Toggle",  bitmapId = 'M28charge',                 preferredSlot = 10,  behavior = M28AIToggle, initialStateFunc = M28ScriptButtonInitFunction, extraInfo = 7}
 
-function CreateAltOrders(availableOrders, availableToggles, units)
-    --Following is a copy of the FAF CreateAltOrders as at 2024-08-23 (with modification to add in a button for M28AI), refer to FAF for the copyright relating to this
-    --the orders.lua file specifically has the copyright notice:
-    -----------------------------------------------------------------
-    -- File: lua/modules/ui/game/orders.lua
-    -- Author: Chris Blackwell
-    -- Summary: Unit orders UI
-    -- Copyright © 2005 Gas Powered Games, Inc.  All rights reserved.
-    -----------------------------------------------------------------
+local iM28ToggleCategories
+local function GetM28ToggleCategories()
+    if not(iM28ToggleCategories) and categories then
+        iM28ToggleCategories = categories.ALLUNITS - categories.UNSELECTABLE
+        if categories.ope6006 then iM28ToggleCategories = iM28ToggleCategories - categories.ope6006 end
+        if categories.uec1901 then iM28ToggleCategories = iM28ToggleCategories - categories.uec1901 end
+    end
+    return iM28ToggleCategories
+end
 
-    -- TODO? it would indeed be easier if the alt orders slot was in the blueprint, but for now try
-    -- to determine where they go by using preferred slots
-    --ADDED FOR LOUD
-    --LOG('About to define M28AddAbilityButtons')
-    if categories.xnl0001 then
-        --NOMADS is present which overwrites the below function
-    else
-        M28AddAbilityButtons = function(standardOrdersTable, availableOrders, units)
-            -- Look for units in the selection that have special ability buttons
-            -- If any are found, add the ability information to the standard order table
-            if units and categories.ABILITYBUTTON and EntityCategoryFilterDown(categories.ABILITYBUTTON, units) then
-                for index, unit in units do
-                    local tempBP = UnitData[unit:GetEntityId()]
-                    if tempBP.Abilities then
-                        for abilityIndex, ability in tempBP.Abilities do
-                            if ability.Active ~= false then
-                                table.insert(availableOrders, abilityIndex)
-                                standardOrdersTable[abilityIndex] = table.merged(ability, import("/lua/abilitydefinition.lua").abilities[abilityIndex])
-                                standardOrdersTable[abilityIndex].behavior = AbilityButtonBehavior
-                            end
-                        end
+local function M28AddAbilityButtons(standardOrdersTable, availableOrders, units)
+    if units and categories.ABILITYBUTTON and EntityCategoryFilterDown(categories.ABILITYBUTTON, units) then
+        local oAbilityDefs
+        for index, unit in units do
+            local tempBP = UnitData[unit:GetEntityId()]
+            if tempBP and tempBP.Abilities then
+                for abilityIndex, ability in tempBP.Abilities do
+                    if ability.Active ~= false then
+                        if not(oAbilityDefs) then oAbilityDefs = import("/lua/abilitydefinition.lua").abilities end
+                        table.insert(availableOrders, abilityIndex)
+                        standardOrdersTable[abilityIndex] = table.merged(ability, oAbilityDefs[abilityIndex])
+                        standardOrdersTable[abilityIndex].behavior = AbilityButtonBehavior
                     end
                 end
             end
         end
-        --LOG('Finished defining M28AddAbilityButtons')
+    end
+end
 
+function CreateAltOrders(availableOrders, availableToggles, units)
+    if not(categories.xnl0001) then
         M28AddAbilityButtons(standardOrdersTable, availableOrders, units)
     end
 
     local assistingUnitList = {}
 
-    --- Pods
+    --- Pods (QUIET/LOUD layout)
     local podUnits = {}
     local podStagingPlatforms = EntityCategoryFilterDown(categories.PODSTAGINGPLATFORM, units)
     local pods = EntityCategoryFilterDown(categories.POD, units)
     if not table.empty(units) and (not table.empty(podStagingPlatforms) or not table.empty(pods)) then
-        local PodStagingPlatforms = EntityCategoryFilterDown(categories.PODSTAGINGPLATFORM, units)
-        local Pods = EntityCategoryFilterDown(categories.POD, units)
         local assistingUnits = {}
-
-        local file_exists = function(name)
-            local file = DiskGetFileInfo(name)
-            if file == false or file == nil then
-                return false
-            else
-                return true
-            end
-        end
-        local bFAFActive = false        --Initially did with LOUD as the check, but steam doesnt work using FAF approach (and does using LOUD), so its FAF that has done something different
-        if file_exists('/lua/sim/navutils.lua') then
-            bFAFActive = true
-        else
-            --LOUD or steam
-        end
-
-        if not table.empty(pods) then
-            for _, pod in pods do
-                table.insert(assistingUnits, pod:GetCreator())
-            end
-            podUnits['DroneL'] = pods
-        elseif not table.empty(podStagingPlatforms) then
+        if table.getn(podStagingPlatforms) == 0 and table.getn(pods) == 1 then
+            assistingUnits[1] = pods[1]:GetCreator()
+            podUnits['DroneL'] = pods[1]
+            podUnits['DroneR'] = pods[2]
+        elseif table.getn(podStagingPlatforms) == 1 then
             assistingUnits = GetAssistingUnitsList(podStagingPlatforms)
-            podUnits['DroneL'] = assistingUnits
+            podUnits['DroneL'] = assistingUnits[1]
+            podUnits['DroneR'] = assistingUnits[2]
         end
-
-        if bFAFActive then
-            if not table.empty(assistingUnits) then
-                if table.getn(podStagingPlatforms) == 1 and table.empty(pods) then
-                    table.insert(availableOrders, 'DroneL')
-                    assistingUnitList['DroneL'] = {assistingUnits[1]}
-                    if table.getn(assistingUnits) > 1 then
-                        table.insert(availableOrders, 'DroneR')
-                        assistingUnitList['DroneR'] = {assistingUnits[2]}
-                        podUnits['DroneL'] = {assistingUnits[1]}
-                        podUnits['DroneR'] = {assistingUnits[2]}
-                    end
-                else
-                    table.insert(availableOrders, 'DroneL')
-                    assistingUnitList['DroneL'] = assistingUnits
-                end
-            end
-        else
-            --Steam code (copy from steam orders.lua) - also the same as LOUD code
-            if table.getn(PodStagingPlatforms) == 0 and table.getn(Pods) == 1 then
-                assistingUnits[1] = Pods[1]:GetCreator()
-                podUnits['DroneL'] = Pods[1]
-                podUnits['DroneR'] = Pods[2]
-            elseif table.getn(PodStagingPlatforms) == 1 then
-                assistingUnits = GetAssistingUnitsList(PodStagingPlatforms)
-                podUnits['DroneL'] = assistingUnits[1]
-                podUnits['DroneR'] = assistingUnits[2]
-            end
-            if assistingUnits[1] then
-                table.insert(availableOrders, 'DroneL')
-                assistingUnitList['DroneL'] = assistingUnits[1]
-            end
-            if assistingUnits[2] then
-                table.insert(availableOrders, 'DroneR')
-                assistingUnitList['DroneR'] = assistingUnits[2]
-            end
+        if assistingUnits[1] then
+            table.insert(availableOrders, 'DroneL')
+            assistingUnitList['DroneL'] = assistingUnits[1]
+        end
+        if assistingUnits[2] then
+            table.insert(availableOrders, 'DroneR')
+            assistingUnitList['DroneR'] = assistingUnits[2]
         end
     end
 
@@ -220,33 +167,18 @@ function CreateAltOrders(availableOrders, availableToggles, units)
         end
     end
 
-    ----------------------------------START OF ADDED CODE------------------------
     --M28AI toggle
-    local iCategoriesToSearch = categories.ALLUNITS - categories.UNSELECTABLE
-    if categories.ope6006 then iCategoriesToSearch = iCategoriesToSearch - categories.ope6006 end --excludes black sun as it uses the special rule (that we use for toggling M28AI), in case there might be compatibility issues
-    if categories.uec1901 then iCategoriesToSearch = iCategoriesToSearch - categories.uec1901 end --(second black sun unit that uses rule 7)
-    --[[if categories.xnl0001 then
-        iCategoriesToSearch = iCategoriesToSearch - categories.xnl0001
-    end --nomads ACU--]]
-    local M28Units = EntityCategoryFilterDown(iCategoriesToSearch, units)
+    local iCategoriesToSearch = GetM28ToggleCategories()
+    local M28Units = iCategoriesToSearch and EntityCategoryFilterDown(iCategoriesToSearch, units) or {}
     if not table.empty(M28Units) then
-        --LOG('TEMPCODE First unit M28Toggle value='..(M28Units[1]:GetStat('M28Toggle', 0).Value or 'nil')..'; First unit M28CombinedArmiesShowUI value='..(M28Units[1]:GetStat('M28CombinedArmiesShowUI', 0).Value or 'nil'))
-        if (M28Units[1]:GetStat('M28CombinedArmiesShowUI', 0).Value or 0) == 1 then --looks like by default values will be 0; will set this to 1 via oncreate if combinedarmies is active
+        if (M28Units[1]:GetStat('M28CombinedArmiesShowUI', 0).Value or 0) == 1 then
             assistingUnitList['M28Toggle'] = {}
             for _, Unit in M28Units do
-
-                --LOUD tempest has a drone button that conflicts with M28's button, so dont try and add in such a case
-                --if Unit:GetBlueprint().General.OrderOverrides.RULEUTC_SpecialToggle then
-                --Dont add to avoid a conflict
-                --else
-
                 table.insert(assistingUnitList['M28Toggle'], Unit:GetCreator())
-                --end
             end
             table.insert(availableOrders, 'M28Toggle')
         end
     end
-    ----------------------------------END OF ADDED CODE------------------------
 
     -- Determine what slots to put alt orders
     -- We first want a table of slots we want to fill, and what orders want to fill them

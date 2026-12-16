@@ -1580,12 +1580,7 @@ local function GenerateMarkerMetadata(mapHasWater)
         TableInsert(grids, NavGrids['Amphibious'])
         TableInsert(grids, NavGrids['Hover'])
     end
-    local extractors
-    if file_exists("/lua/sim/markerutilities.lua") then
-        extractors = import("/lua/sim/markerutilities.lua").GetMarkersByType('Mass')
-    else
-        extractors = import('/mods/M28AI/lua/AI/Steam/markerutilities.lua').GetMarkersByType('Mass')
-    end
+    local extractors = import("/lua/sim/markerutilities.lua").GetMarkersByType('Mass')
 
     for id, extractor in extractors do
         for _, grid in grids do
@@ -1604,12 +1599,7 @@ local function GenerateMarkerMetadata(mapHasWater)
         end
     end
 
-    local hydrocarbons
-    if file_exists("/lua/sim/markerutilities.lua") then
-        hydrocarbons = import("/lua/sim/markerutilities.lua").GetMarkersByType('Hydrocarbon')
-    else
-        hydrocarbons = import('/mods/M28AI/lua/AI/Steam/markerutilities.lua').GetMarkersByType('Hydrocarbon')
-    end
+    local hydrocarbons = import("/lua/sim/markerutilities.lua").GetMarkersByType('Hydrocarbon')
 
     for id, hydro in hydrocarbons do
         for layer, grid in grids do
