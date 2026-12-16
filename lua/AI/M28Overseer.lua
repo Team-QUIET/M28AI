@@ -199,32 +199,6 @@ function GetNearestEnemyBrain(aiBrain)
                     end
 
                     --Strange bug where still returns true for empty slot - below line to avoid this:
-                    --[[if GetGameTimeSeconds() <= 5 or brain:GetCurrentUnits(categories.ALLUNITS) > 0 then
-                        if bDebugMessages == true then
-                            LOG(sFunctionRef .. ': brain has some units')
-                        end
-                        if M28Map.PlayerStartPoints[brain:GetArmyIndex()] then
-                            iDistToCurEnemy = M28Utilities.GetDistanceBetweenPositions(M28Map.PlayerStartPoints[aiBrain:GetArmyIndex()], M28Map.PlayerStartPoints[brain:GetArmyIndex()])
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dist between brain and aibrain start points='..iDistToCurEnemy) end
-                            if iDistToCurEnemy < iMinDistToEnemy then
-                                iMinDistToEnemy = iDistToCurEnemy
-                                iNearestEnemyIndex = brain:GetArmyIndex()
-                                if bDebugMessages == true then
-                                    LOG(sFunctionRef .. ': Current nearest enemy index=' .. iNearestEnemyIndex .. '; startp osition of this enemy=' .. repru(M28Map.PlayerStartPoints[iNearestEnemyIndex]))
-                                end
-                            end
-                        else
-                            if bDebugMessages == true then
-                                LOG(sFunctionRef .. ': Map info doesnt have a start point for brain with index=' .. brain:GetArmyIndex()..' and nickanme='..(brain.Nickname or 'nil')..'; PlayerStartPoints='..repru(M28Map.PlayerStartPoints))
-                            end
-                        end
-                    else
-                        --Can have some cases where have an aibrain but no units, e.g. map Africa has ARMY_9 aibrain name, with no personality, that has no units; will flag the brain as being defeated to be safe if getgametimeseonds is more than 1min
-                        if bDebugMessages == true then
-                            LOG(sFunctionRef .. ': WARNING: brain isnt defeated but has no units; brain:ArmyIndex=' .. brain:GetArmyIndex())
-                        end
-                        if GetGameTimeSeconds() >= 60 then brain.M28IsDefeated = true end
-                    end--]]
                 end
             end
         end
@@ -650,45 +624,6 @@ function NoRushMonitor()
 end
 
 
-function TestCustom(aiBrain)
-    WaitSeconds(900)
-    local oBrain
-    for iBrain, oExistingBrain in ArmyBrains do
-        if oExistingBrain:GetArmyIndex() == 1 then
-            oBrain = oExistingBrain
-            break
-        end
-    end
-    local oArti1, oArti2, oArti3, oShieldSACU, oArti4, oArti5
-    while true do
-        while not(M28UnitInfo.IsUnitValid(oArti1) or M28UnitInfo.IsUnitValid(oArti2) or M28UnitInfo.IsUnitValid(oArti3)) do
-            oArti1 = CreateUnit('uab2302', oBrain:GetArmyIndex(), M28Map.GetPlayerStartPosition(oBrain)[1], M28Map.GetPlayerStartPosition(oBrain)[2], M28Map.GetPlayerStartPosition(oBrain)[3], 0, 0, 0, 0, 'Air')
-            oArti2 = CreateUnit('uab2302', oBrain:GetArmyIndex(), M28Map.GetPlayerStartPosition(oBrain)[1]+10, M28Map.GetPlayerStartPosition(oBrain)[2], M28Map.GetPlayerStartPosition(oBrain)[3]+10, 0, 0, 0, 0, 'Air')
-            oArti3 = CreateUnit('uab2302', oBrain:GetArmyIndex(), M28Map.GetPlayerStartPosition(oBrain)[1]+0, M28Map.GetPlayerStartPosition(oBrain)[2], M28Map.GetPlayerStartPosition(oBrain)[3]+10, 0, 0, 0, 0, 'Air')
-            if GetGameTimeSeconds() >= 1020 then
-                if not(M28UnitInfo.IsUnitValid(oArti4)) then oArti4 = CreateUnit('uab2302', oBrain:GetArmyIndex(), M28Map.GetPlayerStartPosition(oBrain)[1]+10, M28Map.GetPlayerStartPosition(oBrain)[2], M28Map.GetPlayerStartPosition(oBrain)[3]+0, 0, 0, 0, 0, 'Air') end
-                if not(M28UnitInfo.IsUnitValid(oArti5)) then oArti5 = CreateUnit('uab2302', oBrain:GetArmyIndex(), M28Map.GetPlayerStartPosition(oBrain)[1]-10, M28Map.GetPlayerStartPosition(oBrain)[2], M28Map.GetPlayerStartPosition(oBrain)[3]+0, 0, 0, 0, 0, 'Air') end
-            end
-            oShieldSACU = CreateUnit('uel0301_BubbleShield', oBrain:GetArmyIndex(), M28Map.GetPlayerStartPosition(oBrain)[1]+5, M28Map.GetPlayerStartPosition(oBrain)[2], M28Map.GetPlayerStartPosition(oBrain)[3]+5, 0, 0, 0, 0, 'Air')
-            local tEnemyMavor = oBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryGameEnder, oArti1:GetPosition(), 1000, 'Enemy')
-            if M28Utilities.IsTableEmpty(tEnemyMavor) == false then
-                IssueAttack({oArti1}, tEnemyMavor[1])
-                IssueAttack({oArti2}, tEnemyMavor[1])
-                IssueAttack({oArti3}, tEnemyMavor[1])
-                if M28UnitInfo.IsUnitValid(oArti4) then IssueAttack({oArti4}, tEnemyMavor[1]) end
-                if M28UnitInfo.IsUnitValid(oArti5) then IssueAttack({oArti5}, tEnemyMavor[1]) end
-            end
-            WaitSeconds(1)
-        end
-        WaitSeconds(20)
-    end
-
-
-    --M28Map.DrawSpecificLandZone(77, 14, 3)
-    --M28Map.DrawSpecificWaterZone(11, 2, nil)
-    --M28Map.DrawSpecificPlateauLandZones(16)
-    M28Utilities.ErrorHandler('Disable testcustom code for final')
-end
 
 function UpdateMaxUnitCapForRelevantBrains()
     local sFunctionRef = 'UpdateMaxUnitCapForRelevantBrains'
@@ -1496,7 +1431,7 @@ function CheckForAlliedCampaignUnitsToShareAtGameStart(aiBrain)
                             local tiM28Brains = {}
                             local iM28BrainCount = 0
                             local oCurBrain
-                            if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+                            if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
                                 for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
                                     if not(oBrain.CampaignAI) then
                                         table.insert(tiM28Brains, oBrain)
@@ -1628,52 +1563,6 @@ function SetBuildAndResourceCheatModifiers(aiBrain, iBuildModifier, iResourceMod
     end
 end
 
-function CheckForScenarioObjectives()
-    --NO LONGER USED - use AddObjective hook instead
-    local sFunctionRef = 'CheckForScenarioObjectives'
-    local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
-    M28Utilities.ErrorHandler('Obsolete function')
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will start scenario mission checker if not already active, bActiveMissionChecker='..tostring(bActiveMissionChecker)) end
-    if not(bActiveMissionChecker) then
-        bActiveMissionChecker = true
-
-        while not(M28Map.bMapLandSetupComplete) do
-            WaitSeconds(1)
-            if M28Utilities.IsTableEmpty(tAllActiveM28Brains) then break end
-        end
-        local iTeam
-
-        local tObjectivesConsidered = {}
-        local iLastMissionConsidered = 0
-        local function ConsiderObjective(sMissionRef, iMission, iObjective)
-            --Does this objective exist and we havent already considered it?
-            if ScenarioInfo[sMissionRef] and not(tObjectivesConsidered[sMissionRef]) then
-                tObjectivesConsidered[sMissionRef] = true
-                iLastMissionConsidered = math.max(iMission, iLastMissionConsidered)
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have just recorded a new objective, sMissionRef='..sMissionRef..'; iMission='..iMission..'; iObjective='..iObjective..'; reprs of mission='..reprs(ScenarioInfo[sMissionRef])) end
-            end
-        end
-        local sMissionRef
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to start main loop, is table of active M28 brains empty='..tostring(M28Utilities.IsTableEmpty(tAllActiveM28Brains))) end
-        while M28Utilities.IsTableEmpty(tAllActiveM28Brains) == false do
-            WaitSeconds(60)
-            --Check for new objectives
-            for iMission = math.max(1, iLastMissionConsidered), iLastMissionConsidered + 1 do
-                for iPrimaryObjective = 1, 5 do
-                    sMissionRef = 'M'..iMission..'P'..iPrimaryObjective
-                    ConsiderObjective(sMissionRef, iMission, iPrimaryObjective)
-                end
-                for iSecondaryObjective = 1, 5 do
-                    sMissionRef = 'M'..iMission..'S'..iSecondaryObjective
-                    ConsiderObjective(sMissionRef, iMission, iSecondaryObjective)
-                end
-            end
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished checking form issions, iLastMissionConsidered='..iLastMissionConsidered..'; tObjectivesConsidered='..repru(tObjectivesConsidered)) end
-        end
-
-        bActiveMissionChecker = false
-    end
-end
 
 function M28ErisKilled()
 
@@ -1905,8 +1794,8 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                             if iPlateauOrZero == 0 then
                                 tLZOrWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iLandOrWaterZone]][M28Map.subrefPondWaterZones][iLandOrWaterZone]
                                 --Water zone: Adjacent land zones
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering water zone '..iLandOrWaterZone..'; Is table of adjacent land zones empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefAdjacentLandZones]))) end
-                                if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefAdjacentLandZones]) == false then
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering water zone '..iLandOrWaterZone..'; Is table of adjacent land zones empty='..tostring(((tLZOrWZData[M28Map.subrefAdjacentLandZones]) == nil or next(tLZOrWZData[M28Map.subrefAdjacentLandZones]) == nil))) end
+                                if ((tLZOrWZData[M28Map.subrefAdjacentLandZones]) ~= nil and next(tLZOrWZData[M28Map.subrefAdjacentLandZones]) ~= nil) then
                                     for iEntry, tSubtable in tLZOrWZData[M28Map.subrefAdjacentLandZones] do
                                         local iPlateauRef = tSubtable[M28Map.subrefWPlatAndLZNumber][1]
                                         local iAdjZoneRef = tSubtable[M28Map.subrefWPlatAndLZNumber][2]
@@ -1920,8 +1809,8 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                                     end
                                 end
                                 --Water zone: Adjacent water zones:
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of adjacent water zones empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefWZAdjacentWaterZones]))) end
-                                if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) == false then
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of adjacent water zones empty='..tostring(((tLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) == nil or next(tLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) == nil))) end
+                                if ((tLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
                                     for _, iAdjZoneRef in tLZOrWZData[M28Map.subrefWZAdjacentWaterZones] do
                                         if not(tbHasPlateauAndZoneBeenRecorded[0][iAdjZoneRef]) then
                                             if not(tbHasPlateauAndZoneBeenRecorded[0]) then tbHasPlateauAndZoneBeenRecorded[0] = {} end
@@ -1935,8 +1824,8 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                             else
                                 tLZOrWZData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone]
                                 --Land zone: Adjacent land zones
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dealing with land zone, is table of adjacent land zones empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefLZAdjacentLandZones]))) end
-                                if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dealing with land zone, is table of adjacent land zones empty='..tostring(((tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) == nil or next(tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) == nil))) end
+                                if ((tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                                     for _, iAdjZoneRef in tLZOrWZData[M28Map.subrefLZAdjacentLandZones] do
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iAdjZoneRef='..iAdjZoneRef..' in iPlateuOrZero='..iPlateauOrZero) end
                                         if not(tbHasPlateauAndZoneBeenRecorded[iPlateauOrZero][iAdjZoneRef]) then
@@ -1949,8 +1838,8 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                                     end
                                 end
                                 --Land zone: Adjacent water zone:
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of adjacent water zones empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefAdjacentWaterZones]))) end
-                                if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefAdjacentWaterZones]) == false then
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of adjacent water zones empty='..tostring(((tLZOrWZData[M28Map.subrefAdjacentWaterZones]) == nil or next(tLZOrWZData[M28Map.subrefAdjacentWaterZones]) == nil))) end
+                                if ((tLZOrWZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tLZOrWZData[M28Map.subrefAdjacentWaterZones]) ~= nil) then
                                     for iEntry, tSubtable in tLZOrWZData[M28Map.subrefAdjacentWaterZones] do
                                         local iAdjZoneRef = tSubtable[M28Map.subrefAWZRef]
                                         if not(tbHasPlateauAndZoneBeenRecorded[0][iAdjZoneRef]) then
@@ -2176,26 +2065,6 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                 ForkThread(MonitorObjectiveUnitsAndRemoveIfDead, ScenarioInfo.M1P1Units, 1, ScenarioInfo.M1P1)
                 --]]
             --Dawn (FA Mission 2) - redundancy for case where first objective (kill attack) is done but second (destroy order base) doesnt trigger - commented out as in the particular case this function (i.e. considering special campaign objectives) only triggers when the attack wave is still alive, and doesnt trigger when the units die
-            --[[elseif ScenarioInfo.M1P1Units and ScenarioInfo.M1OrderAttack and not(ScenarioInfo.M1P2.Active) then
-                --If we have alive units in M1P1Units then are still scenario 1
-                local bHaveAliveBaseUnits = false
-                local bHaveAliveAttackUnits = false
-                for iUnit, oUnit in ScenarioInfo.M1OrderAttack do
-                    if not(oUnit.Dead) then bHaveAliveAttackUnits = true break end
-                end
-                for iUnit, oUnit in ScenarioInfo.M1P1Units do
-                    if not(oUnit.Dead) then
-                        bHaveAliveBaseUnits = true
-                    end
-                end
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bHaveAliveAttackUnits='..tostring(bHaveAliveAttackUnits)..'; bHaveAliveBaseUnits='..tostring(bHaveAliveBaseUnits)..'; ScenarioInfo.M1P1.Active='..tostring(ScenarioInfo.M1P1.Active or false)) end
-                if not(bHaveAliveAttackUnits) and bHaveAliveBaseUnits then
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will do delayed check if mission active') end
-                    WaitSeconds(300)
-                    if not(ScenarioInfo.M1P2.Active) then
-                        ScenarioInfo.M1P1:ManualResult(true)
-                    end
-                end--]]
             --Dawn - update enemy unit tables after brief delay
         elseif ScenarioInfo.QAICommander and ScenarioInfo.M4P1.Active and not(tbSpecialCodeForMission[41]) then
             tbSpecialCodeForMission[41] = true
@@ -2406,7 +2275,7 @@ function UpdateAllRecordedUnitsFollowingTeamChange(tbOptionalVariableToBeTrue)
         local toFriendlyUnits = {}
         local toEnemyUnits = {}
         local bChangedAlliesOrEnemies = false
-        if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+        if ((tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
             for iUnit, oUnit in tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits] do
                 if M28UnitInfo.IsUnitValid(oUnit) then
                     if IsAlly(oUnit:GetAIBrain():GetArmyIndex(), iTeamBrainIndex) then
@@ -2420,7 +2289,7 @@ function UpdateAllRecordedUnitsFollowingTeamChange(tbOptionalVariableToBeTrue)
                 end
             end
         end
-        if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+        if ((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
             for iUnit, oUnit in tLZOrWZTeamData[M28Map.subrefTEnemyUnits] do
                 if M28UnitInfo.IsUnitValid(oUnit) then
                     if IsEnemy(oUnit:GetAIBrain():GetArmyIndex(), iTeamBrainIndex) then
@@ -2504,35 +2373,6 @@ function UpdateAllRecordedUnitsFollowingTeamChange(tbOptionalVariableToBeTrue)
     end
 end
 
-function MonitorObjectiveUnitsAndRemoveIfDead(tUnits, iMissionRef, vMissionStatusVariable)
-    --Call via forked thread, intended e.g. for M2 Dawn of FA campaign where upgrading/destroying factories before the objective starts breaks the mission
-    local sFunctionRef = 'MonitorObjectiveUnitsAndRemoveIfDead'
-    local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
-
-
-    if not(bActiveObjectiveUnitValidMonitorByObjective[iMissionRef]) then
-        bActiveObjectiveUnitValidMonitorByObjective[iMissionRef] = true
-        while vMissionStatusVariable.Active do
-            M28Conditions.IsTableOfUnitsStillValid(tUnits)
-            WaitTicks(1)
-            if bDebugMessages == true then
-                LOG(sFunctionRef..': Finished updating tUnits, is table empty='..tostring(M28Utilities.IsTableEmpty(tUnits))..'; Time='..GetGameTimeSeconds())
-                if M28Utilities.IsTableEmpty(tUnits) == false then
-                    LOG(sFunctionRef..': Size of tUnits='..table.getn(tUnits))
-                end
-            end
-        end
-        --Have moved onto next objective now
-        if bDebugMessages == true then
-            WaitSeconds(60)
-            LOG(sFunctionRef..': after waiting a while size of tUnits='..table.getn(tUnits)..'; Will cycle through each unit')
-            for iUnit, oUnit in tUnits do
-                LOG(sFunctionRef..': oUnit='..(oUnit.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnit) or 'nil')..'; Is dead='..tostring(oUnit.Dead or false)..'; reprs of unit='..reprs(oUnit))
-
-            end
-        end
-    end
-end
 
 function DelayedM27M28BrainCheck(aiBrain)
     WaitSeconds(1)
@@ -2982,13 +2822,13 @@ function ReviewTreatingOldBaseAsCoreBase(aiBrain)
         --Only consider this for 4+ mex zones and mod dist is <=0.3
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether we want to monitor resetting core base flag, iStartPlateau='..iStartPlateau..'; iStartZone='..iStartZone..'; LZ mex c ount='..tLZData[M28Map.subrefLZOrWZMexCount]..'; Mod dist%='..tLZTeamData[M28Map.refiModDistancePercent]..'; Brain nickname='..(aiBrain.Nickname or 'nil')) end
         if tLZData[M28Map.subrefLZOrWZMexCount] >= 4 and tLZTeamData[M28Map.refiModDistancePercent] <= 0.3 then
-            while M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false do
+            while ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) do
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of loop for assessing if we want to change this zone core zone flag, tLZTeamData[M28Map.subrefbCoreBaseOverride]='..tostring(tLZTeamData[M28Map.subrefbCoreBaseOverride] or false)..'; tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]='..tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]..'; Enemy air to ground='..tLZTeamData[M28Map.refiEnemyAirToGroundThreat]..'; Enemies in this or adj zone='..tostring(tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] or false)..'; T2 mexes in zone='..tLZTeamData[M28Map.subrefMexCountByTech][2]..'; T3 mexes in zone='..tLZTeamData[M28Map.subrefMexCountByTech][3]..'; Total mexes in zone='..tLZData[M28Map.subrefLZOrWZMexCount]..'; Time='..GetGameTimeSeconds()) end
                 --If this is already a core zone, then only abort if dangerous enemies in the zone, and we lack a factory HQ
                 if tLZTeamData[M28Map.subrefbCoreBaseOverride] then
                     --We are a core zone, only change if significant change in position
                     if tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] >= 100 or tLZTeamData[M28Map.refiEnemyAirToGroundThreat] > 0 then
-                        if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) then
+                        if ((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil) then
                             tLZTeamData[M28Map.subrefbCoreBaseOverride] = false
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No friendly units so not a core base') end
                         else

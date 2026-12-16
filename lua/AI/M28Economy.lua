@@ -9,14 +9,12 @@ local M28UnitInfo = import('/mods/M28AI/lua/AI/M28UnitInfo.lua')
 local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 local M28Team = import('/mods/M28AI/lua/AI/M28Team.lua')
 local M28Map = import('/mods/M28AI/lua/AI/M28Map.lua')
-local M28Land = import('/mods/M28AI/lua/AI/M28Land.lua')
 local M28Factory = import('/mods/M28AI/lua/AI/M28Factory.lua')
 local M28Orders = import('/mods/M28AI/lua/AI/M28Orders.lua')
 local M28Conditions = import('/mods/M28AI/lua/AI/M28Conditions.lua')
 local M28Engineer = import('/mods/M28AI/lua/AI/M28Engineer.lua')
 local M28Building = import('/mods/M28AI/lua/AI/M28Building.lua')
 local NavUtils = M28Utilities.NavUtils
-local M28Navy = import('/mods/M28AI/lua/AI/M28Navy.lua')
 local M28Overseer = import('/mods/M28AI/lua/AI/M28Overseer.lua')
 local M28ACU = import('/mods/M28AI/lua/AI/M28ACU.lua')
 local M28Config = import('/mods/M28AI/lua/M28Config.lua')
@@ -293,7 +291,7 @@ local function DoesQuietClusterIncludeMex(iTeam, oMex, tClusterContext)
     if tClusterContext.iLandOrWaterZone == iOtherLandOrWaterZone then return true end
 
     if tClusterContext.iPlateauOrZero > 0 then
-        if M28Utilities.IsTableEmpty(tClusterContext.tZoneData[M28Map.subrefLZAdjacentLandZones]) == false then
+        if ((tClusterContext.tZoneData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tClusterContext.tZoneData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
             for _, iAdjacentZone in tClusterContext.tZoneData[M28Map.subrefLZAdjacentLandZones] do
                 if iAdjacentZone == iOtherLandOrWaterZone then
                     return true
@@ -310,7 +308,7 @@ local function DoesQuietClusterIncludeMex(iTeam, oMex, tClusterContext)
         return false
     end
 
-    if M28Utilities.IsTableEmpty(tClusterContext.tZoneData[M28Map.subrefWZAdjacentWaterZones]) == false then
+    if ((tClusterContext.tZoneData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tClusterContext.tZoneData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
         for _, iAdjacentWaterZone in tClusterContext.tZoneData[M28Map.subrefWZAdjacentWaterZones] do
             if iAdjacentWaterZone == iOtherLandOrWaterZone then
                 return true
@@ -970,7 +968,7 @@ function ShouldAllowMexRecoveryUpgradeStart(iTeam, iLocalActiveMexUpgrades, oOpt
     if not(bMassRecoveryMode) then return false end
 
     local iActiveTeamMexUpgrades = 0
-    if M28Utilities.IsTableEmpty(tTeamData[M28Team.subreftTeamUpgradingMexes]) == false then
+    if ((tTeamData[M28Team.subreftTeamUpgradingMexes]) ~= nil and next(tTeamData[M28Team.subreftTeamUpgradingMexes]) ~= nil) then
         iActiveTeamMexUpgrades = table.getn(tTeamData[M28Team.subreftTeamUpgradingMexes])
     end
     local iRecoveryFloor = GetMinimumMexUpgradesToKeepDuringMassStall(iTeam)
@@ -1209,16 +1207,16 @@ function UpdateZoneM28AllMexByTech(aiBrain, iPlateauOrZero, iLandOrWaterZone, oO
     end
 
     tLZOrWZTeamData[M28Map.subrefMexCountByTech] = {[1]=0,[2]=0,[3]=0} --starting point
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Time of game='..GetGameTimeSeconds()..'; Is table of allied units for iPlateauOrZero '..iPlateauOrZero..' iLandOrWaterZone '..iLandOrWaterZone..' empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Time of game='..GetGameTimeSeconds()..'; Is table of allied units for iPlateauOrZero '..iPlateauOrZero..' iLandOrWaterZone '..iLandOrWaterZone..' empty='..tostring(((tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil))) end
     local iMexCount = 0
-    if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+    if ((tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
         local tAllMexes = EntityCategoryFilterDown(M28UnitInfo.refCategoryMex, tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
         --Update list of allied mex units in this LZ in case some of the mexes are dead now
         --UpdateUnitPositionsAndLandZone(aiBrain, tUnits, iTeam,    iRecordedPlateau, iRecordedLandZone, bUseLastKnownPosition, bAreAirUnits, tLZOrWZTeamData, bUpdateTimeOfLastEnemyPositionCheck, bAreEnemyUnits)
         if iPlateauOrZero > 0 then
-            M28Land.UpdateUnitPositionsAndLandZone(aiBrain, tAllMexes, aiBrain.M28Team, iPlateauOrZero, iLandOrWaterZone,            false)
+            import('/mods/M28AI/lua/AI/M28Land.lua').UpdateUnitPositionsAndLandZone(aiBrain, tAllMexes, aiBrain.M28Team, iPlateauOrZero, iLandOrWaterZone,            false)
         else
-            M28Navy.UpdateUnitPositionsAndWaterZone(aiBrain, tAllMexes, aiBrain.M28Team, iLandOrWaterZone, false, false, tLZOrWZTeamData, false, false)
+            import('/mods/M28AI/lua/AI/M28Navy.lua').UpdateUnitPositionsAndWaterZone(aiBrain, tAllMexes, aiBrain.M28Team, iLandOrWaterZone, false, false, tLZOrWZTeamData, false, false)
         end
 
         local tMexesByTech = {}
@@ -1257,8 +1255,8 @@ function UpdateZoneM28AllMexByTech(aiBrain, iPlateauOrZero, iLandOrWaterZone, oO
             ForkThread(UpdateZoneM28AllMexByTech, aiBrain, iPlateauOrZero, iLandOrWaterZone, oOptionalUnitThatDied, 15)
         end
     end
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished checking mex count by tech, iMexCount='..iMexCount..'; iOrigMexCount='..iOrigMexCount..'; Is table of unbuilt locations empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]))..'; tLZOrWZData[M28Map.subrefLZOrWZMexCount]='..tLZOrWZData[M28Map.subrefLZOrWZMexCount]) end
-    if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) and (iMexCount < iOrigMexCount or (iMexCount == iOrigMexCount and iMexCount < tLZOrWZData[M28Map.subrefLZOrWZMexCount])) then
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished checking mex count by tech, iMexCount='..iMexCount..'; iOrigMexCount='..iOrigMexCount..'; Is table of unbuilt locations empty='..tostring(((tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) == nil or next(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) == nil))..'; tLZOrWZData[M28Map.subrefLZOrWZMexCount]='..tLZOrWZData[M28Map.subrefLZOrWZMexCount]) end
+    if ((tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) == nil or next(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) == nil) and (iMexCount < iOrigMexCount or (iMexCount == iOrigMexCount and iMexCount < tLZOrWZData[M28Map.subrefLZOrWZMexCount])) then
         --We have fewer mexes; unless this is because e.g. enemy has captured a mex, or due to a split second timing issue, this suggests a bug with mex tracking, so will re-check all unavailable locations in 1 sec
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will manuall recheck unbuilt locations') end
         ForkThread(ManuallyRecheckUnbuiltMexLocationsInZone, iPlateauOrZero, iLandOrWaterZone, tLZOrWZData, 1)
@@ -1273,9 +1271,9 @@ function ManuallyRecheckUnbuiltMexLocationsInZone(iPlateauOrZero, iLandOrWaterZo
     WaitSeconds(iWaitInSeconds)
 
     local tMexLocations = tLZOrWZData[M28Map.subrefLZOrWZMexLocations] --same ref used for LZ and WZs
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering P'..iPlateauOrZero..'Z'..iLandOrWaterZone..'; Is tMexLocations empty='..tostring(M28Utilities.IsTableEmpty(tMexLocations))..'; Is subrefMexUnbuiltLocations empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]))) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering P'..iPlateauOrZero..'Z'..iLandOrWaterZone..'; Is tMexLocations empty='..tostring(M28Utilities.IsTableEmpty(tMexLocations))..'; Is subrefMexUnbuiltLocations empty='..tostring(((tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) == nil or next(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) == nil))) end
     --Do we have unavailable build locations, but have mexes in the zone? (redundancy in case things have changed in iWaitInSeconds time; we shouldve only called this function if the team's mexes decreased but there were no available mex locations to build on)
-    if M28Utilities.IsTableEmpty(tMexLocations) == false and M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) then
+    if M28Utilities.IsTableEmpty(tMexLocations) == false and ((tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) == nil or next(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) == nil) then
         local bNoMexPresent
         for iMex, tMex in tMexLocations do
             local rRect = M28Utilities.GetRectAroundLocation(tMex, 0.49)
@@ -1445,7 +1443,7 @@ function UpdateHighestFactoryTechLevelForBuiltUnit(oUnitJustBuilt)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just built land fac '..oUnitJustBuilt.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnitJustBuilt)..' in P'..iPlateau..'Z'..iLandZone..'; bHaveStartInSameIslandOrLOUD='..tostring(bHaveStartInSameIslandOrLOUD)) end
                 if not(bHaveStartInSameIslandOrLOUD) then
                     local bHaveOtherFactoriesOfSameTech = false
-                    if M28Utilities.IsTableEmpty(tFactoryLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                    if ((tFactoryLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tFactoryLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
                         local iFactoryTechLevel = M28UnitInfo.GetUnitTechLevel(oUnitJustBuilt)
                         local iSearchCategory
                         if iFactoryTechLevel == 1 then iSearchCategory = M28UnitInfo.refCategoryLandFactory
@@ -1469,7 +1467,7 @@ function UpdateHighestFactoryTechLevelForBuiltUnit(oUnitJustBuilt)
                         local bHaveEnoughMexes = false
                         if (tFactoryLZData[M28Map.subrefLZOrWZMexCount] or 0) >= 3 or (tFactoryLZData[M28Map.subrefLZIslandRef] and ((M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][tFactoryLZData[M28Map.subrefLZIslandRef]] or 0) >= 7 or ((M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][tFactoryLZData[M28Map.subrefLZIslandRef]] or 0) >= 5 and tFactoryLZTeamData[M28Map.refiModDistancePercent] >= 0.2))) or (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and (tFactoryLZData[M28Map.subrefLZOrWZMexCount] or 0) >= 2 then
                             bHaveEnoughMexes = true
-                        elseif M28Utilities.IsTableEmpty(tFactoryLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                        elseif ((tFactoryLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tFactoryLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                             local iNearbyMexCount = (tFactoryLZData[M28Map.subrefLZOrWZMexCount] or 0)
                             for _, iAdjLZ in tFactoryLZData[M28Map.subrefLZAdjacentLandZones] do
                                 local tAdjLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ]
@@ -1482,7 +1480,7 @@ function UpdateHighestFactoryTechLevelForBuiltUnit(oUnitJustBuilt)
                         end
                         if bHaveEnoughMexes then
                             --Set flag of any other factories in this zone to false
-                            if M28Utilities.IsTableEmpty(tFactoryLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                            if ((tFactoryLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tFactoryLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
                                 local tAllLandFacsInZone = EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory, tFactoryLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                                 if M28Utilities.IsTableEmpty(tAllLandFacsInZone) == false then
                                     for iFactory, oFactory in tAllLandFacsInZone do
@@ -1675,7 +1673,7 @@ function UpdateHighestFactoryTechLevelForDestroyedUnit(oUnitJustDestroyed)
                         if oBrain.M28Team == iTeam and oBrain:IsDefeated() and M28Utilities.GetDistanceBetweenPositions(M28Map.GetPlayerStartPosition(oBrain), tLZOrWZTeamData[M28Map.reftClosestFriendlyBase]) <= 10 then
                             local iPlateauOrZero, iLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(tLZOrWZTeamData[M28Map.reftClosestFriendlyBase])
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consider if friendly base is destroyed now') end
-                            ForkThread(M28Map.DelayedConsiderationOfWhetherToIgnoreFriendlyBase, tLZOrWZData, tLZOrWZTeamData, aiBrain.M28Team, iPlateauOrZero, iLandOrWaterZone, M28Land.iTicksPerLandCycle * 0.1 + 0.1)
+                            ForkThread(M28Map.DelayedConsiderationOfWhetherToIgnoreFriendlyBase, tLZOrWZData, tLZOrWZTeamData, aiBrain.M28Team, iPlateauOrZero, iLandOrWaterZone, import('/mods/M28AI/lua/AI/M28Land.lua').iTicksPerLandCycle * 0.1 + 0.1)
                             break
                         end
                     end
@@ -2076,7 +2074,7 @@ function RecordUnitsOfCategoryToBeReclaimed(iTeam, iCategory)
         if M28Utilities.IsTableEmpty(tPlateauData[M28Map.subrefPlateauLandZones]) == false then
             for iLandZone, tLZData in tPlateauData[M28Map.subrefPlateauLandZones] do
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if iPlateau-LZ '..iPlateau..'-'..iLandZone..' has units of the category wanted') end
-                if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZTeamData][iTeam][M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                if ((tLZData[M28Map.subrefLZTeamData][iTeam][M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZData[M28Map.subrefLZTeamData][iTeam][M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
                     if not(tLZData[M28Map.subrefLZTeamData][iTeam][M28Map.subreftoUnitsToReclaim]) then
                         bCheckForExistingUnits = false
                         tLZData[M28Map.subrefLZTeamData][iTeam][M28Map.subreftoUnitsToReclaim] = {}
@@ -2229,7 +2227,7 @@ function GetCategoryAndActionsToPauseWhenStalling(iTeam, bStallingMass, bPauseNo
     --if M28Team.tTeamData[iTeam][refiLastMassStallCategoryAndEngineerTables] = {}
     --tTeamData[iTotalTeamCount][refiLastEnergyStallCategoryAndEngineerTables] = {}
     --Are there enemies adjacent to a core base? If so then dont want to pause T2+ air factories except as a near last resort
-    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+    if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
         local tCategoryAndEngineerTables
         if bStallingMass then
             M28Team.tTeamData[iTeam][M28Team.refiLastMassStallCategoryAndEngineerTables] = {[1]=0,[2]=0}
@@ -2337,8 +2335,8 @@ function ManageMassStalls(iTeam)
 
 
 
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start at time'..GetGameTimeSeconds()..'; Is table of active M28 brains empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]))..'; Net mass / gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] / M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]) end
-    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start at time'..GetGameTimeSeconds()..'; Is table of active M28 brains empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil))..'; Net mass / gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] / M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]) end
+    if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
         local bOnlyParagons = false
         if M28Team.tTeamData[iTeam][M28Team.refbBuiltParagon] then
             bOnlyParagons = true
@@ -2411,8 +2409,8 @@ function ManageMassStalls(iTeam)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bChangeRequired='..tostring(bChangeRequired)..'; bPauseNotUnpause='..tostring(bPauseNotUnpause)..'; M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass])..'; Time of last stall='..(M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastMassStall] or 'nil')) end
             if bChangeRequired then
                 local bDontPauseUpgradingT1LandOrT2Land = false
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether we want to avoid pausing a t1 factory upgrading to t2, lowest friendly land factory tech='..(M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyLandFactoryTech] or 'nil')..'; Highest='..M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech]..'; Is table of upgrading HQs empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]))) end
-                if M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyLandFactoryTech] == 1 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] < 3 and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == false then
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether we want to avoid pausing a t1 factory upgrading to t2, lowest friendly land factory tech='..(M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyLandFactoryTech] or 'nil')..'; Highest='..M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech]..'; Is table of upgrading HQs empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil))) end
+                if M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyLandFactoryTech] == 1 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] < 3 and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil) then
                     for iFactory, oFactory in M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs] do
                         if M28UnitInfo.IsUnitValid(oFactory) and EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oFactory.UnitId) then
                             local tFactoryLZData, tFactoryLZTeamData = M28Map.GetLandOrWaterZoneData(oFactory:GetPosition(), true, iTeam)
@@ -2482,7 +2480,7 @@ function ManageMassStalls(iTeam)
                     iCategoryStartPoint = 1
                     iIntervalChange = 1
                     iCategoryEndPoint = table.getn(tCategoriesByPriority)
-                    if GetGameTimeSeconds() - M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastEngiSelfDestruct] > 0.99 and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+                    if GetGameTimeSeconds() - M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastEngiSelfDestruct] > 0.99 and ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
                         local iEngiCategoryWanted
                         if M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] >= 3 then iEngiCategoryWanted = (_m28Cat and _m28Cat[21] or _m28InitCat and _m28InitCat()[21] or (M28UnitInfo.refCategoryEngineer * categories.TECH3))
                         elseif M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] == 2 then iEngiCategoryWanted = (_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (M28UnitInfo.refCategoryEngineer - categories.TECH1))
@@ -2693,7 +2691,7 @@ function ManageMassStalls(iTeam)
                                         --Do we actually want to pause the unit? check any category specific logic
                                         bApplyActionToUnit = true
                                         if bDebugMessages == true then
-                                            LOG(sFunctionRef .. ': UnitState=' .. M28UnitInfo.GetUnitState(oUnit) .. '; Is ActiveHQUpgrades Empty=' .. tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]))..'; bDontPauseUpgradingT1LandOrT2Land='..tostring(bDontPauseUpgradingT1LandOrT2Land)..'; Is unit upgrading='..tostring(oUnit:IsUnitState('Upgrading'))..'; refbPrimaryFactoryForIslandOrPond='..tostring(oUnit[M28Factory.refbPrimaryFactoryForIslandOrPond] or false)..'; oBrain[refiOurHighestLandFactoryTech]='..oBrain[refiOurHighestLandFactoryTech]..'; ')
+                                            LOG(sFunctionRef .. ': UnitState=' .. M28UnitInfo.GetUnitState(oUnit) .. '; Is ActiveHQUpgrades Empty=' .. tostring(((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil))..'; bDontPauseUpgradingT1LandOrT2Land='..tostring(bDontPauseUpgradingT1LandOrT2Land)..'; Is unit upgrading='..tostring(oUnit:IsUnitState('Upgrading'))..'; refbPrimaryFactoryForIslandOrPond='..tostring(oUnit[M28Factory.refbPrimaryFactoryForIslandOrPond] or false)..'; oBrain[refiOurHighestLandFactoryTech]='..oBrain[refiOurHighestLandFactoryTech]..'; ')
                                         end
                                         --TML being used for a snipe - dont pause
                                         if oUnit[M28Building.refbSpecialLauncherTargeting] then
@@ -2715,7 +2713,7 @@ function ManageMassStalls(iTeam)
                                             if tUnitLZTeamData and not(NavUtils.GetLabel(M28Map.refPathingTypeLand, oUnit:GetPosition()) == NavUtils.GetLabel(M28Map.refPathingTypeLand, tUnitLZTeamData[M28Map.reftClosestEnemyBase])) and (oUnit[M28Factory.refiTotalBuildCount] or 0) <= iMinBuildCountBeforePausingHQ * 3 then
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Different island to closest enemy base, and we havent built a certain level of units') end
                                                 bApplyActionToUnit = false
-                                            elseif bDontPauseUpgradingT1LandOrT2Land and (((oUnit:IsUnitState('Upgrading') or oUnit:IsUnitState('BeingUpgraded')) and EntityCategoryContains(categories.TECH1, oUnit.UnitId) and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == false) or EntityCategoryContains((_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryLandFactory * categories.TECH2)), oUnit.UnitId)) then
+                                            elseif bDontPauseUpgradingT1LandOrT2Land and (((oUnit:IsUnitState('Upgrading') or oUnit:IsUnitState('BeingUpgraded')) and EntityCategoryContains(categories.TECH1, oUnit.UnitId) and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil)) or EntityCategoryContains((_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryLandFactory * categories.TECH2)), oUnit.UnitId)) then
                                                 for iFactory, oFactory in M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs] do
                                                     if oUnit == oFactory then
                                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want to pause an upgrading HQ') end
@@ -3032,7 +3030,7 @@ function ManageEnergyStalls(iTeam)
 
 
 
-    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+    if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
         local bOnlyEasyAI = true
         for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
             if not(oBrain.M28Easy) then bOnlyEasyAI = false break end
@@ -3159,7 +3157,7 @@ function ManageEnergyStalls(iTeam)
                             end
                         end
                     end
-                    if M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyLandFactoryTech] == 1 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] < 3 and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == false then
+                    if M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyLandFactoryTech] == 1 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] < 3 and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil) then
                         for iFactory, oFactory in M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs] do
                             if M28UnitInfo.IsUnitValid(oFactory) then
                                 local tFactoryLZData, tFactoryLZTeamData = M28Map.GetLandOrWaterZoneData(oFactory:GetPosition(), true, iTeam)
@@ -3355,7 +3353,7 @@ function ManageEnergyStalls(iTeam)
                                             elseif bConsideringHQ or (bDontPauseUpgradingT1LandOrT2Land and EntityCategoryContains((_m28Cat and _m28Cat[33] or _m28InitCat and _m28InitCat()[33] or (categories.TECH1 * M28UnitInfo.refCategoryLandFactory)), oUnit.UnitId)) then
                                                 --Only unpause HQs
                                                 bApplyActionToUnit = false
-                                                if (oUnit:IsUnitState('Upgrading') or oUnit:IsUnitState('BeingUpgraded')) and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == false then
+                                                if (oUnit:IsUnitState('Upgrading') or oUnit:IsUnitState('BeingUpgraded')) and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil) then
                                                     for iFactory, oFactory in M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs] do
                                                         if oUnit == oFactory then
                                                             bApplyActionToUnit = true
@@ -3385,7 +3383,7 @@ function ManageEnergyStalls(iTeam)
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Factory-like unit is exempt from energy-stall pausing, unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)) end
                                             end
                                             if bDebugMessages == true then
-                                                LOG(sFunctionRef .. ': UnitState=' .. M28UnitInfo.GetUnitState(oUnit) .. '; Is ActiveHQUpgrades Empty=' .. tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs])))
+                                                LOG(sFunctionRef .. ': UnitState=' .. M28UnitInfo.GetUnitState(oUnit) .. '; Is ActiveHQUpgrades Empty=' .. tostring(((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil)))
                                             end
                                             --SMD LOGIC - Check if already have 1 missile loaded before pausing (unless enemy has no nukes)
                                             if iCategoryRef == M28UnitInfo.refCategorySMD and M28UnitInfo.GetMissileCount(oUnit) == 0 and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyNukeLaunchers]) == false then
@@ -3441,7 +3439,7 @@ function ManageEnergyStalls(iTeam)
                                                     bApplyActionToUnit = false
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Primary fac for island/pond so wont pause') end
                                                     --Dont want to pause an HQ upgrade since it will give us better power, unless we already have access to that tech for the factory brain owner
-                                                elseif (bDontPauseUpgradingT1LandOrT2Land and EntityCategoryContains((_m28Cat and _m28Cat[33] or _m28InitCat and _m28InitCat()[33] or (categories.TECH1 * M28UnitInfo.refCategoryLandFactory)), oUnit.UnitId)) or (not (bConsideringHQ) and (oUnit:IsUnitState('Upgrading') or oUnit:IsUnitState('BeingUpgraded')) and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == false and EntityCategoryContains(categories.FACTORY, oUnit.UnitId) and (not(EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oUnit.UnitId)) or oUnit:GetAIBrain()[refiOurHighestFactoryTechLevel] <= M28UnitInfo.GetUnitTechLevel(oUnit))) then
+                                                elseif (bDontPauseUpgradingT1LandOrT2Land and EntityCategoryContains((_m28Cat and _m28Cat[33] or _m28InitCat and _m28InitCat()[33] or (categories.TECH1 * M28UnitInfo.refCategoryLandFactory)), oUnit.UnitId)) or (not (bConsideringHQ) and (oUnit:IsUnitState('Upgrading') or oUnit:IsUnitState('BeingUpgraded')) and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil) and EntityCategoryContains(categories.FACTORY, oUnit.UnitId) and (not(EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oUnit.UnitId)) or oUnit:GetAIBrain()[refiOurHighestFactoryTechLevel] <= M28UnitInfo.GetUnitTechLevel(oUnit))) then
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want to pause primary factory for island/pond') end
                                                     for iFactory, oFactory in M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs] do
                                                         if oUnit == oFactory then
@@ -3776,9 +3774,9 @@ function AllocateTeamEnergyAndMassResources(iTeam)
 
 
 
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, iTeam='..iTeam..'; Is table of active brains empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]))) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, iTeam='..iTeam..'; Is table of active brains empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil))) end
 
-    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+    if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
 
         local refiResourceEnergy = 1
         local refiResourceMass = 2
@@ -3907,7 +3905,7 @@ function TeamResourceSharingMonitor(iTeam)
     local sFunctionRef = 'TeamResourceSharingMonitor'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEconomy, sFunctionRef)
 
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, checking if already running a monitor for iTeam='..iTeam..': Is table of friendl yM28 brains for this team empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]))..'; M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]='..(M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or 'nil')) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, checking if already running a monitor for iTeam='..iTeam..': Is table of friendl yM28 brains for this team empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil))..'; M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]='..(M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or 'nil')) end
     if M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] > 1 then
         local iDefaultTimeToStop = GetGameTimeSeconds() + 120
         WaitSeconds(10)
@@ -3928,7 +3926,7 @@ function TeamResourceSharingMonitor(iTeam)
 end
 
 function UpdateTableOfUpgradingMexesForTeam(iTeam)
-    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == false then
+    if ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil) then
         local tUpgradingMexes = M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]
         local iEntries = table.getn(tUpgradingMexes)
 
@@ -3944,7 +3942,7 @@ function ManageMassOverflow(iTeam)
     --Stop any engineers that have a reclaim area order
     local sFunctionRef = 'ManageMassOverflow'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEconomy, sFunctionRef)
-    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+    if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
         if GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastOverflowEngiCheck] or -100) >= 1 then --Only do this every couple of seconds
             M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastOverflowEngiCheck] = GetGameTimeSeconds()
             local iEngiCycleCount = 0
@@ -4136,7 +4134,7 @@ function ConsiderFutureMexUpgrade(oMex, iOverrideSecondsToWait)
                         iTimeThreshold = iTimeThreshold * (1 + (aiBrain[refiBrainResourceMultiplier] - 1) * 0.5)
                     end
                     local iTeamUpgradingMexCount = 0
-                    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == false then
+                    if ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil) then
                         iTeamUpgradingMexCount = table.getn(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes])
                         iTimeThreshold = 40 * iTeamUpgradingMexCount
                     end
@@ -4149,7 +4147,7 @@ function ConsiderFutureMexUpgrade(oMex, iOverrideSecondsToWait)
                     --Increase time threshold if we dont have many mexes of the current level
                     local iMexesOfHigherTech = 0
                     local iUpgradingMexCount = 0
-                    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == false then
+                    if ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil) then
                         iUpgradingMexCount = table.getn(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes])
                     end
                     if iMexTechLevel == 1 then
@@ -4173,7 +4171,7 @@ function ConsiderFutureMexUpgrade(oMex, iOverrideSecondsToWait)
                         if iMexesChecked < 4 then
                             local iMexesUpgrading = 0
                             if iPlateauOrZero > 0 then
-                                if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                                if ((tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                                     for _, iAdjLZ in tLZOrWZData[M28Map.subrefLZAdjacentLandZones] do
                                         local tAdjLZData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iAdjLZ]
                                         local tAdjLZTeamData = tAdjLZData[M28Map.subrefLZTeamData][iTeam]
@@ -4182,7 +4180,7 @@ function ConsiderFutureMexUpgrade(oMex, iOverrideSecondsToWait)
                                     end
                                 end
                             else
-                                if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) == false then
+                                if ((tLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
                                     for _, iAdjWZ in tLZOrWZData[M28Map.subrefWZAdjacentWaterZones] do
                                         local tAdjWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iAdjWZ]][M28Map.subrefPondWaterZones][iAdjWZ]
                                         local tAdjWZTeamData = tAdjWZData[M28Map.subrefWZTeamData][iTeam]
@@ -4222,15 +4220,15 @@ function ConsiderFutureMexUpgrade(oMex, iOverrideSecondsToWait)
                             (iPlateauOrZero > 0 and (tLZOrWZData[M28Map.subrefLZOrWZMexCount] or 0) >= math.max(2, M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauTotalMexCount] * 0.5)) or
                             (iPlateauOrZero > 0 and tLZOrWZTeamData[M28Map.refiModDistancePercent] <= 0.25 and (tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] or 0) <= iLocalActiveMexUpgradeCap) then
                         --Do we have any active mex upgrades?
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': active mex upgrades='..(tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] or 0)..'; Stalling mass='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass])..'; Stalling energy='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])..'; Is team table of upgrading mexes empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]))..'; Gross mass for brain='..aiBrain[refiGrossMassBaseIncome])
-                            if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == false then
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': active mex upgrades='..(tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] or 0)..'; Stalling mass='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass])..'; Stalling energy='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])..'; Is team table of upgrading mexes empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil))..'; Gross mass for brain='..aiBrain[refiGrossMassBaseIncome])
+                            if ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil) then
                                 LOG(sFunctionRef..': Number of mexes upgrading on team='..table.getn(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]))
                             end
                         end
 
                         if tHigherTierPriorityState.bPrioritise or bAllowRecoveryMexStart or bTeamLowMass or tMexUpgradeAggressionState.bStrongEco or (tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] or 0) <= iLocalActiveMexUpgradeCap and
                                 (not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) or
-                                        M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) or
+                                        ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil) or
                                         (tLZOrWZData[M28Map.subrefLZOrWZMexCount] >= 3 and aiBrain[refiGrossMassBaseIncome] >= 2.5 * iMexTechLevel) or
                                         ((tLZOrWZData[M28Map.subrefLZOrWZMexCount] >= 4 or tLZOrWZData[M28Map.subrefLZbCoreBase]) and tHigherTierPriorityState.bPrioritise)
                                 ) then
@@ -4301,7 +4299,7 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
                     local oMexUpgradingToThis
                     if EntityCategoryContains(M28UnitInfo.refCategoryMex, oOptionalEngineer.UnitId) then
                         oMexUpgradingToThis = oOptionalEngineer
-                    elseif M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == false then
+                    elseif ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil) then
                         for iMex, oMex in M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes] do
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if upgrading team mex is owned by this brain and couldve upgraded to this unit, oMex='..oMex.UnitId..M28UnitInfo.GetUnitLifetimeCount(oMex)..'; Assigned zone='..oMex[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2]..'; Unit state='..M28UnitInfo.GetUnitState(oMex)..'; .Dead='..tostring(oMex.Dead or false)..'; Work progress='..oMex:GetWorkProgress()) end
                             if oMex:GetAIBrain() == aiBrain and M28UnitInfo.GetUnitTechLevel(oMex) == iMexTechLevel - 1 and oMex:GetBlueprint().General.UpgradesTo == oJustBuilt.UnitId and oMex.GetFocusUnit then
@@ -4342,11 +4340,11 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking mex completion chain gate, iMexTechLevel='..iMexTechLevel..'; Active mex upgrades='..tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades]..'; LZ Mex count='..tLZOrWZData[M28Map.subrefLZOrWZMexCount]..'; Gross mass income='..aiBrain[refiGrossMassBaseIncome]) end
                         if tLZOrWZTeamData[M28Map.subrefMexCountByTech][1] > 0 or (iMexTechLevel >= 3 and tLZOrWZTeamData[M28Map.subrefMexCountByTech][2] > 0) then
                             --Basic safety check (much more limited than normal one):
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Doing safety check, is table of enemy units empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]))..'; Enemy air to ground threat='..(tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0)) end
-                            if (M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) or ((tLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 100) <= 2)) and (tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) == 0 and M28Utilities.IsTableEmpty(oJustBuilt[M28Building.reftTMLInRangeOfThisUnit]) and M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) and (tLZOrWZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] or 0) == 0 then
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Doing safety check, is table of enemy units empty='..tostring(((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; Enemy air to ground threat='..(tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0)) end
+                            if (((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil) or ((tLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 100) <= 2)) and (tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) == 0 and M28Utilities.IsTableEmpty(oJustBuilt[M28Building.reftTMLInRangeOfThisUnit]) and ((tLZOrWZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil or next(tLZOrWZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil) and (tLZOrWZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] or 0) == 0 then
                                 --Upgrade another mex in this zone (or this mex if T3 LOUD)
                                 bTryingToUpgradeMex = true
-                                if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then --redundancy
+                                if ((tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then --redundancy
                                     local iMexCategory
 
                                     local tQuietClusterContext
@@ -4394,10 +4392,10 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
                                             local iModDistThreshold = math.max(0.35, tLZOrWZTeamData[M28Map.refiModDistancePercent])
                                             local iPlateauOrZero, iLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oJustBuilt:GetPosition())
                                             if iPlateauOrZero then
-                                                if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) == false then --for now will only to land zones not water zones since greater risk with water zones
+                                                if ((tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then --for now will only to land zones not water zones since greater risk with water zones
                                                     for _, iAdjLZ in tLZOrWZData[M28Map.subrefLZAdjacentLandZones] do
                                                         local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
-                                                        if tAdjLZTeamData[M28Map.refiModDistancePercent] <= iModDistThreshold and tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] == 0 and tAdjLZTeamData[M28Map.refiEnemyAirToGroundThreat] == 0 and M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                                                        if tAdjLZTeamData[M28Map.refiModDistancePercent] <= iModDistThreshold and tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] == 0 and tAdjLZTeamData[M28Map.refiEnemyAirToGroundThreat] == 0 and ((tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
                                                             tMexOfCategory = EntityCategoryFilterDown(iMexCategory, tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                                                             if M28Utilities.IsTableEmpty(tMexOfCategory) == false then
                                                                 for iMex, oMex in tMexOfCategory do
@@ -4428,7 +4426,7 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
                                             if tLZOrWZTeamData[M28Map.refiModDistancePercent] > 0.05 and not(tLZOrWZTeamData[M28Map.subrefLZbCoreBase]) and M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][3] < 10 then
                                                 local tNearestBaseLZData, tNearestBaseLZTeamData = M28Map.GetLandOrWaterZoneData(M28Map.GetPlayerStartPosition(oJustBuilt:GetAIBrain()), true, iTeam)
                                                 --Does nearest base not have many t3 mexes yet, but seems as safe as this zone?
-                                                if tNearestBaseLZTeamData and tNearestBaseLZTeamData[M28Map.subrefMexCountByTech][3] <= 1 and tNearestBaseLZTeamData[M28Map.subrefMexCountByTech][2] > 0 and (tNearestBaseLZData[M28Map.subrefLZOrWZMexCount] >= 3 or tNearestBaseLZTeamData[M28Map.subrefMexCountByTech][3] == 0) and (M28Utilities.IsTableEmpty(tNearestBaseLZTeamData[M28Map.reftoNearestDFEnemies]) or not(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.reftoNearestDFEnemies]))) then
+                                                if tNearestBaseLZTeamData and tNearestBaseLZTeamData[M28Map.subrefMexCountByTech][3] <= 1 and tNearestBaseLZTeamData[M28Map.subrefMexCountByTech][2] > 0 and (tNearestBaseLZData[M28Map.subrefLZOrWZMexCount] >= 3 or tNearestBaseLZTeamData[M28Map.subrefMexCountByTech][3] == 0) and (((tNearestBaseLZTeamData[M28Map.reftoNearestDFEnemies]) == nil or next(tNearestBaseLZTeamData[M28Map.reftoNearestDFEnemies]) == nil) or ((tLZOrWZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil and next(tLZOrWZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil)) then
                                                     bGetT3Mex = false
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want more t3 mex in core base first so will cancel getting a t3 mex') end
                                                 end
@@ -4673,7 +4671,7 @@ function JustBuiltT2PlusPowerOrExperimentalInZone(oPGen)
         if  tLZOrWZTeamData[M28Map.subrefMexCountByTech][1] > 0 or (tLZOrWZTeamData[M28Map.subrefMexCountByTech][2] > 0 and EntityCategoryContains((_m28Cat and _m28Cat[38] or _m28InitCat and _m28InitCat()[38] or (categories.TECH3 + categories.EXPERIMENTAL)), oPGen.UnitId)) then
             if not(tLZOrWZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ] or tLZOrWZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ]) and (tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) == 0 then
                 if tLZOrWZTeamData[M28Map.subrefLZbCoreBase] or tLZOrWZTeamData[M28Map.refiModDistancePercent] <= 0.2 then
-                    if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                    if ((tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
                         --Get a mex in the zone to upgrade
                         local oMexToUpgrade
                         local iCurDist
@@ -4788,7 +4786,7 @@ end
 function UnpausePausedMexFollowingUpgrade(oJustBuilt, bBuiltMexCanUpgrade)
     local iTeam = oJustBuilt:GetAIBrain().M28Team
     if not(EntityCategoryContains(categories.TECH1, oJustBuilt.UnitId)) and (M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass] or M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) then
-        if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == false then
+        if ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil) then
             local iMexToUnpause = 1
             if not(bBuiltMexCanUpgrade) and M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass] then iMexToUnpause = 2 end
             local iClosestToCompletion, oMexToUnpause, iCurProgress

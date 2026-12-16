@@ -22,8 +22,6 @@ local M28Building = import('/mods/M28AI/lua/AI/M28Building.lua')
 local M28Config = import('/mods/M28AI/lua/M28Config.lua')
 local M28Navy = import('/mods/M28AI/lua/AI/M28Navy.lua')
 local M28ACU = import('/mods/M28AI/lua/AI/M28ACU.lua')
-local M28Chat = import('/mods/M28AI/lua/AI/M28Chat.lua')
-local M28Intel = import('/mods/M28AI/lua/AI/M28Intel.lua')
 
 _m28Cat = false
 function _m28InitCat()
@@ -723,7 +721,7 @@ function UpdateUpgradeTrackingOfUnit(oUnitDoingUpgrade, bUnitDeadOrCompletedUpgr
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Error further details: reftAssignedPlateauAndLandZoneByTeam='..repru(oUnitDoingUpgrade[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam])) end
                 end
             end
-            if M28Utilities.IsTableEmpty(tTeamData[iTeam][M28Map.subreftoActiveUpgrades]) == false then
+            if ((tTeamData[iTeam][M28Map.subreftoActiveUpgrades]) ~= nil and next(tTeamData[iTeam][M28Map.subreftoActiveUpgrades]) ~= nil) then
                 for iUnit, oUnit in tTeamData[iTeam][M28Map.subreftoActiveUpgrades] do
                     if oUnit == oUnitDoingUpgrade then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to remove unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' from the table of upgrades for the team '..iTeam..'; Unit iPlateau='..iPlateau..'; iLZ='..iLandZone) end
@@ -733,7 +731,7 @@ function UpdateUpgradeTrackingOfUnit(oUnitDoingUpgrade, bUnitDeadOrCompletedUpgr
                 end
             end
             --Remove from land zone list of upgrades
-            if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoActiveUpgrades]) == false then
+            if ((tLZOrWZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZOrWZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) then
                 for iUnit, oUnit in tLZOrWZTeamData[M28Map.subreftoActiveUpgrades] do
                     if oUnit == oUnitDoingUpgrade then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to remove unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' from the table of upgrades for iPlateau '..iPlateau..'; iLZ='..(iLandZone or 'nil')..'; iWaterZone='..(iWaterZone or 'nil')) end
@@ -825,7 +823,7 @@ function UpdateUpgradeTrackingOfUnit(oUnitDoingUpgrade, bUnitDeadOrCompletedUpgr
                     end
                 end
                 tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] = iActiveMexUpgrades
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just added unit to the upgrade table for the team '..iTeam..'; Plateau '..iPlateau..'; LZ='..(iLandZone or 'nil')..'; iWaterZone='..(iWaterZone or 'nil')..'; Is table of active upgrades empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoActiveUpgrades]))..'; Reprs of tLZOrWZTeamData[activeupgrades]='..reprs(tLZOrWZTeamData[M28Map.subreftoActiveUpgrades])) end
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just added unit to the upgrade table for the team '..iTeam..'; Plateau '..iPlateau..'; LZ='..(iLandZone or 'nil')..'; iWaterZone='..(iWaterZone or 'nil')..'; Is table of active upgrades empty='..tostring(((tLZOrWZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZOrWZTeamData[M28Map.subreftoActiveUpgrades]) == nil))..'; Reprs of tLZOrWZTeamData[activeupgrades]='..reprs(tLZOrWZTeamData[M28Map.subreftoActiveUpgrades])) end
             end
         elseif bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit dead or compelted, but not in the table so no need to remove it')
         end
@@ -1045,7 +1043,7 @@ function CreateNewTeam(aiBrain)
                                 end
                             end
                         end
-                        LOG(sFunctionRef..': Recorded non-civilian brain '..oBrain.Nickname..' with chat personality '..(oBrain[M28Chat.refiAssignedPersonality] or 'nil')..' and index '..oBrain:GetArmyIndex()..' for team '..iTotalTeamCount..sAIxref..'; Land team='..(oBrain.M28LandSubteam or 'nil')..'; Air subteam='..(oBrain.M28AirSubteam or 'nil')..'; M28Easy='..tostring(oBrain.M28Easy or false)..'; M28AI='..tostring(oBrain.M28AI or false)..'; Unit prioritisation='..(ScenarioInfo.Options.M28PrioritiseBPs or 'nil')..'; rating (FAF only)='..(ScenarioInfo.Options.Ratings[aiBrain.Nickname] or 'nil')..'; oBrain.Rating='..(oBrain.Rating or 'nil')) --Dont know the land and air subteams yet
+                        LOG(sFunctionRef..': Recorded non-civilian brain '..oBrain.Nickname..' with chat personality '..(oBrain[import('/mods/M28AI/lua/AI/M28Chat.lua').refiAssignedPersonality] or 'nil')..' and index '..oBrain:GetArmyIndex()..' for team '..iTotalTeamCount..sAIxref..'; Land team='..(oBrain.M28LandSubteam or 'nil')..'; Air subteam='..(oBrain.M28AirSubteam or 'nil')..'; M28Easy='..tostring(oBrain.M28Easy or false)..'; M28AI='..tostring(oBrain.M28AI or false)..'; Unit prioritisation='..(ScenarioInfo.Options.M28PrioritiseBPs or 'nil')..'; rating (FAF only)='..(ScenarioInfo.Options.Ratings[aiBrain.Nickname] or 'nil')..'; oBrain.Rating='..(oBrain.Rating or 'nil')) --Dont know the land and air subteams yet
                     end
                 end
             end
@@ -1386,7 +1384,7 @@ function AddUnitToLandZoneForBrain(aiBrain, oUnit, iPlateau, iLandZone, bIsEnemy
                     if EntityCategoryContains(M28UnitInfo.refCategoryTMD, oUnit.UnitId) then
                         M28Building.AlliedTMDFirstRecorded(aiBrain.M28Team, oUnit)
                     end
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Add unit as a friendly unit to Plateau-LZ='..iPlateauRef..'-'..iLandZoneRef..' and team='..aiBrain.M28Team..'; Is table of friendly units empty='..tostring(M28Utilities.IsTableEmpty(M28Map.tAllPlateaus[iPlateauRef][M28Map.subrefPlateauLandZones][iLandZoneRef][M28Map.subrefLZTeamData][aiBrain.M28Team][M28Map.subreftoLZOrWZAlliedUnits]))) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Add unit as a friendly unit to Plateau-LZ='..iPlateauRef..'-'..iLandZoneRef..' and team='..aiBrain.M28Team..'; Is table of friendly units empty='..tostring(((M28Map.tAllPlateaus[iPlateauRef][M28Map.subrefPlateauLandZones][iLandZoneRef][M28Map.subrefLZTeamData][aiBrain.M28Team][M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(M28Map.tAllPlateaus[iPlateauRef][M28Map.subrefPlateauLandZones][iLandZoneRef][M28Map.subrefLZTeamData][aiBrain.M28Team][M28Map.subreftoLZOrWZAlliedUnits]) == nil))) end
                 elseif bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': have a complete allied air unit so wont record as a land unit')
                 end
             end
@@ -1405,20 +1403,6 @@ function AddUnitToLandZoneForBrain(aiBrain, oUnit, iPlateau, iLandZone, bIsEnemy
 end
 
 --Use below if want to track where aiBrain (which should be an M28 brain) has assigned a unit every second - e.g. useful for naval units if trying to figure out what zone an enemy unit is in at a particular time point
-function TestCustomMonitor(oUnit, aiBrain)
-    if not(oUnit['M28TestCustomMonitor']) then
-        oUnit['M28TestCustomMonitor'] = true
-        while M28UnitInfo.IsUnitValid(oUnit) do
-            if M28Utilities.IsTableEmpty(oUnit[M28UnitInfo.reftLastKnownPositionByTeam][aiBrain.M28Team]) == false then
-                LOG('TestCustomOnitor: Can brain '..aiBrain.Nickname..' see unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'='..tostring(M28UnitInfo.CanSeeUnit(aiBrain, oUnit, false))..'; oUnit position='..repru(oUnit:GetPosition())..'; Dist to last known position='..M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.reftLastKnownPositionByTeam][aiBrain.M28Team], oUnit:GetPosition())..'; team='..aiBrain.M28Team..'; time='..GetGameTimeSeconds())
-                local iCurPlateau, iCurZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oUnit:GetPosition())
-                local iAltPlateau, iAltZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oUnit[M28UnitInfo.reftLastKnownPositionByTeam][aiBrain.M28Team])
-                LOG('Based on unit position P'..(iCurPlateau or 'nil')..'Z'..(iCurZone or 'nil')..'; based on last known position Z='..(iAltZone or 'nil')..'; assigned water zone='..(oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][aiBrain.M28Team] or 'nil'))
-                WaitSeconds(1)
-            end
-        end
-    end
-end
 
 function AddUnitToWaterZoneForBrain(aiBrain, oUnit, iWaterZone, bIsEnemyAirUnit)
     --If unit already has a land zone assigned then remove this
@@ -1492,7 +1476,7 @@ function AddUnitToWaterZoneForBrain(aiBrain, oUnit, iWaterZone, bIsEnemyAirUnit)
                 local bOrderZoneAdjacent = false
                 if iLastOrderZone == iWaterZone then
                     bOrderZoneAdjacent = true
-                elseif M28Utilities.IsTableEmpty(tWZData[M28Map.subrefWZAdjacentWaterZones]) == false then
+                elseif ((tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
                     for _, iAdjWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
                         if iAdjWZ == iLastOrderZone then
                             bOrderZoneAdjacent = true
@@ -1517,7 +1501,7 @@ function AddUnitToWaterZoneForBrain(aiBrain, oUnit, iWaterZone, bIsEnemyAirUnit)
             if EntityCategoryContains(M28UnitInfo.refCategoryTMD, oUnit.UnitId) then
                 M28Building.AlliedTMDFirstRecorded(aiBrain.M28Team, oUnit)
             end
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Add unit as a friendly unit to iWaterZone='..iWaterZone..' and team='..aiBrain.M28Team..'; Is table of friendly units empty='..tostring(M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Add unit as a friendly unit to iWaterZone='..iWaterZone..' and team='..aiBrain.M28Team..'; Is table of friendly units empty='..tostring(((tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil))) end
         end
     end
 end
@@ -1742,7 +1726,7 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
                                 if tSubtable[M28Map.subrefiDistance] > iMaxDist then
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are too far from the other zone so will stop searching, dist='..tSubtable[M28Map.subrefiDistance]..'; iMaxDist='..iMaxDist..'; Plat or Pond='..tSubtable[M28Map.subrefiPlateauOrPond]..'; Zone='..tSubtable[M28Map.subrefiLandOrWaterZoneRef]) end
                                     --Double check all adjacent land zones have this recorded
-                                    if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                                    if ((tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                                         local bInclude
                                         for _, iAdjacentLZ in tLZOrWZData[M28Map.subrefLZAdjacentLandZones] do
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Double checking that all adjacent LZs have recorded this LR unit, iAdjacentLZ='..iAdjacentLZ..'; Already considered='..tostring((tbZonesByPlateauAdded[iPlateauOrZero] and tbZonesByPlateauAdded[iPlateauOrZero][iAdjacentLZ]) or false)) end
@@ -1769,7 +1753,7 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
                                                 end
                                             end
                                         end
-                                    elseif M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefAdjacentLandZones]) == false then
+                                    elseif ((tLZOrWZData[M28Map.subrefAdjacentLandZones]) ~= nil and next(tLZOrWZData[M28Map.subrefAdjacentLandZones]) ~= nil) then
                                         local bInclude, iAdjacentPlateau, iAdjacentLZ
                                         for _, tSubtable in tLZOrWZData[M28Map.subrefAdjacentLandZones] do
                                             iAdjacentPlateau = tSubtable[M28Map.subrefWPlatAndLZNumber][1]
@@ -2080,8 +2064,8 @@ function RecordNearbyEnemyLandFactory(oUnit, iTeam)
         if tLZTeamData[M28Map.refiModDistancePercent] <= 0.4 and M28Utilities.GetDistanceBetweenPositions(tLZTeamData[M28Map.reftClosestFriendlyBase], tLZData[M28Map.subrefMidpoint]) <= 275 then
             if not(tLZTeamData[M28Map.subrefoNearbyEnemyLandFacs]) then tLZTeamData[M28Map.subrefoNearbyEnemyLandFacs] = {} end
             table.insert(tLZTeamData[M28Map.subrefoNearbyEnemyLandFacs], oUnit)
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of adj land zones empty='..tostring(M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]))) end
-            if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of adj land zones empty='..tostring(((tLZData[M28Map.subrefLZAdjacentLandZones]) == nil or next(tLZData[M28Map.subrefLZAdjacentLandZones]) == nil))) end
+            if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                 local tbZonesConsidered = {}
                 tbZonesConsidered[iZone] = true
                 for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
@@ -2091,7 +2075,7 @@ function RecordNearbyEnemyLandFactory(oUnit, iTeam)
                         local tAdjLZTeamData = tAdjLZData[M28Map.subrefLZTeamData][iTeam]
                         if not(tAdjLZTeamData[M28Map.subrefoNearbyEnemyLandFacs]) then tAdjLZTeamData[M28Map.subrefoNearbyEnemyLandFacs] = {} end
                         table.insert(tAdjLZTeamData[M28Map.subrefoNearbyEnemyLandFacs], oUnit)
-                        if M28Utilities.IsTableEmpty(tAdjLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                        if ((tAdjLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tAdjLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                             for _, iSecondAdjLZ in tAdjLZData[M28Map.subrefLZAdjacentLandZones] do
                                 if not(tbZonesConsidered[iSecondAdjLZ]) then
                                     tbZonesConsidered[iSecondAdjLZ] = true
@@ -2254,7 +2238,7 @@ function AssignUnitToLandZoneOrPond(aiBrain, oUnit, bAlreadyUpdatedPosition, bAl
                                         tTeamData[aiBrain.M28Team][refbDangerousForACUs] = true
                                     end
                                     if not(EntityCategoryContains(M28UnitInfo.refCategorySatellite, oUnit.UnitId)) then
-                                        ForkThread(M28Chat.SendWarningWhenHaveVisualOnEnemy, aiBrain, oUnit)
+                                        ForkThread(import('/mods/M28AI/lua/AI/M28Chat.lua').SendWarningWhenHaveVisualOnEnemy, aiBrain, oUnit)
                                     end
                                 end
                             elseif M28Conditions.IsUnitLongRangeThreat(oUnit) then
@@ -2417,7 +2401,7 @@ function AssignUnitToLandZoneOrPond(aiBrain, oUnit, bAlreadyUpdatedPosition, bAl
                                         for iBrain, oBrain in tTeamData[iTeam][subreftoFriendlyActiveM28Brains] do
                                             local tStartLZData, tStartLZTeamData = M28Map.GetLandOrWaterZoneData(M28Map.GetPlayerStartPosition(oBrain), true, iTeam)
                                             if not(tStartLZTeamData == tLZTeamData) then
-                                                if M28Utilities.IsTableEmpty(tStartLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                                                if ((tStartLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tStartLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
                                                     local bHaveAirStagingUnderConstruction = false
                                                     local tAirStaging = EntityCategoryFilterDown(M28UnitInfo.refCategoryAirStaging, tStartLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                                                     if M28Utilities.IsTableEmpty(tAirStaging) == false then
@@ -2813,50 +2797,6 @@ function HaveGroundUnitWithNoPlateau(oTrackingBrain, oUnit)
 end
 
 
---[[function UpdateUnitPond(oUnit, iM28TeamUpdatingFor, bIsEnemy, iPondRefOverride)
-    --Check the unit's pond; ignore this for non-M28 friendly units
-    local sFunctionRef = 'UpdateUnitPond'
-    local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
-
-
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, bIsEnemy='..tostring((bIsEnemy or false))..'; Unit brain index='..oUnit:GetAIBrain():GetArmyIndex()..'; Unit assigned pond='..(oUnit[refiAssignedPond] or 'nil')..'; Contains fixed pond category='..tostring(EntityCategoryContains(M28UnitInfo.refCategoryPondFixedCategory, oUnit.UnitId))) end
-
-    if bIsEnemy or (oUnit:GetAIBrain().M28AI and (not(oUnit[refiAssignedPond]) or not(EntityCategoryContains(M28UnitInfo.refCategoryPondFixedCategory, oUnit.UnitId)))) then --and not(oUnit[reftisubrefsUpdatedFor][iM28TeamUpdatingFor])) then
-        local iCurPond = iPondRefOverride or M28MapInfo.GetSegmentGroupOfLocation(M28Map.refPathingTypeNavy, oUnit:GetPosition())
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bIsEnemy='..tostring(bIsEnemy)..'; Updating for unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iPondRefOverride='..(iPondRefOverride or 'nil')..'; iCurPond='..(iCurPond or 'nil')..'; oUnit[refiAssignedPond]='..(oUnit[refiAssignedPond] or 'nil')) end --LOG('iCurPond pre adj='..(iCurPond or 'nil'))
-        --if tPondDetails[iCurPond] then LOG('Pond size='..(tPondDetails[iCurPond][subrefiSegmentCount] or 'nil')) end
-        if not(tPondDetails[iCurPond]) or (tPondDetails[iCurPond][subrefiSegmentCount] or 0) <= iMinPondSize then
-            --If have a naval unit that isnt amphibious then update pathing
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont have details for the pond recorded, if its a naval unit then will check for if there is a pond nearby') end
-            if EntityCategoryContains(categories.NAVAL * categories.MOBILE - categories.HOVER - categories.AMPHIBIOUS - categories.AIR - categories.LAND, oUnit.UnitId) then
-                iCurPond = CheckForPondNearNavalUnit(oUnit)
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurPond after checking for pond near naval unit='..iCurPond) end
-            else
-                iCurPond = 0
-            end
-        end
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurPond after updating for naval unit and min pond size='..(iCurPond or 'nil')..'; oUnit[refiAssignedPond]='..(oUnit[refiAssignedPond] or 'nil')) end
-        if iCurPond > 0 then
-            oUnit[M28UnitInfo.reftLastKnownPosition] = {oUnit:GetPosition()[1], oUnit:GetPosition()[2], oUnit:GetPosition()[3]}
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Updated unit last known position') end
-        end
-        if oUnit[refiAssignedPond] then
-            if not(iCurPond == oUnit[refiAssignedPond]) then
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'Removing unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' from old pond '..(oUnit[refiAssignedPond] or 'nil')..' and adding to new pond iCurPond='..iCurPond) end
-                RemoveUnitFromAssignedPond(oUnit)
-                AddUnitToPond(oUnit, iCurPond, iM28TeamUpdatingFor, bIsEnemy)
-            elseif not(oUnit[reftisubrefsUpdatedFor][iM28TeamUpdatingFor]) then
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' to pond '..iCurPond) end
-                AddUnitToPond(oUnit, iCurPond, iM28TeamUpdatingFor, bIsEnemy)
-            end
-        else
-            if iCurPond > 0 then
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' to pond '..iCurPond) end
-                AddUnitToPond(oUnit, iCurPond, iM28TeamUpdatingFor, bIsEnemy)
-            end
-        end
-    end
-end--]]
 
 function UpdateFactionBlueprintBlacklist(iLandSubteam)
     --Considers any blueprint specific overrides (only supports the 4 core factions and not modded units since blueprint values are hardcoded)
@@ -3071,11 +3011,6 @@ local function ClearBrainHQUpgradeDesire(aiBrain, iFactoryCategory, sReasonRef)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'M28HQIntentClear: Brain='..aiBrain.Nickname..'; Layer='..sLayer..'; TargetTech='..iTargetTech..'; Reason='..sReasonRef..'; Time='..GetGameTimeSeconds()) end
 end
 
-function ClearBrainHQUpgradeDesires(aiBrain, sReasonRef)
-    ClearBrainHQUpgradeDesire(aiBrain, M28UnitInfo.refCategoryLandFactory, sReasonRef or 'AllIntentsCleared')
-    ClearBrainHQUpgradeDesire(aiBrain, M28UnitInfo.refCategoryAirFactory, sReasonRef or 'AllIntentsCleared')
-    ClearBrainHQUpgradeDesire(aiBrain, M28UnitInfo.refCategoryNavalFactory, sReasonRef or 'AllIntentsCleared')
-end
 
 function SetBrainHQUpgradeDesire(aiBrain, iFactoryCategory, iTargetTech, bPriority, sReasonRef)
     local sWantedTechRef, sPriorityRef, sIntentRefreshRef, sPriorityRefreshRef, sCurrentTechRef, iHQCategory, sLayer = GetHQUpgradeDesireRefs(iFactoryCategory)
@@ -4097,8 +4032,8 @@ function ConsiderPriorityMexUpgrades(iM28Team)
                                         end
                                     end
                                     --Want base to always have a mex of the desired tech level upgrading; however dont do priority upgrade if this location already has an upgrade, unless we have high mass income for this brain and T1 mexes
-                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Does brain '..oBrain.Nickname..' have an empty table of active upgrades in its start position LZ/WZ='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoActiveUpgrades]))) end
-                                    if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoActiveUpgrades]) or (oBrain[M28Economy.refiGrossMassBaseIncome] >= 4 and tLZOrWZTeamData[M28Map.subrefMexCountByTech][1] > 0) then
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Does brain '..oBrain.Nickname..' have an empty table of active upgrades in its start position LZ/WZ='..tostring(((tLZOrWZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZOrWZTeamData[M28Map.subreftoActiveUpgrades]) == nil))) end
+                                    if ((tLZOrWZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZOrWZTeamData[M28Map.subreftoActiveUpgrades]) == nil) or (oBrain[M28Economy.refiGrossMassBaseIncome] >= 4 and tLZOrWZTeamData[M28Map.subrefMexCountByTech][1] > 0) then
                                         for iMexTech = 1, iTechLevelToUpgrade do
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering mexes for iMexTech='..iMexTech..'; count='..tLZOrWZTeamData[M28Map.subrefMexCountByTech][iMexTech]) end
                                             if tLZOrWZTeamData[M28Map.subrefMexCountByTech][iMexTech] > 0 then
@@ -5750,13 +5685,13 @@ function RefreshPotentialTeleSnipeTargets(iTeam, iOptionalMaxTimeDelayInSeconds)
                     if tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] < 10000 and tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] <= 30000 and tLZTeamData[M28Map.refiEnemyAirToGroundThreat] <= 2500 then
                         local tPDInZone = EntityCategoryFilterDown(M28UnitInfo.refCategoryPD, tLZTeamData[M28Map.subrefTEnemyUnits])
                         if not(tPDInZone) then tPDInZone = {} end
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering P'..iCurPlateauOrZero..'Z'..iCurLandOrWaterZone..'; Is table of adj LZs empty='..tostring(M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]))) end
-                        if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering P'..iCurPlateauOrZero..'Z'..iCurLandOrWaterZone..'; Is table of adj LZs empty='..tostring(((tLZData[M28Map.subrefLZAdjacentLandZones]) == nil or next(tLZData[M28Map.subrefLZAdjacentLandZones]) == nil))) end
+                        if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                             for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                                 local tAdjLZData = M28Map.tAllPlateaus[iCurPlateauOrZero][M28Map.subrefPlateauLandZones][iAdjLZ]
                                 local tAdjLZTeamData = tAdjLZData[M28Map.subrefLZTeamData][iTeam]
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iAdjLZ='..iAdjLZ..'; Is subrefTEnemyUnits empty='..tostring(M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subrefTEnemyUnits]))) end
-                                if M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iAdjLZ='..iAdjLZ..'; Is subrefTEnemyUnits empty='..tostring(((tAdjLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) == nil))) end
+                                if ((tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                                     local tAdjPD = EntityCategoryFilterDown(M28UnitInfo.refCategoryPD, tAdjLZTeamData[M28Map.subrefTEnemyUnits])
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is tAdjPD empty='..tostring( M28Utilities.IsTableEmpty(tAdjPD))) end
                                     if M28Utilities.IsTableEmpty(tAdjPD) == false then
@@ -5854,7 +5789,7 @@ function GetEnemyMainCampaignBase(iTeam)
             for iLandZone, tLZData in tPlateauSubtable[M28Map.subrefPlateauLandZones] do
                 if M28Conditions.IsLocationInPlayableArea(tLZData[M28Map.subrefMidpoint]) then
                     local tLZTeamData = tLZData[M28Map.subrefLZTeamData][iTeam]
-                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                    if ((tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                         local tBuildings = EntityCategoryFilterDown(M28UnitInfo.refCategoryStructure, tLZTeamData[M28Map.subrefTEnemyUnits])
                         if M28Utilities.IsTableEmpty(tBuildings) == false then
                             iCurSValue = M28UnitInfo.GetMassCostOfUnits(tBuildings, true)
@@ -6766,7 +6701,7 @@ function ConsiderTMLForLongRangeEnemyThreat(iTeam)
                     tLZTeamData[M28Map.refbGetTMLBattery] = true
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Flagging primary TML battery iCurPlateau='..iCurPlateau..'; iClosestZone='..iClosestZone) end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Flagging primary TML battery iCurPlateau='..iCurPlateau..'; iClosestZone='..iClosestZone..' due to '..oClosestLREnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestLREnemy)..' owned by '..oClosestLREnemy:GetAIBrain().Nickname..' at time='..GetGameTimeSeconds()) end
-                    if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                    if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                         for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                             local tAdjLZTeamData = M28Map.tAllPlateaus[iClosestPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
                             tAdjLZTeamData[M28Map.refbNearbyTMLBattery] = true
@@ -6856,7 +6791,7 @@ function ConsiderHostileCivilianZoneFlagForDetectedUnit(oUnit, iTeam, bUnitDied)
             end
             if tLZOrWZTeamData[M28Map.refbHostileImmobileCombatCiviliansInZone] then
                 local bStillHaveHostileImmobile = false
-                if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                if ((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                     for iEnemy, oEnemy in tLZOrWZTeamData[M28Map.subrefTEnemyUnits] do
                         if oEnemy[M28UnitInfo.refbHostileImmobileCivilian] and not(oEnemy.Dead) and not(oEnemy == oUnit) then
                             bStillHaveHostileImmobile = true
