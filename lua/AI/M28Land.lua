@@ -446,7 +446,8 @@ local iLandDefenseCellSize = 64
 
 function CreateLandDefenseIndex(tDefenses)
     if table.getn(tDefenses) < 2 then return nil end
-    local tIndex, tColumns = {}, {}
+    local tCells, tColumns = {}, {}
+    local iAllMinX, iAllMaxX, iAllMinZ, iAllMaxZ
     local MathFloor = math.floor
     for _, tDefense in tDefenses do
         local oUnit = tDefense.unit
@@ -460,10 +461,18 @@ function CreateLandDefenseIndex(tDefenses)
             local tCell = tColumn[iZ]
             local iMinX, iMaxX = px - iRange, px + iRange
             local iMinZ, iMaxZ = pz - iRange, pz + iRange
+            if not(iAllMinX) then
+                iAllMinX, iAllMaxX, iAllMinZ, iAllMaxZ = iMinX, iMaxX, iMinZ, iMaxZ
+            else
+                if iMinX < iAllMinX then iAllMinX = iMinX end
+                if iMaxX > iAllMaxX then iAllMaxX = iMaxX end
+                if iMinZ < iAllMinZ then iAllMinZ = iMinZ end
+                if iMaxZ > iAllMaxZ then iAllMaxZ = iMaxZ end
+            end
             if not(tCell) then
                 tCell = {defenses={}, minX=iMinX, maxX=iMaxX, minZ=iMinZ, maxZ=iMaxZ}
                 tColumn[iZ] = tCell
-                table.insert(tIndex,tCell)
+                table.insert(tCells,tCell)
             else
                 if iMinX < tCell.minX then tCell.minX = iMinX end
                 if iMaxX > tCell.maxX then tCell.maxX = iMaxX end
@@ -473,7 +482,8 @@ function CreateLandDefenseIndex(tDefenses)
             table.insert(tCell.defenses,tDefense)
         end
     end
-    return tIndex
+    if not(iAllMinX) then return nil end
+    return {cells=tCells, minX=iAllMinX, maxX=iAllMaxX, minZ=iAllMinZ, maxZ=iAllMaxZ}
 end
 
 function IsLandEdgeSegmentSafe(tStart, tEnd, tDefenses, iMargin, tDefenseIndex)
@@ -484,11 +494,52 @@ function IsLandEdgeSegmentSafe(tStart, tEnd, tDefenses, iMargin, tDefenseIndex)
     local iMaxX = (sx > ex and sx or ex) + iExpand
     local iMinZ = (sz < ez and sz or ez) - iExpand
     local iMaxZ = (sz > ez and sz or ez) + iExpand
+    if tDefenseIndex.minX > iMaxX or tDefenseIndex.maxX < iMinX or tDefenseIndex.minZ > iMaxZ or tDefenseIndex.maxZ < iMinZ then
+        return true
+    end
+    local dx, dz = ex - sx, ez - sz
+    local iLengthSquared = dx * dx + dz * dz
+    local iSegMinX = sx < ex and sx or ex
+    local iSegMaxX = sx > ex and sx or ex
+    local iSegMinZ = sz < ez and sz or ez
+    local iSegMaxZ = sz > ez and sz or ez
+    local MathSqrt = math.sqrt
     -- Each cell bounds its weapons, not just their centers. A long-range weapon
     -- cannot hide in a distant cell or widen every other cell's query.
-    for _, tCell in tDefenseIndex do
+    for _, tCell in tDefenseIndex.cells do
         if tCell.minX <= iMaxX and tCell.maxX >= iMinX and tCell.minZ <= iMaxZ and tCell.maxZ >= iMinZ then
-            if not(IsLandSegmentOutsideKnownDefenses(tStart,tEnd,tCell.defenses,iMargin,true)) then return false end
+            for _, tDefense in tCell.defenses do
+                local oUnit = tDefense.unit
+                if oUnit and not(oUnit.Dead) then
+                    local tPoint = tDefense.position
+                    local iRadius = tDefense.range + iMargin
+                    local iBound = iRadius + 1
+                    local tx, tz = tPoint[1], tPoint[3]
+                    if tx >= iSegMinX - iBound and tx <= iSegMaxX + iBound
+                            and tz >= iSegMinZ - iBound and tz <= iSegMaxZ + iBound then
+                        local iAlong = 0
+                        if iLengthSquared > 0 then
+                            iAlong = ((tx - sx) * dx + (tz - sz) * dz) / iLengthSquared
+                            if iAlong < 0 then iAlong = 0 elseif iAlong > 1 then iAlong = 1 end
+                        end
+                        local px, pz = sx + dx * iAlong - tx, sz + dz * iAlong - tz
+                        local iDistSq = px * px + pz * pz
+                        if iDistSq <= iRadius * iRadius
+                                and oUnit.UnitId ~= nil and oUnit.GetAIBrain ~= nil and not(oUnit:BeenDestroyed()) then
+                            local iClosest = MathSqrt(iDistSq)
+                            local sdx, sdz = sx - tx, sz - tz
+                            local edx, edz = ex - tx, ez - tz
+                            local iStartDist = MathSqrt(sdx * sdx + sdz * sdz)
+                            local iEndDist = MathSqrt(edx * edx + edz * edz)
+                            local iMinimum = (tDefense.minimum or 0) - iMargin
+                            if iMinimum < 0 then iMinimum = 0 end
+                            local bEscaping = iStartDist <= iRadius and iStartDist >= iMinimum
+                                and ((iEndDist > iStartDist + 0.25 and iClosest >= iStartDist - 0.25) or (iMinimum > 0 and iEndDist < iMinimum))
+                            if (iStartDist >= iMinimum or iEndDist >= iMinimum) and not(bEscaping) then return false end
+                        end
+                    end
+                end
+            end
         end
     end
     return true
@@ -644,6 +695,7 @@ end
 
 local refCatLandMobile = categories.LAND * categories.MOBILE
 local refCatStructureNotDefense = categories.STRUCTURE - categories.DEFENSE
+local tLandBpCatCache = { pd = {}, mobile = {} }
 
 GetLandObjectiveThreatSnapshot = function(aiBrain, iPlateau, iTeam)
     -- Zone threat, fixed responses and known mobile positions do not change within
@@ -653,8 +705,16 @@ GetLandObjectiveThreatSnapshot = function(aiBrain, iPlateau, iTeam)
     tPlateau.M28ObjectiveThreat = tPlateau.M28ObjectiveThreat or {}
     local tSnapshot = tPlateau.M28ObjectiveThreat[iTeam]
     if tSnapshot and tSnapshot.time == iNow then return tSnapshot end
-    tSnapshot = {time=iNow, zones={}, byZone={}, known=GetKnownLandDefenses(aiBrain,true)}
+    tSnapshot = {time=iNow, zones={}, byZone={}, known=GetKnownLandDefenses(aiBrain,true), allPd={}}
     local tZones = tPlateau[M28Map.subrefPlateauLandZones]
+    local tPdCache = tLandBpCatCache and tLandBpCatCache.pd
+    local tMobCache = tLandBpCatCache and tLandBpCatCache.mobile
+    local bUseBpCache = rawget(_G, 'GetGameTick') ~= nil and tPdCache ~= nil
+    local refCatPD = M28UnitInfo.refCategoryPD
+    local refDFRange = M28UnitInfo.refiDFRange
+    local refIFRange = M28UnitInfo.refiIndirectRange
+    local tAllPd = tSnapshot.allPd
+    local iAllPdCount = 0
     for iZone, tZone in tZones do
         local tData = tZone[M28Map.subrefLZTeamData][iTeam]
         local tEntry = {mobile=(tData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0), mobileEntries={}, threats={},
@@ -673,28 +733,57 @@ GetLandObjectiveThreatSnapshot = function(aiBrain, iPlateau, iTeam)
         if tEnemies and tEnemies[1] then
             for _, oEnemy in tEnemies do
                 if oEnemy and not(oEnemy.Dead) and oEnemy.UnitId ~= nil and oEnemy.GetAIBrain ~= nil then
-                    if tEntry.pd and EntityCategoryContains(M28UnitInfo.refCategoryPD,oEnemy.UnitId) then
+                    local sUnitId = oEnemy.UnitId
+                    local bIsPD
+                    if bUseBpCache then
+                        bIsPD = tPdCache[sUnitId]
+                        if bIsPD == nil then
+                            bIsPD = EntityCategoryContains(refCatPD, sUnitId) and true or false
+                            tPdCache[sUnitId] = bIsPD
+                        end
+                    else
+                        bIsPD = EntityCategoryContains(refCatPD, sUnitId)
+                    end
+                    if bIsPD and tEntry.pd then
                         table.insert(tEntry.pd,oEnemy)
                     end
-                    local iRange = math.max(oEnemy[M28UnitInfo.refiDFRange] or 0,oEnemy[M28UnitInfo.refiIndirectRange] or 0)
-                    if iRange > 0 then
+                    local iDFR = oEnemy[refDFRange] or 0
+                    local iIFR = oEnemy[refIFRange] or 0
+                    local iRange = iDFR > iIFR and iDFR or iIFR
+                    if iRange > 0 or bIsPD then
                         local tKnown = M28Intel.GetKnownThreatPosition(aiBrain,oEnemy)
                         if tKnown then
-                            -- Any armed contact can intercept an objective member (IsLandObjectiveEmergency).
-                            local iIntercept = iRange + 18
                             local iX, iZ = tKnown[1], tKnown[3]
-                            table.insert(tEntry.threats,{unit=oEnemy,position=tKnown,range=iRange,px=iX,pz=iZ,intercept=iIntercept,interceptSq=iIntercept*iIntercept})
-                            if not(tEntry.minX) then
-                                tEntry.minX, tEntry.maxX, tEntry.minZ, tEntry.maxZ = iX - iIntercept, iX + iIntercept, iZ - iIntercept, iZ + iIntercept
-                            else
-                                if iX - iIntercept < tEntry.minX then tEntry.minX = iX - iIntercept end
-                                if iX + iIntercept > tEntry.maxX then tEntry.maxX = iX + iIntercept end
-                                if iZ - iIntercept < tEntry.minZ then tEntry.minZ = iZ - iIntercept end
-                                if iZ + iIntercept > tEntry.maxZ then tEntry.maxZ = iZ + iIntercept end
+                            if bIsPD then
+                                iAllPdCount = iAllPdCount + 1
+                                tAllPd[iAllPdCount] = {kx = iX, kz = iZ, maxDist = iDFR + 45}
                             end
-                            if EntityCategoryContains(refCatLandMobile,oEnemy.UnitId) then
-                                local oEnemyBP = (__blueprints and __blueprints[oEnemy.UnitId]) or (oEnemy.GetBlueprint and oEnemy:GetBlueprint())
-                                table.insert(tEntry.mobileEntries,{unit=oEnemy,position=tKnown,range=iRange+((oEnemyBP and oEnemyBP.Physics or {}).MaxSpeed or 0)*5})
+                            if iRange > 0 then
+                                -- Any armed contact can intercept an objective member (IsLandObjectiveEmergency).
+                                local iIntercept = iRange + 18
+                                table.insert(tEntry.threats,{unit=oEnemy,position=tKnown,range=iRange,px=iX,pz=iZ,intercept=iIntercept,interceptSq=iIntercept*iIntercept})
+                                if not(tEntry.minX) then
+                                    tEntry.minX, tEntry.maxX, tEntry.minZ, tEntry.maxZ = iX - iIntercept, iX + iIntercept, iZ - iIntercept, iZ + iIntercept
+                                else
+                                    if iX - iIntercept < tEntry.minX then tEntry.minX = iX - iIntercept end
+                                    if iX + iIntercept > tEntry.maxX then tEntry.maxX = iX + iIntercept end
+                                    if iZ - iIntercept < tEntry.minZ then tEntry.minZ = iZ - iIntercept end
+                                    if iZ + iIntercept > tEntry.maxZ then tEntry.maxZ = iZ + iIntercept end
+                                end
+                                local bIsMob
+                                if bUseBpCache then
+                                    bIsMob = tMobCache[sUnitId]
+                                    if bIsMob == nil then
+                                        bIsMob = EntityCategoryContains(refCatLandMobile, sUnitId) and true or false
+                                        tMobCache[sUnitId] = bIsMob
+                                    end
+                                else
+                                    bIsMob = EntityCategoryContains(refCatLandMobile, sUnitId)
+                                end
+                                if bIsMob then
+                                    local oEnemyBP = (__blueprints and __blueprints[sUnitId]) or (oEnemy.GetBlueprint and oEnemy:GetBlueprint())
+                                    table.insert(tEntry.mobileEntries,{unit=oEnemy,position=tKnown,range=iRange+((oEnemyBP and oEnemyBP.Physics or {}).MaxSpeed or 0)*5})
+                                end
                             end
                         end
                     end
@@ -703,6 +792,7 @@ GetLandObjectiveThreatSnapshot = function(aiBrain, iPlateau, iTeam)
         end
         table.insert(tSnapshot.zones,tEntry)
     end
+    tSnapshot.allPdCount = iAllPdCount
     tPlateau.M28ObjectiveThreat[iTeam] = tSnapshot
     return tSnapshot
 end
@@ -1389,26 +1479,52 @@ function ReconsiderLandNearbyAssault(tUnits, iPlateau, iSource, iTeam)
         end
     end
     local oLead, iClosestSq
-    for _, tZone in tZones do
-        local tEnemies = tZone[M28Map.subrefLZTeamData][iTeam][M28Map.subrefTEnemyUnits]
-        if tEnemies and tEnemies[1] then
-            for _, oEnemy in tEnemies do
-                if oEnemy and not(oEnemy.Dead) and oEnemy.UnitId ~= nil and EntityCategoryContains(M28UnitInfo.refCategoryPD,oEnemy.UnitId) and oEnemy.GetAIBrain ~= nil then
-                    local tKnown = M28Intel.GetKnownThreatPosition(aiBrain,oEnemy)
-                    if tKnown then
-                        local kx, kz = tKnown[1], tKnown[3]
-                        local iMaxDist = (oEnemy[M28UnitInfo.refiDFRange] or 0) + 45
-                        if kx >= iCohortMinX - iMaxDist and kx <= iCohortMaxX + iMaxDist
-                                and kz >= iCohortMinZ - iMaxDist and kz <= iCohortMaxZ + iMaxDist then
-                            local iMaxDistSq = iMaxDist * iMaxDist
-                            for iIdx = 1, iUnitCount do
-                                local dx = tUnitX[iIdx] - kx
-                                local dz = tUnitZ[iIdx] - kz
-                                local iDistSq = dx * dx + dz * dz
-                                if iDistSq <= iMaxDistSq and (not(iClosestSq) or iDistSq < iClosestSq) then
-                                    local oUnit = tUnits[iIdx]
-                                    if Available(oUnit) then
-                                        oLead, iClosestSq = oUnit, iDistSq
+    if rawget(_G, 'GetGameTick') ~= nil and type(GetLandObjectiveThreatSnapshot) == 'function' then
+        local tSnap = GetLandObjectiveThreatSnapshot(aiBrain, iPlateau, iTeam)
+        local tAllPd = tSnap and tSnap.allPd
+        if tAllPd then
+            for iPd = 1, (tSnap.allPdCount or 0) do
+                local tPd = tAllPd[iPd]
+                local kx, kz, iMaxDist = tPd.kx, tPd.kz, tPd.maxDist
+                if kx >= iCohortMinX - iMaxDist and kx <= iCohortMaxX + iMaxDist
+                        and kz >= iCohortMinZ - iMaxDist and kz <= iCohortMaxZ + iMaxDist then
+                    local iMaxDistSq = iMaxDist * iMaxDist
+                    for iIdx = 1, iUnitCount do
+                        local dx = tUnitX[iIdx] - kx
+                        local dz = tUnitZ[iIdx] - kz
+                        local iDistSq = dx * dx + dz * dz
+                        if iDistSq <= iMaxDistSq and (not(iClosestSq) or iDistSq < iClosestSq) then
+                            local oUnit = tUnits[iIdx]
+                            if Available(oUnit) then
+                                oLead, iClosestSq = oUnit, iDistSq
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    else
+        for _, tZone in tZones do
+            local tEnemies = tZone[M28Map.subrefLZTeamData][iTeam][M28Map.subrefTEnemyUnits]
+            if tEnemies and tEnemies[1] then
+                for _, oEnemy in tEnemies do
+                    if oEnemy and not(oEnemy.Dead) and oEnemy.UnitId ~= nil and EntityCategoryContains(M28UnitInfo.refCategoryPD,oEnemy.UnitId) and oEnemy.GetAIBrain ~= nil then
+                        local tKnown = M28Intel.GetKnownThreatPosition(aiBrain,oEnemy)
+                        if tKnown then
+                            local kx, kz = tKnown[1], tKnown[3]
+                            local iMaxDist = (oEnemy[M28UnitInfo.refiDFRange] or 0) + 45
+                            if kx >= iCohortMinX - iMaxDist and kx <= iCohortMaxX + iMaxDist
+                                    and kz >= iCohortMinZ - iMaxDist and kz <= iCohortMaxZ + iMaxDist then
+                                local iMaxDistSq = iMaxDist * iMaxDist
+                                for iIdx = 1, iUnitCount do
+                                    local dx = tUnitX[iIdx] - kx
+                                    local dz = tUnitZ[iIdx] - kz
+                                    local iDistSq = dx * dx + dz * dz
+                                    if iDistSq <= iMaxDistSq and (not(iClosestSq) or iDistSq < iClosestSq) then
+                                        local oUnit = tUnits[iIdx]
+                                        if Available(oUnit) then
+                                            oLead, iClosestSq = oUnit, iDistSq
+                                        end
                                     end
                                 end
                             end
@@ -14907,8 +15023,7 @@ function IsLandSegmentOutsideKnownDefenses(tStart, tEnd, tDefenses, iMargin, bAl
             local iBound = iRadius + 1
             local tx, tz = tPoint[1], tPoint[3]
             if tx >= iMinX - iBound and tx <= iMaxX + iBound
-                    and tz >= iMinZ - iBound and tz <= iMaxZ + iBound
-                    and M28UnitInfo.IsUnitValid(oUnit) and not(oUnit:BeenDestroyed()) then
+                    and tz >= iMinZ - iBound and tz <= iMaxZ + iBound then
                 local iAlong = 0
                 if iLengthSquared > 0 then
                     iAlong = ((tx - sx) * dx + (tz - sz) * dz) / iLengthSquared
@@ -14916,7 +15031,8 @@ function IsLandSegmentOutsideKnownDefenses(tStart, tEnd, tDefenses, iMargin, bAl
                 end
                 local px, pz = sx + dx * iAlong - tx, sz + dz * iAlong - tz
                 local iDistSq = px * px + pz * pz
-                if iDistSq <= iRadius * iRadius then
+                if iDistSq <= iRadius * iRadius
+                        and oUnit.UnitId ~= nil and oUnit.GetAIBrain ~= nil and not(oUnit:BeenDestroyed()) then
                     local iClosest = MathSqrt(iDistSq)
                     local sdx, sdz = sx - tx, sz - tz
                     local edx, edz = ex - tx, ez - tz
