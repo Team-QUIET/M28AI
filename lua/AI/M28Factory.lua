@@ -287,10 +287,10 @@ local function GetFactoryEcoState(aiBrain, iTeam)
         bHaveLowPower = M28Conditions.HaveLowPower(iTeam),
         bStallingMass = tTeamData[M28Team.subrefbTeamIsStallingMass] or false,
         -- The stall manager can hold its flag up to ~95% energy stored. While mass overflows and storage is
-        -- at least half full, production stays open and the projected energy admission funds each build.
+        -- above 35% full, production stays open and the projected energy admission funds each build.
         bStallingEnergy = (tTeamData[M28Team.subrefbTeamIsStallingEnergy] or false)
             and not((tTeamData[M28Team.subrefiTeamAverageMassPercentStored] or 0) >= iOverflowMassStoredRatio
-                and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.5),
+                and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.35),
     }
     --LowMass / LowPower limit new queue depth without claiming physical pause ownership.
     --Only declared stall state hard-stops new factory production orders.
@@ -1239,7 +1239,13 @@ function ShouldRetireFactoryAfterNoBuild(aiBrain, oFactory, tLZOrWZTeamData, iPl
             end
             bLowMassRetirementPressure = M28Conditions.HaveLowMass(aiBrain) and iFactoryTechLevel < iHighestFactoryTech
             iTeamReplacementRequirement = (bOverFactoryMassBudget or bLowMassRetirementPressure) and 1 or 2
-            if iHigherTechFactoriesInZone == 0 and iHigherTechFactoriesTeam < iTeamReplacementRequirement then
+            local bCoreUpgradableSupportFactory = (tLZOrWZTeamData[M28Map.subrefLZbCoreBase] or false)
+                and categories.SUPPORTFACTORY and EntityCategoryContains(categories.SUPPORTFACTORY, oFactory.UnitId)
+                and not(bOverFactoryMassBudget) and not(aiBrain[M28Overseer.refbCloseToUnitCap])
+                and iHigherTechFactoriesInZone < 4
+            if bCoreUpgradableSupportFactory then
+                sVetoReason = 'CoreSupportFactoryAwaitingUpgrade'
+            elseif iHigherTechFactoriesInZone == 0 and iHigherTechFactoriesTeam < iTeamReplacementRequirement then
                 sVetoReason = 'NoHigherTechReplacement'
             else
                 iPressureReplacementRequirement = (bOverFactoryMassBudget or bLowMassRetirementPressure) and 1 or 2
@@ -5803,11 +5809,13 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 end
             end
             if M28Utilities.bLoudModActive then
-                if iFactoryTechLevel == 1 and tLZTeamData[M28Map.subrefMexCountByTech][2] < 2 and tLZTeamData[M28Map.subrefMexCountByTech][1] > 0 then
-                    iUnitCountToUpgrade = iUnitCountToUpgrade * 2
+                local iActiveZoneMexUpgrades = tLZTeamData[M28Map.subrefiActiveMexUpgrades] or 0
+                local iTeamMassRatio = M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] or 0
+                if iFactoryTechLevel == 1 and (tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] + iActiveZoneMexUpgrades) < 2 and tLZTeamData[M28Map.subrefMexCountByTech][1] > 0 and iTeamMassRatio < 0.5 then
+                    iUnitCountToUpgrade = iUnitCountToUpgrade * 1.35
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Increasing unit count requirement as we lack t2 mexes') end
-                elseif iFactoryTechLevel == 2 and tLZTeamData[M28Map.subrefMexCountByTech][3] < 2 and tLZTeamData[M28Map.subrefMexCountByTech][1] + tLZTeamData[M28Map.subrefMexCountByTech][2] > 0 then
-                    iUnitCountToUpgrade = iUnitCountToUpgrade * 2
+                elseif iFactoryTechLevel == 2 and (tLZTeamData[M28Map.subrefMexCountByTech][3] + iActiveZoneMexUpgrades) < 2 and tLZTeamData[M28Map.subrefMexCountByTech][1] + tLZTeamData[M28Map.subrefMexCountByTech][2] > 0 and iTeamMassRatio < 0.5 then
+                    iUnitCountToUpgrade = iUnitCountToUpgrade * 1.35
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Increasing unit count requirement as we lack t3 mexes') end
                 end
             end
@@ -6504,7 +6512,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
             --Include T2 PD threat
 
             if M28Utilities.IsTableEmpty( tLZTeamData[M28Map.subrefLZThreatAllyStructureDFByRange]) == false and (tLZTeamData[M28Map.subrefLZThreatEnemyBestMobileDFRange] or 0) < 50 and (tLZTeamData[M28Map.subrefLZThreatEnemyBestMobileIndirectRange] or 0) < 50 then
-                local iBestEnemyRange = math.max((tLZTeamData[M28Map.subrefLZThreatEnemyBestMobileDFRange] or 0) < 50 and (tLZTeamData[M28Map.subrefLZThreatEnemyBestMobileIndirectRange] or 0))
+                local iBestEnemyRange = math.max(tLZTeamData[M28Map.subrefLZThreatEnemyBestMobileDFRange] or 0, tLZTeamData[M28Map.subrefLZThreatEnemyBestMobileIndirectRange] or 0)
                 for iRange, iThreat in tLZTeamData[M28Map.subrefLZThreatAllyStructureDFByRange] do
                     if iRange > iBestEnemyRange then
                         iNearbyDFThreat = iNearbyDFThreat + iThreat * 0.75
@@ -6521,7 +6529,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
             end
             local iThreatFactor = 1
             if M28Map.bIsCampaignMap then iThreatFactor = 3 end
-            if M28Map.subrefLZSValue >= 1000 then iThreatFactor = iThreatFactor * 1.5 end
+            if (tLZTeamData[M28Map.subrefLZSValue] or 0) >= 1000 then iThreatFactor = iThreatFactor * 1.5 end
             if tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 then iThreatFactor = iThreatFactor * 2 end
             if tLZData[M28Map.subrefLZOrWZMexCount] >= 4 then iThreatFactor = iThreatFactor * 2 end
 
@@ -6639,7 +6647,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
         iCurrentConditionToTry = iCurrentConditionToTry + 1
         if not (bHaveLowMass) and not(bSaveMassForTurtling) and (not (bSaveMassDueToEnemyFirebaseOrOurExperimental) or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.45) then
             --Is there a relatively nearby enemy?
-            local bEnemiesRelativelyNear = tLZData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]
+            local bEnemiesRelativelyNear = tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]
             local bEnemyLongerRangedPDNearby = false
             if (not (bEnemiesRelativelyNear) or iFactoryTechLevel == 1) and ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                 for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
@@ -6823,14 +6831,23 @@ function DetermineWhatToBuild(aiBrain, oFactory)
     end
     if not(sBPIDToBuild) and not(bEnhancement) and not(M28Map.bIsCampaignMap)
             and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] and not(aiBrain[M28Overseer.refbCloseToUnitCap])
-            and EntityCategoryContains((_m28Cat and _m28Cat[88] or _m28InitCat and _m28InitCat()[88] or (M28UnitInfo.refCategoryLandFactory - categories.TECH1)), oFactory.UnitId)
+            and EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oFactory.UnitId)
             and M28UnitInfo.GetUnitTechLevel(oFactory) == GetLandProductionTech(oFactory)
             and (M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] or 0) >= 0 then
-        -- A no-surplus decision must still reach the current-tech combat budget.
-        sBPIDToBuild = GetBlueprintThatCanBuildOfCategory(aiBrain, M28UnitInfo.refCategoryMobileDFLand
-            * M28UnitInfo.ConvertTechLevelToCategory(GetLandProductionTech(oFactory)) - M28UnitInfo.refCategorySkirmisher
-            - M28UnitInfo.refCategoryT15Units - M28UnitInfo.refCategoryT25Units - M28UnitInfo.refCategoryT35Units
-            - categories.ENGINEER - categories.COMMAND, oFactory, nil, nil, true)
+        -- A no-surplus decision must still reach the current-tech combat budget (including T1 once opening workers exist).
+        local iLandTech = GetLandProductionTech(oFactory)
+        if iLandTech > 1 or not(aiBrain.GetCurrentUnits) or aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer) >= 4 then
+            local iFallbackCat = M28UnitInfo.refCategoryMobileDFLand
+                * M28UnitInfo.ConvertTechLevelToCategory(iLandTech) - M28UnitInfo.refCategorySkirmisher
+                - M28UnitInfo.refCategoryT15Units - M28UnitInfo.refCategoryT25Units - M28UnitInfo.refCategoryT35Units
+                - categories.ENGINEER - categories.COMMAND
+            if iLandTech == 1 and M28UnitInfo.refCategoryLightAttackBot then
+                iFallbackCat = iFallbackCat - M28UnitInfo.refCategoryLightAttackBot
+            end
+            sBPIDToBuild = GetBlueprintThatCanBuildOfCategory(aiBrain, iFallbackCat, oFactory, nil, nil, nil, nil, false)
+        else
+            sBPIDToBuild = GetBlueprintThatCanBuildOfCategory(aiBrain, M28UnitInfo.refCategoryEngineer * categories.TECH1, oFactory, nil, nil, nil, nil, false)
+        end
     end
     if sBPIDToBuild and not(bEnhancement) and not(EntityCategoryContains(M28UnitInfo.refCategoryFactory, sBPIDToBuild)) then
         local sSelectedBlueprint = sBPIDToBuild
@@ -8055,6 +8072,27 @@ GetEconomyAdmittedFactoryProductionBlueprint = function(aiBrain, oFactory, sBlue
             local bFallbackAllowed, sReason = GetFactoryProductionAdmission(aiBrain, oFactory, sFallback)
             if bFallbackAllowed then return sFallback, 'CurrentTechLandAlternative-'..sReason end
         end
+        if not(EntityCategoryContains(M28UnitInfo.refCategoryEngineer, sBlueprint)) then
+            local iFacTech = M28UnitInfo.GetUnitTechLevel(oFactory)
+            local iCurrentEngineers = aiBrain.GetCurrentUnits and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer) or 4
+            local iCurrentTechEngineers = iFacTech > 1 and aiBrain.GetCurrentUnits
+                and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer * M28UnitInfo.ConvertTechLevelToCategory(iFacTech)) or iCurrentEngineers
+            local bNeedTechEngineerBootstrap = iFacTech > 1 and iCurrentTechEngineers == 0
+            local bAllowFallbackDuringStall = iCurrentEngineers < 4 or bNeedTechEngineerBootstrap
+                or (sAdmissionReason ~= 'EnergyStall'
+                    and (iFacTech > 1 or not(aiBrain.GetEconomyStoredRatio) or aiBrain:GetEconomyStoredRatio('ENERGY') >= 0.25))
+            if bAllowFallbackDuringStall then
+                local sEngFallback = GetBlueprintThatCanBuildOfCategory(aiBrain, M28UnitInfo.refCategoryEngineer * M28UnitInfo.ConvertTechLevelToCategory(iFacTech), oFactory, nil, nil, nil, nil, false)
+                if sEngFallback then
+                    local bEngAllowed, sEngReason = GetFactoryProductionAdmission(aiBrain, oFactory, sEngFallback)
+                    local bAllowNonRecoveryEngFallback = (iFacTech == 1 and not(ShouldPrioritizeOpeningLandCombat(aiBrain)))
+                        or (iFacTech > 1 and not(oFactory[refsLastBlueprintBuilt] and EntityCategoryContains(M28UnitInfo.refCategoryEngineer, oFactory[refsLastBlueprintBuilt])))
+                    if bEngAllowed and (sEngReason == 'EngineerRecovery' or bAllowNonRecoveryEngFallback) then
+                        return sEngFallback, 'AdmittedEngineerFallback-'..sEngReason
+                    end
+                end
+            end
+        end
     end
 
     if IsAirProductionBlueprint(oFactory, sBlueprint)
@@ -8173,8 +8211,16 @@ end
 local function GetLandFactoryDirectFireFallbackBlueprint(aiBrain, oFactory, sBlueprint)
     local iTechLevel = M28UnitInfo.GetBlueprintTechLevel(sBlueprint) or M28UnitInfo.GetUnitTechLevel(oFactory) or 1
     local iTechCategory = M28UnitInfo.ConvertTechLevelToCategory(iTechLevel)
-    local iDirectFireCategory = ((_m28Cat and _m28Cat[20] or _m28InitCat and _m28InitCat()[20] or (M28UnitInfo.refCategoryMobileDFLand - M28UnitInfo.refCategorySkirmisher))) * iTechCategory
-    local sFallbackBlueprint = GetBlueprintThatCanBuildOfCategory(aiBrain, iDirectFireCategory, oFactory, nil, nil, nil, nil, false)
+    local iBaseDF = (_m28Cat and _m28Cat[20] or _m28InitCat and _m28InitCat()[20] or (M28UnitInfo.refCategoryMobileDFLand - M28UnitInfo.refCategorySkirmisher))
+    if M28UnitInfo.refCategoryT15Units then iBaseDF = iBaseDF - M28UnitInfo.refCategoryT15Units end
+    if M28UnitInfo.refCategoryT25Units then iBaseDF = iBaseDF - M28UnitInfo.refCategoryT25Units end
+    if M28UnitInfo.refCategoryT35Units then iBaseDF = iBaseDF - M28UnitInfo.refCategoryT35Units end
+    if M28UnitInfo.refCategoryProtectorBot then iBaseDF = iBaseDF - M28UnitInfo.refCategoryProtectorBot end
+    if iTechLevel == 1 and M28UnitInfo.refCategoryLightAttackBot then iBaseDF = iBaseDF - M28UnitInfo.refCategoryLightAttackBot end
+    local sFallbackBlueprint = GetBlueprintThatCanBuildOfCategory(aiBrain, iBaseDF * iTechCategory, oFactory, nil, nil, nil, nil, false)
+    if not(sFallbackBlueprint) then
+        sFallbackBlueprint = GetBlueprintThatCanBuildOfCategory(aiBrain, iBaseDF, oFactory, nil, nil, nil, nil, false)
+    end
     if not(sFallbackBlueprint) then
         sFallbackBlueprint = GetBlueprintThatCanBuildOfCategory(aiBrain, (_m28Cat and _m28Cat[20] or _m28InitCat and _m28InitCat()[20] or (M28UnitInfo.refCategoryMobileDFLand - M28UnitInfo.refCategorySkirmisher)), oFactory, nil, nil, nil, nil, false)
     end
@@ -8265,10 +8311,18 @@ local function AdjustLandFactoryBlueprintForQueueComposition(aiBrain, oFactory, 
 
     local sFallbackBlueprint = GetLandFactoryDirectFireFallbackBlueprint(aiBrain, oFactory, sBlueprint)
     if sFallbackBlueprint and sFallbackBlueprint ~= sBlueprint then
-        if bDebugMessages == true then
-            M28Profiler.DebugLog(tDebugContext, (sFunctionRef or 'AdjustLandFactoryBlueprintForQueueComposition')..': Queue composition forcing DF fallback. Original='..sBlueprint..'; Fallback='..sFallbackBlueprint..'; Role='..sRole..'; Reason='..(sReason or 'nil')..'; Direct='..tState.direct..'; Skirm='..tState.skirmisher..'; Indirect='..tState.indirect..'; Support='..tState.support..'; RecentDirect='..tState.recentDirect)
+        if type(AdjustIntermediateLandBlueprint) == 'function' then
+            sFallbackBlueprint = AdjustIntermediateLandBlueprint(aiBrain, oFactory, sFallbackBlueprint)
         end
-        return sFallbackBlueprint
+        -- Never replace an already-admitted blueprint with a fallback that final queue
+        -- admission will reject (otherwise idle factories loop on the same rejection).
+        if sFallbackBlueprint and sFallbackBlueprint ~= sBlueprint
+                and (type(CanIssueFactoryBlueprintToQueue) ~= 'function' or CanIssueFactoryBlueprintToQueue(oFactory, sFallbackBlueprint, false)) then
+            if bDebugMessages == true then
+                M28Profiler.DebugLog(tDebugContext, (sFunctionRef or 'AdjustLandFactoryBlueprintForQueueComposition')..': Queue composition forcing DF fallback. Original='..sBlueprint..'; Fallback='..sFallbackBlueprint..'; Role='..sRole..'; Reason='..(sReason or 'nil')..'; Direct='..tState.direct..'; Skirm='..tState.skirmisher..'; Indirect='..tState.indirect..'; Support='..tState.support..'; RecentDirect='..tState.recentDirect)
+            end
+            return sFallbackBlueprint
+        end
     end
 
     return sBlueprint
@@ -8332,6 +8386,10 @@ function GetFactoryTargetQueueDepth(aiBrain, oFactory, sReferenceBlueprint)
     if tFactoryEco.bProductionPaused then
         return 0
     elseif tFactoryEco.bQueueLimited or aiBrain[M28Overseer.refbCloseToUnitCap] then
+        if not(aiBrain[M28Overseer.refbCloseToUnitCap]) and GetGameTimeSeconds() >= 75 and GetGameTimeSeconds() <= 240
+                and EntityCategoryContains((_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (M28UnitInfo.refCategoryLandFactory * categories.TECH1)), oFactory.UnitId) then
+            return 2
+        end
         return 1
     end
 
@@ -9188,8 +9246,17 @@ function DecideAndBuildUnitForFactory(aiBrain, oFactory, bDontWait)
                             QueueAdditionalFactoryBuildOrders(aiBrain, oFactory, sBPToBuild)
                         else
                             InvalidateFactoryBuildPlan(oFactory)
+                            oFactory[refiTimeSinceLastFailedToGetOrder] = GetGameTimeSeconds()
+                            oFactory.M28FactoryNoBuildSince = oFactory.M28FactoryNoBuildSince or GetGameTimeSeconds()
                             if bDebugMessages == true then
                                 M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Final factory-build admission rejected the selected blueprint. Factory='..oFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFactory)..'; Blueprint='..sBPToBuild..'; Time='..GetGameTimeSeconds())
+                            end
+                            local iRetryTicks = math.max(10, M28Land.iTicksPerLandCycle - 1)
+                            WaitTicks(iRetryTicks)
+                            if M28UnitInfo.IsUnitValid(oFactory) then
+                                oFactory['M28BuilderCheckActive'] = false
+                                ForkThread(DecideAndBuildUnitForFactory, aiBrain, oFactory, false)
+                                return
                             end
                         end
                     end
@@ -9249,7 +9316,9 @@ function DecideAndBuildUnitForFactory(aiBrain, oFactory, bDontWait)
                             LOG(sFunctionRef .. ': Finished considering if want to ctrlk, bRetireFactoryAfterNoBuild=' .. tostring(bRetireFactoryAfterNoBuild)..'; Reason='..(sFactoryRetirementReason or 'nil'))
                         end
                         if not (bRetireFactoryAfterNoBuild)then
+                            oFactory['M28BuilderCheckActive'] = false
                             ForkThread(DecideAndBuildUnitForFactory, aiBrain, oFactory, false)
+                            return
                         else
                             -- Self-destruct reasons are owned by the retirement decision above; do not
                             -- bounce through another build-choice pass once a kill reason is selected.
@@ -10072,6 +10141,12 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                     if ConsiderBuildingCategory(M28UnitInfo.refCategoryAirAA) then return sBPIDToBuild end
                 end
             end
+        end
+
+        --Bootstrap first T2/T3 engineer even during low power so the brain can build higher-tech power instead of deadlocking.
+        if iFactoryTechLevel >= 2 and tLZTeamData[M28Map.subrefLZbCoreBase]
+                and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)) == 0 then
+            if ConsiderBuildingCategory(M28UnitInfo.refCategoryEngineer) then return sBPIDToBuild end
         end
 
         --Upgrade t1 fac to t2 if have t3 mexes in the zone and not stalling power
