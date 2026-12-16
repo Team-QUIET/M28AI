@@ -701,9 +701,12 @@ function GetPathingOverridePlateauAndLandZone(tPosition, bOptionalShouldBePathab
     return nil, nil
 end
 
+local tHoverPlateauBySegment = {}
+
 function GetWaterZoneFromPosition(tPosition)
     local iSegmentX, iSegmentZ = GetPathingSegmentFromPosition(tPosition)
-    return tWaterZoneBySegment[iSegmentX][iSegmentZ]
+    local tRow = tWaterZoneBySegment[iSegmentX]
+    return tRow and tRow[iSegmentZ]
 end
 
 ---@param tPosition table
@@ -717,7 +720,23 @@ function GetPlateauAndLandZoneReferenceFromPosition(tPosition, bOptionalShouldBe
 
     --Get the plateau reference and the land segment X and Z references:
     local iSegmentX, iSegmentZ = GetPathingSegmentFromPosition(tPosition)
-    local iPlateau = NavUtils.GetLabel(refPathingTypeHover, GetPositionFromPathingSegments(iSegmentX, iSegmentZ))
+    local iPlateau
+    if bMapLandSetupComplete and tHoverPlateauBySegment then
+        local tRow = tHoverPlateauBySegment[iSegmentX]
+        local vCached = tRow and tRow[iSegmentZ]
+        if vCached ~= nil then
+            iPlateau = vCached or nil
+        else
+            iPlateau = NavUtils.GetLabel(refPathingTypeHover, GetPositionFromPathingSegments(iSegmentX, iSegmentZ))
+            if not(tRow) then
+                tRow = {}
+                tHoverPlateauBySegment[iSegmentX] = tRow
+            end
+            tRow[iSegmentZ] = iPlateau or false
+        end
+    else
+        iPlateau = NavUtils.GetLabel(refPathingTypeHover, GetPositionFromPathingSegments(iSegmentX, iSegmentZ))
+    end
     local iLandZone
 
     if (iPlateau or 0) <= 0 or not(tAllPlateaus[iPlateau]) then
@@ -5377,8 +5396,8 @@ function GetReclaimInRectangle(iReturnType, rRectangleToSearch, bForceDebug)
     local iWreckCount = 0
     local iTotalResourceValue
     local bHaveReclaim = false
-    local tValidWrecks = {}
-    if M28Utilities.IsTableEmpty(tReclaimables) == false then
+    local tValidWrecks = iReturnType == 4 and {} or nil
+    if tReclaimables ~= nil and (tReclaimables[1] ~= nil or next(tReclaimables) ~= nil) then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iReturnType='..iReturnType..'; rRectangleToSearch='..repru(rRectangleToSearch)) end
         if iReturnType == 3 or iReturnType == 5 then
             if iReturnType == 3 then iTotalResourceValue = GetReclaimablesResourceValue(tReclaimables, false, 0, false, false)
