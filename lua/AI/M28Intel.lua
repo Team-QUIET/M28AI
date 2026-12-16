@@ -45,19 +45,29 @@ function RecordZoneVisualFromUnit(oUnit, tZone, tZoneTeamData)
 end
 
 function GetKnownThreatPosition(aiBrain, oUnit, iMaxAge)
-    if not(aiBrain) or not(M28UnitInfo.IsUnitValid(oUnit)) then return nil, 0, 0 end
-    local tTimes = oUnit[M28UnitInfo.reftLastContactTimeByTeam]
+    if not(aiBrain) or not(oUnit) or oUnit.Dead or oUnit.UnitId == nil or oUnit.GetAIBrain == nil then return nil, 0, 0 end
+    local iNow = GetGameTimeSeconds()
     local iTeam = aiBrain.M28Team
+    local tTimes = oUnit[M28UnitInfo.reftLastContactTimeByTeam]
+    -- Same-tick contact already wrote the current position; both visible and
+    -- memory branches evaluate to (tPos, 1, 0) within the same sim tick.
+    if tTimes and tTimes[iTeam] == iNow then
+        local tPositions = oUnit[M28UnitInfo.reftLastKnownPositionByTeam]
+        local tPos = tPositions and tPositions[iTeam]
+        if tPos and type(tPos[1]) == 'number' and type(tPos[3]) == 'number' then
+            return tPos, 1, 0
+        end
+    end
     if M28UnitInfo.CanSeeUnit(aiBrain, oUnit) then
         -- The recorded position is already current if written this tick.
-        if not(tTimes and tTimes[iTeam] == GetGameTimeSeconds()) then M28Team.UpdateUnitLastKnownPosition(aiBrain, oUnit, true) end
+        if not(tTimes and tTimes[iTeam] == iNow) then M28Team.UpdateUnitLastKnownPosition(aiBrain, oUnit, true) end
         return oUnit:GetPosition(), 1, 0
     end
     local tPositions = oUnit[M28UnitInfo.reftLastKnownPositionByTeam]
     local tPosition = tPositions and tPositions[iTeam]
     local iSeen = tTimes and tTimes[iTeam]
     if not(tPosition) or type(tPosition[1]) ~= 'number' or type(tPosition[3]) ~= 'number' or not(iSeen) then return nil, 0, 0 end
-    local iAge = math.max(0, GetGameTimeSeconds() - iSeen)
+    local iAge = math.max(0, iNow - iSeen)
     if EntityCategoryContains(categories.STRUCTURE, oUnit.UnitId) then return tPosition, 1, iAge end
     iMaxAge = iMaxAge or 60
     if iAge >= iMaxAge then return nil, 0, iAge end
@@ -385,35 +395,12 @@ end
 ---@param iTeam number Team index
 ---@param bRequireHighConfidence boolean If true, require HIGH confidence; otherwise MEDIUM is acceptable
 ---@return boolean True if intel is sufficient for movement
-function HasSufficientIntelForMovement(tLZOrWZTeamData, iTeam, bRequireHighConfidence)
-    local iConfidence = CalculateIntelConfidence(tLZOrWZTeamData, iTeam)
-    if bRequireHighConfidence then
-        return iConfidence >= iHighConfidenceThreshold
-    else
-        return iConfidence >= iMediumConfidenceThreshold
-    end
-end
 
 ---Check if a zone needs urgent scouting (low intel + relevant to operations)
 ---@param tLZOrWZTeamData table Zone team data
 ---@param iTeam number Team index
 ---@param bNearFriendlyArmy boolean True if friendly army is near or moving to this zone
 ---@return boolean True if zone needs urgent scouting
-function NeedsUrgentScouting(tLZOrWZTeamData, iTeam, bNearFriendlyArmy)
-    local iConfidence = CalculateIntelConfidence(tLZOrWZTeamData, iTeam)
-    
-    -- Urgent if low confidence AND relevant to army operations
-    if iConfidence < iLowIntelUrgentThreshold and bNearFriendlyArmy then
-        return true
-    end
-    
-    -- Also urgent if very low confidence and has enemy threat history
-    if iConfidence < 15 and (tLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) > 0 then
-        return true
-    end
-    
-    return false
-end
 
 --===========================================
 -- ZONE INTEL REFRESH FUNCTIONS
@@ -524,7 +511,7 @@ function GetZonesNeedingArmyScouting(iTeam, iMaxZones)
         local tLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone]
 
         -- Check adjacent zones
-        if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+        if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
             for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                 local tAdjLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ]
                 local tAdjLZTeamData = tAdjLZData[M28Map.subrefLZTeamData][iTeam]
@@ -575,57 +562,18 @@ end
 ---@param tLZOrWZTeamData table Zone team data
 ---@param iTeam number Team index
 ---@return number Caution factor (1.0 = normal, <1.0 = more cautious)
-function GetMovementCautionFactor(tLZOrWZTeamData, iTeam)
-    local iConfidence = GetZoneIntelConfidence(tLZOrWZTeamData, iTeam, 2)
-    local iLevel = GetIntelConfidenceLevel(iConfidence)
-
-    if iLevel == refiIntelHigh then
-        return 1.0  -- Full aggression
-    elseif iLevel == refiIntelMedium then
-        return iCautionSpeedReduction  -- Reduced aggression
-    else
-        return 0.5  -- Very cautious
-    end
-end
 
 ---Check if army should wait for intel before moving to a zone
 ---@param tDestLZTeamData table Destination zone team data
 ---@param iTeam number Team index
 ---@param iOurThreat number Our army threat level
 ---@return boolean True if should wait for scouting first
-function ShouldWaitForIntel(tDestLZTeamData, iTeam, iOurThreat)
-    local iConfidence = GetZoneIntelConfidence(tDestLZTeamData, iTeam, 2)
-
-    -- If confidence is very low, wait for intel
-    if iConfidence < iLowIntelWaitThreshold then
-        -- Exception: if our threat is overwhelming, proceed anyway
-        local iLastKnownEnemyThreat = tDestLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0
-        if iOurThreat > iLastKnownEnemyThreat * 3 and iLastKnownEnemyThreat < 500 then
-            return false  -- Proceed with overwhelming force
-        end
-        return true
-    end
-
-    return false
-end
 
 ---Calculate safe buffer distance based on intel confidence
 ---@param tLZOrWZTeamData table Zone team data
 ---@param iTeam number Team index
 ---@param iBaseBuffer number Base buffer distance
 ---@return number Adjusted buffer distance
-function GetIntelAwareBufferDistance(tLZOrWZTeamData, iTeam, iBaseBuffer)
-    local iConfidence = GetZoneIntelConfidence(tLZOrWZTeamData, iTeam, 2)
-    local iLevel = GetIntelConfidenceLevel(iConfidence)
-
-    if iLevel == refiIntelHigh then
-        return iBaseBuffer
-    elseif iLevel == refiIntelMedium then
-        return iBaseBuffer * 1.3  -- 30% larger buffer
-    else
-        return iBaseBuffer * 1.6  -- 60% larger buffer for low intel
-    end
-end
 
 ---Request priority scouting for a zone (called when army needs intel)
 ---@param iPlateau number Plateau number (0 for water zone)
@@ -774,15 +722,6 @@ end
 ---@param iAirThreat number Current known air threat
 ---@param iNavalThreat number Current known naval threat
 ---@param iExpThreat number Current known experimental threat
-function UpdateAllThreatTypeTracking(tLZOrWZTeamData, iLandThreat, iAirThreat, iNavalThreat, iExpThreat)
-    local iCurrentTime = GetGameTimeSeconds()
-
-    tLZOrWZTeamData[refiLastKnownLandThreat] = iLandThreat or 0
-    tLZOrWZTeamData[refiLastKnownAirThreat] = iAirThreat or 0
-    tLZOrWZTeamData[refiLastKnownNavalThreat] = iNavalThreat or 0
-    tLZOrWZTeamData[refiLastKnownExperimentalThreat] = iExpThreat or 0
-    tLZOrWZTeamData[refiTimeLastThreatUpdate] = iCurrentTime
-end
 
 ---Get intel confidence for a specific threat type
 ---@param tLZOrWZTeamData table Zone team data
@@ -860,9 +799,6 @@ end
 ---Get the amount of surprise threat that appeared
 ---@param tLZOrWZTeamData table Zone team data
 ---@return number Amount of unexpected threat
-function GetSurpriseThreatAmount(tLZOrWZTeamData)
-    return tLZOrWZTeamData[refiSurpriseThreatAmount] or 0
-end
 
 --===========================================
 -- BATTLE CONCLUDED DETECTION
@@ -964,9 +900,6 @@ end
 ---Get the peak enemy threat that was recorded in a zone
 ---@param tLZOrWZTeamData table Zone team data
 ---@return number Peak enemy threat value
-function GetPeakEnemyThreat(tLZOrWZTeamData)
-    return tLZOrWZTeamData[refiPeakEnemyThreat] or 0
-end
 
 --===========================================
 -- NAVAL ZONE INTEL FUNCTIONS
@@ -1002,7 +935,7 @@ function GetWaterZonesNeedingNavyScouting(iTeam, iMaxZones)
         local tWZData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iWaterZone]
 
         -- Check adjacent water zones
-        if tWZData and M28Utilities.IsTableEmpty(tWZData[M28Map.subrefWZAdjacentWaterZones]) == false then
+        if tWZData and ((tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
             for _, iAdjWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
                 local tAdjWZData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWZ]
                 if tAdjWZData then
@@ -1347,9 +1280,3 @@ end
 
 ---Enable/disable verbose intel logging globally
 ---@param bEnable boolean True to enable verbose logging
-function SetVerboseIntelLogging(bEnable)
-    -- This is a marker function - the actual logging is controlled by the M28Config debug channels.
-    if bEnable then
-        LOG('M28Intel: Enable verbose intel logging via M28Config.M28DebugIntel = true')
-    end
-end
