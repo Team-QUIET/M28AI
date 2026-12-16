@@ -4209,13 +4209,39 @@ end
 function GetLandZoneEconomicExposure(tZone, tTeamZone, iPlateau, iTeam)
     if tZone[subrefbPacifistArea] then return 0 end
     local iValue = tTeamZone[subrefLZSValue] or 0
+    local tMex = subrefMexCountByTech and tTeamZone[subrefMexCountByTech]
+    if tMex then
+        -- T1 mex mass cost (36) undervalues an early expansion relative to its strategic income; count mex tiers directly.
+        local iMexValue = (tMex[1] or 0) * 150 + (tMex[2] or 0) * 450 + (tMex[3] or 0) * 1200
+        if iMexValue > iValue then iValue = iMexValue end
+    end
+    if iValue < 240 and subreftoLZOrWZAlliedUnits and M28UnitInfo and M28UnitInfo.refCategoryEngineer then
+        local tAllies = tTeamZone[subreftoLZOrWZAlliedUnits]
+        if tAllies and next(tAllies) ~= nil then
+            local iEngiExposure = 0
+            for _, oAlly in tAllies do
+                if M28UnitInfo.IsUnitValid(oAlly) and EntityCategoryContains(M28UnitInfo.refCategoryEngineer, oAlly.UnitId) then
+                    iEngiExposure = iEngiExposure + 80
+                    if iEngiExposure >= 240 then break end
+                end
+            end
+            if iEngiExposure > iValue then iValue = iEngiExposure end
+        end
+    end
     local tZones = tAllPlateaus[iPlateau][subrefPlateauLandZones]
     for _, iAdjacent in tZone[subrefLZAdjacentLandZones] or {} do
         local tAdjacent = tZones[iAdjacent]
         if tZone[subrefLZIslandRef] and tAdjacent[subrefLZIslandRef] == tZone[subrefLZIslandRef]
                 and not(tAdjacent[subrefbPacifistArea]) then
             -- An empty approach matters because of what can be reached through it.
-            iValue = math.max(iValue, (tAdjacent[subrefLZTeamData][iTeam][subrefLZSValue] or 0) * 0.5)
+            local tAdjTeam = tAdjacent[subrefLZTeamData][iTeam]
+            local iAdjValue = tAdjTeam[subrefLZSValue] or 0
+            local tAdjMex = subrefMexCountByTech and tAdjTeam[subrefMexCountByTech]
+            if tAdjMex then
+                local iAdjMexValue = (tAdjMex[1] or 0) * 150 + (tAdjMex[2] or 0) * 450 + (tAdjMex[3] or 0) * 1200
+                if iAdjMexValue > iAdjValue then iAdjValue = iAdjMexValue end
+            end
+            iValue = math.max(iValue, iAdjValue * 0.5)
         end
     end
     return iValue
@@ -4282,7 +4308,12 @@ function GetLandZoneDefensePriority(tZone, tTeamZone, iPlateau, iTeam, iOptional
         end
     end
     if iExposure < 120 then return 0 end
-    return math.min(4000, 500 + iExposure * 0.4, iRaidThreat * 2) * iShortfall
+    local iThreatWeight = iRaidThreat * 2
+    if (tTeamZone[refiModDistancePercent] or 1) <= 0.6 then
+        -- Floor light own-side raid priority below the >500 army-wide invasion recall so nearby squads peel off cleanly.
+        iThreatWeight = math.max(iThreatWeight, math.min(420, 180 + iRaidThreat * 2))
+    end
+    return math.min(4000, 500 + iExposure * 0.4, iThreatWeight) * iShortfall
 end
 
 

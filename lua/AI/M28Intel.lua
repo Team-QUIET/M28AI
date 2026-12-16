@@ -108,11 +108,24 @@ function GetKnownGroundAA(aiBrain)
 end
 
 function WantsForwardRadar(tZoneTeamData)
-    return not(tZoneTeamData[M28Map.subrefLZbCoreBase])
-        and not(tZoneTeamData[M28Map.subrefbDangerousEnemiesInThisLZ])
-        and (tZoneTeamData[M28Map.refiRadarCoverage] or 0) < 60
-        and (tZoneTeamData[M28Map.refiOmniCoverage] or 0) < 60
-        and (tZoneTeamData[M28Map.subrefLZThreatAllyMobileDFTotal] or 0) >= 300
+    if tZoneTeamData[M28Map.subrefLZbCoreBase]
+            or tZoneTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]
+            or (tZoneTeamData[M28Map.refiOmniCoverage] or 0) >= 60 then
+        return false
+    end
+    local iRadar = tZoneTeamData[M28Map.refiRadarCoverage] or 0
+    if iRadar < 60 and (tZoneTeamData[M28Map.subrefLZThreatAllyMobileDFTotal] or 0) >= 300 then
+        return true
+    end
+    -- Claimed own-side expansions want early T1 radar so raids are spotted before reaching mexes and engineers.
+    if iRadar < 40 and (tZoneTeamData[M28Map.refiModDistancePercent] or 1) <= 0.6 then
+        if tZoneTeamData[M28Map.subrefLZCoreExpansion] then return true end
+        local tMex = tZoneTeamData[M28Map.subrefMexCountByTech]
+        if tMex and ((tMex[1] or 0) + (tMex[2] or 0) + (tMex[3] or 0)) >= 2 then
+            return true
+        end
+    end
+    return false
 end
 
 local function IntelSourceStateChanged(tOld, tNew)

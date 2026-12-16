@@ -178,7 +178,7 @@ function _m28InitCat()
         t[146] = M28UnitInfo.refCategoryT2Mex + M28UnitInfo.refCategoryT1Mex
         t[147] = M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber - categories.TECH1
         t[148] = M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory - categories.TECH1
-        t[149] = M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory - categories.TECH1 + categories.TECH2
+        t[149] = M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory - categories.TECH1 - categories.TECH2
         t[150] = M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPD
         t[151] = M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryEngineer
         t[152] = M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL
@@ -1080,8 +1080,8 @@ local function GetSimpleLowTechEngineerPowerPlan(iTeam, aiBrain, tLZData, tLZTea
     local bNeedPower = bHaveLowPower
             or bAggressiveNegativeNetPowerRecovery
             or (bWantMorePower and (
-                iTeamGrossEnergy <= 320 * iActiveBrains * iResourceMod
-                or iTeamAvgEnergyStored <= 0.85
+                iTeamGrossEnergy <= 24 * iActiveBrains * iResourceMod
+                or iTeamAvgEnergyStored <= 0.75
                 or iTeamNetEnergy <= math.max(2 * iActiveBrains, iTeamGrossEnergy * 0.02)
             ))
     if not(bNeedPower) then return nil end
@@ -1090,6 +1090,17 @@ local function GetSimpleLowTechEngineerPowerPlan(iTeam, aiBrain, tLZData, tLZTea
     local iEnemyCombat = tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0
     if tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] and iAllyCombat < iEnemyCombat and tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ] then
         return nil
+    end
+    -- Keep minor-zone PGens out of contested or frontier zones so raiders/ACUs cannot farm exposed power.
+    if not(bCoreZone) then
+        if tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]
+                or tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]
+                or (tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) > 0 then
+            return nil
+        end
+        if not(tLZTeamData[M28Map.refbBaseInSafePosition]) and (tLZTeamData[M28Map.refiModDistancePercent] or 1) > 0.40 then
+            return nil
+        end
     end
 
     local bCanLeanIntoFreshPower = not(bHaveLowMass)
@@ -1125,6 +1136,9 @@ local function GetSimpleLowTechEngineerPowerPlan(iTeam, aiBrain, tLZData, tLZTea
     end
     if iTeamAvgEnergyStored <= 0.12 then
         iBPWanted = math.max(iBPWanted, bCoreZone and 40 or 34)
+    elseif not(bHaveLowPower) and not(bAggressiveNegativeNetPowerRecovery) and iTeamAvgEnergyStored > 0.65 and iTeamNetEnergy >= 2 * iActiveBrains and iTechWanted == 1 then
+        -- Energy is healthy: keep proactive T1 power modest so core engineers stay free for factories, mexes, and reclaim.
+        iBPWanted = math.min(iBPWanted, 10)
     end
 
     local iEngineerReserve = 0
@@ -2319,7 +2333,7 @@ function GetBlueprintAndLocationToBuild(aiBrain, oEngineer, iOptionalEngineerAct
     if iOptionalEngineerAction == refActionBuildPower and M28UnitInfo.GetUnitTechLevel(oEngineer) >= 2 and bBuildCheapestStructure then
         --We might also choose to build t1 pgens if we had no T2+ available (i.e. this t2 engi might have been doing a lower priority task so was unavailable, and has been repurposed to building power), in which case switch
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oEngineer '..(oEngineer.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oEngineer) or 'nil')..'; will be building t1 power despite being T2+, engineer action='..(oEngineer[refiAssignedAction] or 'nil')..'; Is engineer available='..tostring(M28Conditions.IsEngineerAvailable(oEngineer, true))) end
-        if M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiTeamGrossEnergy] > 90 * M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiActiveM28BrainCount] * M28Team.tTeamData[aiBrain.M28Team][M28Team.refiHighestBrainResourceMultiplier] then
+        if M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiTeamGrossEnergy] >= 40 * M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiActiveM28BrainCount] * M28Team.tTeamData[aiBrain.M28Team][M28Team.refiHighestBrainResourceMultiplier] then
             --Switch to T2 as we should have enough energy, and looks like we do have a T2 engineer available; i.e. earlier in the code we set our tech level for power, based on gross energy and available engineers; so its possible we set it at t1 thinking we dont have t2 engineers available and/or for some other reason, hence this will switch back if we both ahve a T2+ engi, and enough gross energy to support building a t2 pgen
             bBuildCheapestStructure = false
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will no loner get the cheapest pgen') end
@@ -11938,8 +11952,8 @@ function ConsiderActionToAssign(iActionToAssign, iMinTechWanted, iTotalBuildPowe
                                 local bGetCheapest = false
                                 if GetGameTimeSeconds() <= 900 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] < 10 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] <= 300 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] < 6 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] <= 15 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) and not(iActionToAssign == refActionBuildLandFactory) and not(iActionToAssign == refActionBuildAirFactory) and not(iActionToAssign == refActionBuildExperimental) and not(M28Team.tTeamData[aiBrain.M28Team][M28Team.refiTimeLastNearUnitCap]) then
                                     bGetCheapest = true
-                                    --Exception for power once have decent amount of energy
-                                    if (iActionToAssign == refActionBuildPower or iActionToAssign == refActionBuildSecondPower) and iMinTechWanted > 1 and M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiTeamGrossEnergy] > 65 * M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiActiveM28BrainCount] * M28Team.tTeamData[aiBrain.M28Team][M28Team.refiHighestBrainResourceMultiplier] then
+                                    --Exception for power once have decent amount of energy (aligned with GetSimpleLowTechEngineerPowerPlan T2 bootstrap)
+                                    if (iActionToAssign == refActionBuildPower or iActionToAssign == refActionBuildSecondPower) and iMinTechWanted > 1 and M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiTeamGrossEnergy] >= 40 * M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiActiveM28BrainCount] * M28Team.tTeamData[aiBrain.M28Team][M28Team.refiHighestBrainResourceMultiplier] then
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Wont get cheapest pgen as we have enough power to support highest tech level') end
                                         bGetCheapest = false
                                     end
@@ -14271,7 +14285,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
     local iOpeningExtraPowerNetEnergyFloor = 2.5 * iResourceMod
     local iOpeningMexTarget = math.min(5, tLZData[M28Map.subrefLZOrWZMexCount] or 0)
     local iOpeningEngineerHydroMexTarget = math.min(2, iOpeningMexTarget)
-    local iOpeningEngineerMinPowerCountBeforeHydro = 5
+    local iOpeningEngineerMinPowerCountBeforeHydro = 3
     local iOpeningEngineerHydroEnergyStoredFloor = math.max(1300, iOpeningFurtherMexEnergyStoredFloor + 550)
     local iTeamActiveBrains = math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or 1)
     local bQueuedLandExperimentalReserve = false
@@ -14354,7 +14368,23 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
     local bOpeningEnergyEmergency = iLocalGrossEnergy < iOpeningFirstMexGrossEnergyFloor or iLocalStoredEnergy < iOpeningEnergyEmergencyStoredFloor
     local bOpeningEnergyComfortable = iLocalGrossEnergy >= iOpeningExtraPowerGrossEnergyFloor and iLocalStoredEnergy >= iOpeningExtraPowerStoredEnergyFloor and iLocalNetEnergy >= iOpeningExtraPowerNetEnergyFloor
     local bDelayOpeningExtraPower = false
-    local tSimpleLowTechPowerPlan = GetSimpleLowTechEngineerPowerPlan(iTeam, aiBrain, tLZData, tLZTeamData, bHaveLowMass, bHaveLowPower, bWantMorePower, bEngineersRecentlyRunFromEnemy, math.min(2, iHighestTechInZone), iCurrentPowerCount, iCurrentMexCount, true)
+    local iHighestZoneEngiTech = 1
+    if tEngineers then
+        for _, oZoneEng in tEngineers do
+            if M28UnitInfo.IsUnitValid(oZoneEng) then
+                local iEngTech = M28UnitInfo.GetUnitTechLevel(oZoneEng)
+                if iEngTech > iHighestZoneEngiTech then iHighestZoneEngiTech = iEngTech end
+            end
+        end
+    end
+    local bEnergyUnderPressure = bHaveLowPower
+        or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] or 1) <= 0.45
+        or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] or 0) < 0
+    local iPowerPlanTechCap = math.min(2, iHighestTechInZone)
+    if iHighestZoneEngiTech < iPowerPlanTechCap and bEnergyUnderPressure then
+        iPowerPlanTechCap = iHighestZoneEngiTech
+    end
+    local tSimpleLowTechPowerPlan = GetSimpleLowTechEngineerPowerPlan(iTeam, aiBrain, tLZData, tLZTeamData, bHaveLowMass, bHaveLowPower, bWantMorePower, bEngineersRecentlyRunFromEnemy, iPowerPlanTechCap, iCurrentPowerCount, iCurrentMexCount, true)
     local bKeepT1RecoveryPowerOpen = tSimpleLowTechPowerPlan and tSimpleLowTechPowerPlan.bKeepT1RecoveryPowerOpen or M28Conditions.ShouldKeepT1RecoveryPowerOpen(iTeam)
     local bAggressiveNegativeNetPowerRecovery = tSimpleLowTechPowerPlan and tSimpleLowTechPowerPlan.bAggressiveNegativeNetPowerRecovery or false
     local iDesiredEngineersReservedForPowerRecovery = tSimpleLowTechPowerPlan and (tSimpleLowTechPowerPlan.iEngineerReserve or 0) or 0
@@ -14403,12 +14433,17 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will base tech level for power on teach highest tech') end
             end
         end
+        if iMinTechLevelForPower > iHighestZoneEngiTech and bEnergyUnderPressure and not(bHaveLowMass) then
+            -- Do not freeze lower-tech engineers when no engineer of the requested power tier exists in this zone yet.
+            iMinTechLevelForPower = math.max(1, iHighestZoneEngiTech)
+        end
         if iMinTechLevelForPower > 1 and tSimpleLowTechPowerPlan and tSimpleLowTechPowerPlan.iTechWanted == 1 then
             iMinTechLevelForPower = 1
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Simple low-tech power planner is forcing T1 power, Team gross energy='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy]..'; iPowerMod='..iPowerMod..'; bKeepT1RecoveryPowerOpen='..tostring(bKeepT1RecoveryPowerOpen)..'; bAggressiveNegativeNetPowerRecovery='..tostring(bAggressiveNegativeNetPowerRecovery)) end
-        elseif iMinTechLevelForPower > 1 and bHaveLowPower and not(bHaveLowMass) and M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy] and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] == iMinTechLevelForPower then
-            --Do we have at least 1 available engi of the desired tech level in this zone? if not, then lower power requirements by 1 tier
-            if M28Utilities.IsTableEmpty(toAvailableEngineersByTech[iMinTechLevelForPower]) then
+        elseif iMinTechLevelForPower > 1 and bHaveLowPower and not(bHaveLowMass) and M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy] and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] >= iMinTechLevelForPower
+                and ((M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] or 0) <= 0.25 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] < 40 * iTeamActiveBrains * iResourceMod) then
+            --Only drop back to lower-tech power when storage is genuinely low or grid is below T2 bootstrap threshold.
+            if GetAvailableEngineerCount(iMinTechLevelForPower) == 0 then
                 iMinTechLevelForPower = iMinTechLevelForPower - 1
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We have low power and significant mass so no longer want to wait for a higher tech engi to become available but instad want to just get some power built, Lowering power tech required by 1 tier') end
             end
@@ -15152,6 +15187,26 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
         HaveActionToAssign(refActionReclaimArea, 1, iLateGameAggressiveReclaimBP, {false, nil}, false, true)
     end
 
+    --Core base Factory #2 floor: prevent a core base from being stranded on 1 factory while all engineers export to adjacent zones.
+    iCurPriority = iCurPriority + 1
+    if not(bEngineersRecentlyRunFromEnemy) and bWantMoreFactories
+            and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 10 * iTeamActiveBrains
+            and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 0.8 * iTeamActiveBrains
+            and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 60
+            and not(bHaveLowPower and M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) then
+        if iFactoriesInLZ == 0 or not(tFactoriesInLZ) then
+            tFactoriesInLZ = EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+            if M28Utilities.IsTableEmpty(tFactoriesInLZ) == false then
+                for iFactory, oFactory in tFactoriesInLZ do
+                    if oFactory:GetFractionComplete() == 1 then iFactoriesInLZ = iFactoriesInLZ + 1 end
+                end
+            end
+        end
+        if iFactoriesInLZ < 2 then
+            HaveActionToAssign(bForceAirInsteadOfLandFactory and refActionBuildAirFactory or refActionBuildLandFactory, 1, 10)
+        end
+    end
+
     --Adjacent zones wanting mexes that dont already have 1 engineer traveling for every 2 unbuilt mexes, or 5k reclaim
     iCurPriority = iCurPriority + 1
     --(ANY CHANGES TO BELOW - CONSIDER REPLICATING FOR BOTH CORE AND NONCORE BUILDERS) Adjacent LZ that wants engineers (only chekc if we have available engineers)
@@ -15309,7 +15364,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
     --Very High priority factory if we have fewer than 4 (or if lwoer thre number of mexes in the LZ or small map and signif mass stored) and is a smaller map - takes priority over mex expansion; also build more than 4 if dont have low mass and outtech enemy; also if enemy only at T1 and small map then keep building
     iCurPriority = iCurPriority + 1
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if want v.high priority factory builder, mass stored='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored]..'; bWantMoreFactories='..tostring(bWantMoreFactories)..'; Team gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..'; Want air instead of land fac='..tostring(M28Conditions.DoWeWantAirFactoryInsteadOfLandFactory(iTeam, tLZData, tLZTeamData, nil, iPlateau, iLandZone))..'; Force air due to disconnected island='..tostring(bForceAirInsteadOfLandFactory)..'; GameTime='..GetGameTimeSeconds()) end
-    if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 11 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 100 and bWantMoreFactories and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 1 and (GetGameTimeSeconds() >= 200 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 1.5 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or M28Map.iMapSize <= 256) then
+    if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 10 * iTeamActiveBrains and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 80 and bWantMoreFactories and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 0.8 * iTeamActiveBrains then
 
         if iFactoriesInLZ == 0 or not(tFactoriesInLZ) then
             tFactoriesInLZ = EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
@@ -15319,6 +15374,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
                 end
             end
         end
+        if GetGameTimeSeconds() >= 200 or iFactoriesInLZ < 2 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 1.5 * iTeamActiveBrains or M28Map.iMapSize <= 256 then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iFactoriesInLZ='..iFactoriesInLZ..'; LZ mex count='..tLZData[M28Map.subrefLZOrWZMexCount]..'; M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]='..M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) end
         local iFactoryAdjust = 0
         if M28Map.iMapSize <= 256 then
@@ -15335,9 +15391,21 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
             iFactoryAdjust = 4
         end
 
-        --Increase factories wanted if have lots of mexes upgrading
+        --Increase factories wanted if have lots of mexes upgrading or strong mid-game mass income / overflow
         if not(bHaveLowMass) and not(bHaveLowPower) and (tLZTeamData[M28Map.subrefiActiveMexUpgrades] or 0) >= 2 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 8 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] then
             iFactoryAdjust = iFactoryAdjust + 1
+        end
+        if not(bHaveLowPower) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) then
+            local iMassStoredRatio = M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] or 0
+            local iEcoFactoryBonus = 0
+            if iMassStoredRatio >= 0.85 then
+                iEcoFactoryBonus = 2
+            elseif iMassStoredRatio >= 0.70 then
+                iEcoFactoryBonus = 1
+            end
+            if iEcoFactoryBonus > 0 then
+                iFactoryAdjust = math.max(iFactoryAdjust, iEcoFactoryBonus)
+            end
         end
 
         if iFactoriesInLZ < iFactoryAdjust + math.max(2 , math.min(4, tLZData[M28Map.subrefLZOrWZMexCount] + 1, 10 * M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] / M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) then
@@ -15382,7 +15450,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
             end
             if iBPWanted > 0 then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering building factory (or gateway); iFactoryAction= land fac='..tostring(iFactoryAction == refActionBuildLandFactory)) end
-                if M28Team.tTeamData[iTeam][M28Team.refiHighestBrainResourceMultiplier] >= 2.0 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 750 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and ArmyBrains[M28Map.reftiClosestFriendlyM28BrainIndex][M28Economy.refiOurHighestFactoryTechLevel] >= 3 then
+                if M28Team.tTeamData[iTeam][M28Team.refiHighestBrainResourceMultiplier] >= 2.0 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 750 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and (aiBrain[M28Economy.refiOurHighestFactoryTechLevel] or 1) >= 3 then
                     --Get quantum gateway instead if we dont already have one (but ignore building anything if we dont have much mass)
                     if (not(bHaveLowMass) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.05) or tLZTeamData[M28Map.subrefMexCountByTech][2] < 2 then
                         local tCompletedGateway = EntityCategoryFilterDown(M28UnitInfo.refCategoryQuantumGateway, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
@@ -15419,6 +15487,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
                     end
                 end
             end
+        end
         end
     end
 
@@ -15982,7 +16051,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
 
     --Quantum gateway in a high AIx scenario
     iCurPriority = iCurPriority + 1
-    if M28Team.tTeamData[iTeam][M28Team.refiHighestBrainResourceMultiplier] >= 2.0 and tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(10, tLZData[M28Map.subrefLZOrWZMexCount]) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 750 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and ArmyBrains[M28Map.reftiClosestFriendlyM28BrainIndex][M28Economy.refiOurHighestFactoryTechLevel] >= 3 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 900 then
+    if M28Team.tTeamData[iTeam][M28Team.refiHighestBrainResourceMultiplier] >= 2.0 and tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(10, tLZData[M28Map.subrefLZOrWZMexCount]) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 750 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and (aiBrain[M28Economy.refiOurHighestFactoryTechLevel] or 1) >= 3 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 900 then
         --Get quantum gateway if we dont already have one
         local tCompletedGateway = EntityCategoryFilterDown(M28UnitInfo.refCategoryQuantumGateway, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
         local iCompletedGateway = 0
@@ -16091,7 +16160,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
     iCurPriority = iCurPriority + 1
     if not(bHaveLowMass) and M28Conditions.ZoneWantsT1Spam(tLZTeamData, iTeam) and bWantMoreFactories and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] > 0 and (iFactoriesInLZ == 0 or not(bHaveLowPower and M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])) then
         local iFactoryAction = refActionBuildLandFactory
-        if M28Conditions.DoWeWantAirFactoryInsteadOfLandFactory(iTeam, tLZData, tLZTeamData) then iFactoryActino = refActionBuildAirFactory end
+        if M28Conditions.DoWeWantAirFactoryInsteadOfLandFactory(iTeam, tLZData, tLZTeamData) then iFactoryAction = refActionBuildAirFactory end
         HaveActionToAssign(iFactoryAction, 1, 15)
     end
 
@@ -17253,7 +17322,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
         if iCurrentThreatRatio < iThreatRatioWanted or (tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] < 800 * (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] - 1) and (M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] > (tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0) or (not(bHaveLowMass) and not(bHaveLowPower) and (tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(3, tLZData[M28Map.subrefLZOrWZMexCount] * 0.5) or (tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] >= 3 and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] >= math.max(700, (M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] or 0) * 1.2)))))) then
             --Do we already have fixed AA in this LZ?
             local iAACategory = (_m28Cat and _m28Cat[138] or _m28InitCat and _m28InitCat()[138] or (M28UnitInfo.refCategoryStructureAA - categories.TECH1))
-            if M28Team.subrefiHighestFriendlyFactoryTech >= 3 then iAACategory = iAACategory * categories.TECH3 end
+            if (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] or 1) >= 3 then iAACategory = iAACategory * categories.TECH3 end
             local tExistingFixedAA = EntityCategoryFilterDown(iAACategory, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             local bHaveFixedAA = false
             if M28Utilities.IsTableEmpty(tExistingFixedAA) == false then
@@ -17327,8 +17396,16 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
         end
 
         if bHaveLowPower and bWantAirNotLand then iBPWanted = iBPWanted * 0.5 end
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Wnat to build a factory, iBPWanted='..iBPWanted..'; iFactoryAction='..iFactoryAction..'; bWantAirNotLand='..tostring(bWantAirNotLand)) end
-        HaveActionToAssign(iFactoryAction, M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech], iBPWanted, nil)
+        -- Use this brain's matching layer tech (Air HQ does not unlock T2 Land support factories), and allow T1 engineers when no higher-tech engineer is free or mass is overflowing.
+        local iFactoryBuildTech = iFactoryAction == refActionBuildAirFactory
+            and (aiBrain[M28Economy.refiOurHighestAirFactoryTech] or 1)
+            or (aiBrain[M28Economy.refiOurHighestLandFactoryTech] or 1)
+        iFactoryBuildTech = math.max(1, iFactoryBuildTech)
+        if iFactoryBuildTech > 1 and (GetAvailableEngineerCount(iFactoryBuildTech) == 0 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] or 0) >= 0.6) then
+            iFactoryBuildTech = 1
+        end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Wnat to build a factory, iBPWanted='..iBPWanted..'; iFactoryAction='..iFactoryAction..'; iFactoryBuildTech='..iFactoryBuildTech..'; bWantAirNotLand='..tostring(bWantAirNotLand)) end
+        HaveActionToAssign(iFactoryAction, iFactoryBuildTech, iBPWanted, nil)
     end
 
 
@@ -18794,11 +18871,16 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
         HaveActionToAssign(refActionReclaimArea, 1, 5, {false, nil})
     end
 
-    -- Give committed land forces working reconnaissance before buying longer-range weapons.
+    -- Give committed land forces and claimed own-side expansions working reconnaissance before buying longer-range weapons.
     iCurPriority = iCurPriority + 1
+    local bArmyForwardRadar = (tLZTeamData[M28Map.subrefLZThreatAllyMobileDFTotal] or 0) >= 300
     if M28Intel.WantsForwardRadar(tLZTeamData) and not(bEngineersRecentlyRunFromEnemy)
             and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])
-            and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 2.5 then
+            and not(bHaveLowPower)
+            and aiBrain:GetEconomyStoredRatio('ENERGY') >= (bArmyForwardRadar and 0.4 or 0.55)
+            and (aiBrain[M28Economy.refiNetEnergyBaseIncome] or 0) >= 0
+            and (bArmyForwardRadar or not(bHaveLowMass))
+            and (aiBrain[M28Economy.refiGrossMassBaseIncome] or 0) >= 2.0 then
         if M28UnitInfo.IsUnitValid(tLZTeamData[M28Intel.refoPlannedRadar]) then
             HaveActionToAssign(refActionRepairUnit, 1, 10, tLZTeamData[M28Intel.refoPlannedRadar])
         elseif M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryRadar, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])) then
@@ -19116,7 +19198,18 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
 
     --Do we want emergency PD?
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering emergency PD for zone '..iLandZone..', iExistingFactory='..(iExistingFactory or 'nil')..'; Mex count by tech='..repru(tLZTeamData[M28Map.subrefMexCountByTech])..'; Enemies in this or adj LZ='..tostring(tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ])..'; Air to ground threat='..(tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0)..'; Ally AA threat='..(tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0)..'; SValue='..(tLZTeamData[M28Map.subrefLZSValue] or 0)) end
-    if not(bTeammateHasBuiltHere) and ((tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] and (GetExistingFactoryNumber() >= 1 or (tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] * 2 + tLZTeamData[M28Map.subrefMexCountByTech][1] * 0.35) >= 2) and (tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) <= math.min(350, 0.5*(tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0))) and (not(M28Overseer.bNoRushActive) or M28Overseer.iNoRushTimer - GetGameTimeSeconds() <= 120 or (not(bHaveLowMass) and not(bHaveLowPower) and tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 and tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] > 0))) then
+    local iMinorPDMexScore = (tLZTeamData[M28Map.subrefMexCountByTech][2] or 0) * 2.1 + (tLZTeamData[M28Map.subrefMexCountByTech][3] or 0) * 3 + (tLZTeamData[M28Map.subrefMexCountByTech][1] or 0) * 0.7
+    local bMinorPDNeedsStaticOverMobile = (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) < (tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)
+    local bMinorPDValueQualified = GetExistingFactoryNumber() >= 1
+        or iMinorPDMexScore >= 2.1
+        or (tLZTeamData[M28Map.subrefLZCoreExpansion] and (tLZTeamData[M28Map.subrefMexCountByTech][1] or 0) >= 2)
+        or (iMinorPDMexScore >= 1.4 and not(bHaveLowMass) and aiBrain:GetEconomyStored('MASS') >= 150 and bMinorPDNeedsStaticOverMobile)
+    local bMinorPDMassAffordable = GetExistingFactoryNumber() >= 1
+        or (tLZTeamData[M28Map.subrefMexCountByTech][2] or 0) + (tLZTeamData[M28Map.subrefMexCountByTech][3] or 0) >= 1
+        or not(bHaveLowMass)
+        or aiBrain:GetEconomyStored('MASS') >= 150
+        or (aiBrain[M28Economy.refiGrossMassBaseIncome] or 0) >= 2.0
+    if not(bTeammateHasBuiltHere) and ((tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] and bMinorPDValueQualified and bMinorPDMassAffordable and (tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) <= math.max(150, math.min(350, 0.5*(tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0)))) and (not(M28Overseer.bNoRushActive) or M28Overseer.iNoRushTimer - GetGameTimeSeconds() <= 120 or (not(bHaveLowMass) and not(bHaveLowPower) and tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 and tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] > 0))) then
         --Does enemy have any units that can outrange a PD? If so then dont bother building
         if ((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil or next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil) then
             local iHighestNearbyEnemyRange = math.max((tLZTeamData[M28Map.subrefLZThreatEnemyBestMobileDFRange] or 0), tLZTeamData[M28Map.subrefLZThreatEnemyBestMobileIndirectRange] or 0)
@@ -19157,7 +19250,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
                     end
                     if bConsiderT3PD then
                         --Do we have T3 factories or engineers of any kind in this zone?
-                        local tT3Units = EntityCategoryFilterDown((_m28Cat and _m28Cat[149] or _m28InitCat and _m28InitCat()[149] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory - categories.TECH1 + categories.TECH2)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                        local tT3Units = EntityCategoryFilterDown((_m28Cat and _m28Cat[149] or _m28InitCat and _m28InitCat()[149] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory - categories.TECH1 - categories.TECH2)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                         local bHaveT3FactoriesOrEngineers = false
                         if M28Utilities.IsTableEmpty(tT3Units) == false then
                             for iUnit, oUnit in tT3Units do
@@ -19181,8 +19274,9 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
                             end
                         end
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iExistingStructureThreat of existing PD='..iExistingStructureThreat..'; will get emergency PD if below threshold, iEnemyCombatThreat='..iEnemyCombatThreat..'; bConsiderT2PD='..tostring(bConsiderT2PD or false)) end
+                        local bPureT1MinorExpansion = GetExistingFactoryNumber() == 0 and (tLZTeamData[M28Map.subrefMexCountByTech][2] or 0) + (tLZTeamData[M28Map.subrefMexCountByTech][3] or 0) == 0
                         local iMinTechLevelWanted = 1
-                        iBPWanted = 40
+                        iBPWanted = bPureT1MinorExpansion and 15 or 40
                         if bConsiderT2PD and iExistingStructureThreat >= 400 then
                             iMinTechLevelWanted = 2
                             iBPWanted = 60
@@ -19191,11 +19285,12 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
                             iBPWanted = 80
                         end
 
+                        local iT1Threshold = bPureT1MinorExpansion and 200 or 400
                         local iT2Threshold = math.max(800, math.max(iEnemyCombatThreat, math.min(iEnemyCombatThreat * 2, 2880)))
                         local iT3Threshold = math.max(1250, math.max(iEnemyCombatThreat, math.min(iEnemyCombatThreat * 2, 2880)))
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Minor zone PD thresholds: iT2Threshold='..iT2Threshold..'; iT3Threshold='..iT3Threshold..'; iExistingStructureThreat='..iExistingStructureThreat) end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Minor zone PD thresholds: iT1Threshold='..iT1Threshold..'; iT2Threshold='..iT2Threshold..'; iT3Threshold='..iT3Threshold..'; iExistingStructureThreat='..iExistingStructureThreat) end
 
-                        if iExistingStructureThreat < 400 or (bConsiderT2PD and iExistingStructureThreat < iT2Threshold)
+                        if iExistingStructureThreat < iT1Threshold or (bConsiderT2PD and iExistingStructureThreat < iT2Threshold)
                                 or (bConsiderT3PD and iExistingStructureThreat < iT3Threshold)
                         then
                             --Get T1 radar in priority to T2 PD if we already have T2 PD but no radar
@@ -20231,7 +20326,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
         if tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] < iGroundAAWanted then
             --Do we already have fixed AA in this LZ?
             local iAACategory = M28UnitInfo.refCategoryStructureAA
-            if M28Team.subrefiHighestFriendlyFactoryTech >= 3 then
+            if (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] or 1) >= 3 then
                 iAACategory = iAACategory * categories.TECH3
             end
             local tExistingFixedAA = EntityCategoryFilterDown(iAACategory, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
