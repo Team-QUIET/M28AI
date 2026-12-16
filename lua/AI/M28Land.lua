@@ -6893,8 +6893,16 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
         local iSourceLaneBand, iSourceLaneProj = GetLaneBandForLZ(tLZDataLocal, tLaneBands)
         return tLaneBands, iSourceLaneBand, iSourceLaneProj
     end
-    local tLaneBands, iSourceLaneBand, iSourceLaneProj = GetLaneBandDataForLZ(tLZData, tLZTeamData)
+    local tLaneBands, iSourceLaneBand, iSourceLaneProj
+    local bLaneBandsComputed = false
+    local function EnsureLaneBandsComputed()
+        if not(bLaneBandsComputed) then
+            bLaneBandsComputed = true
+            tLaneBands, iSourceLaneBand, iSourceLaneProj = GetLaneBandDataForLZ(tLZData, tLZTeamData)
+        end
+    end
     local function IsSameLanePosition(tPos)
+        EnsureLaneBandsComputed()
         if not(tLaneBands and iSourceLaneBand and tPos) then return nil end
         local iBand = GetLaneBandForPosition(tPos, tLaneBands)
         if not(iBand) then return nil end

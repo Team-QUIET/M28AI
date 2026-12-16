@@ -95,10 +95,15 @@ end
 
 local function IntelSourceStateChanged(tOld, tNew)
     if not(tOld) then return true end
-    for _, sKey in {'team', 'army', 'x', 'z', 'radar', 'omni', 'sonar', 'plannedRadar', 'plannedSonar'} do
-        if tOld[sKey] ~= tNew[sKey] then return true end
-    end
-    return false
+    return tOld.team ~= tNew.team
+        or tOld.army ~= tNew.army
+        or tOld.x ~= tNew.x
+        or tOld.z ~= tNew.z
+        or tOld.radar ~= tNew.radar
+        or tOld.omni ~= tNew.omni
+        or tOld.sonar ~= tNew.sonar
+        or tOld.plannedRadar ~= tNew.plannedRadar
+        or tOld.plannedSonar ~= tNew.plannedSonar
 end
 
 function RefreshOperationalIntelCoverage(bForce)
@@ -115,18 +120,27 @@ function RefreshOperationalIntelCoverage(bForce)
         end
     end
     table.sort(tSources, function(a,b) return a.EntityId < b.EntityId end)
+    local tOmniSources = {}
+    local tSourcesByTeam = {}
     for _, oUnit in tSources do
         local oBrain = oUnit:GetAIBrain()
         local tPosition = oUnit:GetPosition()
         local tIntel = oUnit:GetBlueprint().Intel or {}
         local bUnfinished = oUnit:GetFractionComplete() < 1
-        local tState = {team=oBrain.M28Team, army=oBrain:GetArmyIndex(), x=tPosition[1], z=tPosition[3],
-            radar=GetOperationalIntelRadius(oUnit, 'Radar'), omni=GetOperationalIntelRadius(oUnit, 'Omni'),
+        local iTeamId = oBrain.M28Team
+        local iOmni = GetOperationalIntelRadius(oUnit, 'Omni')
+        local tState = {team=iTeamId, army=oBrain:GetArmyIndex(), x=tPosition[1], z=tPosition[3],
+            radar=GetOperationalIntelRadius(oUnit, 'Radar'), omni=iOmni,
             sonar=GetOperationalIntelRadius(oUnit, 'Sonar'),
             plannedRadar=bUnfinished and (tIntel.RadarRadius or 0) or 0,
             plannedSonar=bUnfinished and (tIntel.SonarRadius or 0) or 0}
         if IntelSourceStateChanged(tIntelSourceStates[oUnit], tState) then bChanged = true end
         tIntelSourceStates[oUnit] = tState
+        if iOmni > 0 then table.insert(tOmniSources, oUnit) end
+        if iTeamId then
+            if not(tSourcesByTeam[iTeamId]) then tSourcesByTeam[iTeamId] = {} end
+            table.insert(tSourcesByTeam[iTeamId], oUnit)
+        end
     end
     for iTeam, tTeam in M28Team.tTeamData do
         if (tTeam[M28Team.subrefiActiveM28BrainCount] or 0) > 0 then
@@ -139,15 +153,22 @@ function RefreshOperationalIntelCoverage(bForce)
     if not(bChanged) then return end
     table.sort(tTeams)
     bCoverageDirty = false
+    local MathSqrt = math.sqrt
     local function RefreshZone(tZone, sTeamData, bWater)
         local tMidpoint = tZone[M28Map.subrefMidpoint]
+        local iMidX, iMidZ = tMidpoint[1], tMidpoint[3]
         local tAllOmni, iAllOmni = {}, 0
-        for _, oUnit in tSources do
+        for _, oUnit in tOmniSources do
             local tState = tIntelSourceStates[oUnit]
-            local iDistance = math.sqrt((tState.x-tMidpoint[1]) * (tState.x-tMidpoint[1]) + (tState.z-tMidpoint[3]) * (tState.z-tMidpoint[3]))
-            if tState.omni > iDistance then
-                table.insert(tAllOmni, oUnit)
-                iAllOmni = math.max(iAllOmni, tState.omni-iDistance)
+            local iDx, iDz = tState.x - iMidX, tState.z - iMidZ
+            local iDistSq = iDx * iDx + iDz * iDz
+            if tState.omni * tState.omni > iDistSq then
+                local iDistance = MathSqrt(iDistSq)
+                if tState.omni > iDistance then
+                    table.insert(tAllOmni, oUnit)
+                    local iCov = tState.omni - iDistance
+                    if iCov > iAllOmni then iAllOmni = iCov end
+                end
             end
         end
         tZone[M28Map.reftoAllOmniRadar] = tAllOmni
@@ -155,29 +176,39 @@ function RefreshOperationalIntelCoverage(bForce)
         for _, iTeam in tTeams do
             local tData = tZone[sTeamData] and tZone[sTeamData][iTeam]
             if tData then
-                local tValues = {radar=0, omni=0, sonar=0, plannedRadar=0, plannedSonar=0}
-                local tBest = {}
-                for _, oUnit in tSources do
-                    local tState = tIntelSourceStates[oUnit]
-                    if tState.team == iTeam then
-                        local iDistance = math.sqrt((tState.x-tMidpoint[1]) * (tState.x-tMidpoint[1]) + (tState.z-tMidpoint[3]) * (tState.z-tMidpoint[3]))
-                        for _, sKind in {'radar', 'omni', 'sonar', 'plannedRadar', 'plannedSonar'} do
-                            local iCoverage = tState[sKind] - iDistance
-                            if iCoverage > tValues[sKind] then tValues[sKind] = iCoverage; tBest[sKind] = oUnit end
+                local iRadar, iOmni, iSonar, iPlannedRadar, iPlannedSonar = 0, 0, 0, 0, 0
+                local oBestRadar, oBestSonar, oPlannedRadar, oPlannedSonar
+                local tTeamSources = tSourcesByTeam[iTeam]
+                if tTeamSources then
+                    for _, oUnit in tTeamSources do
+                        local tState = tIntelSourceStates[oUnit]
+                        local iDx, iDz = tState.x - iMidX, tState.z - iMidZ
+                        local iDistance = MathSqrt(iDx * iDx + iDz * iDz)
+                        local iCov = tState.radar - iDistance
+                        if iCov > iRadar then iRadar = iCov; oBestRadar = oUnit end
+                        iCov = tState.omni - iDistance
+                        if iCov > iOmni then iOmni = iCov end
+                        iCov = tState.plannedRadar - iDistance
+                        if iCov > iPlannedRadar then iPlannedRadar = iCov; oPlannedRadar = oUnit end
+                        if bWater then
+                            iCov = tState.sonar - iDistance
+                            if iCov > iSonar then iSonar = iCov; oBestSonar = oUnit end
+                            iCov = tState.plannedSonar - iDistance
+                            if iCov > iPlannedSonar then iPlannedSonar = iCov; oPlannedSonar = oUnit end
                         end
                     end
                 end
                 local bOmni = tCoverageOmniTeams[iTeam]
-                tData[M28Map.refiRadarCoverage] = bOmni and 5000 or tValues.radar
-                tData[M28Map.refiOmniCoverage] = bOmni and 5000 or tValues.omni
-                tData[M28Map.refoBestRadar] = tBest.radar
-                tData[refiPlannedRadarCoverage] = tValues.plannedRadar
-                tData[refoPlannedRadar] = tBest.plannedRadar
+                tData[M28Map.refiRadarCoverage] = bOmni and 5000 or iRadar
+                tData[M28Map.refiOmniCoverage] = bOmni and 5000 or iOmni
+                tData[M28Map.refoBestRadar] = oBestRadar
+                tData[refiPlannedRadarCoverage] = iPlannedRadar
+                tData[refoPlannedRadar] = oPlannedRadar
                 if bWater then
-                    tData[M28Map.refiSonarCoverage] = bOmni and 5000 or tValues.sonar
-                    tData[M28Map.refoBestSonar] = tBest.sonar
-                    tData[refiPlannedSonarCoverage] = tValues.plannedSonar
-                    tData[refoPlannedSonar] = tBest.plannedSonar
+                    tData[M28Map.refiSonarCoverage] = bOmni and 5000 or iSonar
+                    tData[M28Map.refoBestSonar] = oBestSonar
+                    tData[refiPlannedSonarCoverage] = iPlannedSonar
+                    tData[refoPlannedSonar] = oPlannedSonar
                 end
                 tData[refiTimeLastIntelUpdate] = nil
             end

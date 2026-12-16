@@ -97,29 +97,31 @@ function IsLineBlocked(aiBrain, tShotStartPosition, tShotEndPosition, iAOE, bRet
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local bShotIsBlocked = false
-    local iFlatDistance = M28Utilities.GetDistanceBetweenPositions(tShotStartPosition, tShotEndPosition)
-    local tTerrainPositionAtPoint = {}
-    local bStartHigherThanEnd = false
-    if tShotStartPosition[2] > tShotEndPosition[2] then bStartHigherThanEnd = true end
+    local iStartX, iStartY, iStartZ = tShotStartPosition[1], tShotStartPosition[2], tShotStartPosition[3]
+    local iDx = tShotEndPosition[1] - iStartX
+    local iDz = tShotEndPosition[3] - iStartZ
+    local iFlatDistance = math.sqrt(iDx * iDx + iDz * iDz)
     if iFlatDistance > 1 then
-        local iAngleInRadians = math.atan(math.abs((tShotEndPosition[2] - tShotStartPosition[2])) / iFlatDistance)
+        local iAngleInRadians = math.atan(math.abs((tShotEndPosition[2] - iStartY)) / iFlatDistance)
+        local iSinAngle = math.sin(iAngleInRadians)
+        local iStepY = (iStartY > tShotEndPosition[2]) and -iSinAngle or iSinAngle
+        local iStepX = iDx / iFlatDistance
+        local iStepZ = iDz / iFlatDistance
+        local GetHeight = bAntiNavy and GetTerrainHeight or GetSurfaceHeight
         local iShotHeightAtPoint
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to check if at any point on path shot will be lower than terrain; iAngle='..M28Utilities.ConvertAngleToRadians(iAngleInRadians)..'; startshot height='..tShotStartPosition[2]..'; target height='..tShotEndPosition[2]..'; iFlatDistance='..iFlatDistance..'; bAntiNavy='..tostring(bAntiNavy or false)) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to check if at any point on path shot will be lower than terrain; iAngle='..M28Utilities.ConvertAngleToRadians(iAngleInRadians)..'; startshot height='..iStartY..'; target height='..tShotEndPosition[2]..'; iFlatDistance='..iFlatDistance..'; bAntiNavy='..tostring(bAntiNavy or false)) end
         local iEndPoint = math.max(1, math.floor(iFlatDistance - (iAOE or 0)))
         for iPointToTarget = 1, iEndPoint do
-            --math.min(math.floor(iFlatDistance), math.max(math.floor(iStartDistance or 1),1)), math.floor(iFlatDistance) do
-            --MoveTowardsTarget(tStartPos, tTargetPos, iDistanceToTravel, iAngle)
-            --MoveInDirection(tStart,               iAngle,                                                             iDistance,      bKeepInMapBounds, bTravelUnderwater, bKeepInCampaignPlayableArea)
-            tTerrainPositionAtPoint = M28Utilities.MoveInDirection(tShotStartPosition, M28Utilities.GetAngleFromAToB(tShotStartPosition, tShotEndPosition), iPointToTarget, false,              bAntiNavy,              false)
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iPointToTarget='..iPointToTarget..'; tTerrainPositionAtPoint='..repru(tTerrainPositionAtPoint)..'; Surface height at point='..GetSurfaceHeight(tTerrainPositionAtPoint[1], tTerrainPositionAtPoint[3])..'; Terrain height at point='..GetTerrainHeight(tTerrainPositionAtPoint[1], tTerrainPositionAtPoint[3])) end
-            if bStartHigherThanEnd then iShotHeightAtPoint = tShotStartPosition[2] - math.sin(iAngleInRadians) * iPointToTarget
-            else iShotHeightAtPoint = tShotStartPosition[2] + math.sin(iAngleInRadians) * iPointToTarget
-            end
-            if iShotHeightAtPoint <= tTerrainPositionAtPoint[2] and (iShotHeightAtPoint < tTerrainPositionAtPoint[2] or not(bAntiNavy)) then
-                if not(iPointToTarget == iEndPoint and iShotHeightAtPoint == tTerrainPositionAtPoint[2]) then
+            local iCurX = iStartX + iStepX * iPointToTarget
+            local iCurZ = iStartZ + iStepZ * iPointToTarget
+            local iTerrainHeight = GetHeight(iCurX, iCurZ)
+            iShotHeightAtPoint = iStartY + iStepY * iPointToTarget
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iPointToTarget='..iPointToTarget..'; iCurXZ='..iCurX..','..iCurZ..'; iTerrainHeight='..iTerrainHeight..'; Surface height at point='..GetSurfaceHeight(iCurX, iCurZ)..'; Terrain height at point='..GetTerrainHeight(iCurX, iCurZ)) end
+            if iShotHeightAtPoint <= iTerrainHeight and (iShotHeightAtPoint < iTerrainHeight or not(bAntiNavy)) then
+                if not(iPointToTarget == iEndPoint and iShotHeightAtPoint == iTerrainHeight) then
                     if bDebugMessages == true then
-                        LOG(sFunctionRef..': Shot blocked at this position; iPointToTarget='..iPointToTarget..'; iShotHeightAtPoint='..iShotHeightAtPoint..'; tTerrainPositionAtPoint='..tTerrainPositionAtPoint[2])
-                        M28Utilities.DrawLocation(tTerrainPositionAtPoint, 5, 10)
+                        LOG(sFunctionRef..': Shot blocked at this position; iPointToTarget='..iPointToTarget..'; iShotHeightAtPoint='..iShotHeightAtPoint..'; iTerrainHeight='..iTerrainHeight)
+                        M28Utilities.DrawLocation({iCurX, iTerrainHeight, iCurZ}, 5, 10)
                     end
                     bShotIsBlocked = true
                     if bReturnDistanceThatBlocked then
@@ -132,15 +134,15 @@ function IsLineBlocked(aiBrain, tShotStartPosition, tShotEndPosition, iAOE, bRet
                 end
             else
                 if bDebugMessages == true then
-                    LOG(sFunctionRef..': Shot not blocked at this position, will draw in blue; iPointToTarget='..(iPointToTarget or 'nil')..'; iShotHeightAtPoint='..(iShotHeightAtPoint or 'nil')..'; tTerrainPositionAtPoint='..(tTerrainPositionAtPoint[2] or 'nil')..'; iAngle='..M28Utilities.ConvertAngleToRadians(iAngleInRadians)..'; iPointToTarget='..(iPointToTarget or 'nil')..'; tShotStartPosition[2]='..(tShotStartPosition[2] or 'nil'))
-                    M28Utilities.DrawLocation(tTerrainPositionAtPoint, 1, 20)
+                    LOG(sFunctionRef..': Shot not blocked at this position, will draw in blue; iPointToTarget='..(iPointToTarget or 'nil')..'; iShotHeightAtPoint='..(iShotHeightAtPoint or 'nil')..'; iTerrainHeight='..(iTerrainHeight or 'nil')..'; iAngle='..M28Utilities.ConvertAngleToRadians(iAngleInRadians)..'; iPointToTarget='..(iPointToTarget or 'nil')..'; iStartY='..(iStartY or 'nil'))
+                    M28Utilities.DrawLocation({iCurX, iTerrainHeight, iCurZ}, 1, 20)
                 end
             end
         end
     else bShotIsBlocked = false
     end
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
-    if bReturnDistanceThatBlocked and not(bShotIsBlocked) then return M28Utilities.GetDistanceBetweenPositions(tShotStartPosition, tShotEndPosition) + 1
+    if bReturnDistanceThatBlocked and not(bShotIsBlocked) then return iFlatDistance + 1
     else
         return bShotIsBlocked
     end
