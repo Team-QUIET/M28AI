@@ -19,7 +19,6 @@ local M28Conditions = import('/mods/M28AI/lua/AI/M28Conditions.lua')
 local M28Economy = import('/mods/M28AI/lua/AI/M28Economy.lua')
 local M28Overseer = import('/mods/M28AI/lua/AI/M28Overseer.lua')
 local M28Land = import('/mods/M28AI/lua/AI/M28Land.lua')
-local M28Micro = import('/mods/M28AI/lua/AI/M28Micro.lua')
 
 _m28Cat = false
 function _m28InitCat()
@@ -189,7 +188,7 @@ function CheckIfUnitWantsFixedShield(oUnit, bCheckForNearbyShields, iOptionalShi
             local bT2ArtiOrTMLAgainstEnemyT2ArtiOrFatboy
             if EntityCategoryContains(M28UnitInfo.refCategoryFixedT2Arti, oUnit.UnitId) then
                 local tLZData, tLZTeamData = M28Map.GetLandOrWaterZoneData(oUnit:GetPosition(), true, oUnit:GetAIBrain().M28Team)
-                if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == false then bT2ArtiOrTMLAgainstEnemyT2ArtiOrFatboy = true
+                if ((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil) then bT2ArtiOrTMLAgainstEnemyT2ArtiOrFatboy = true
                 elseif tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] >= 1500 then
                     bT2ArtiOrTMLAgainstEnemyT2ArtiOrFatboy = true
                 end
@@ -547,28 +546,6 @@ function RecordUnitsInRangeOfTMLAndAnyTMDProtection(oTML, tOptionalUnitsToConsid
             end
         end
         --Below not needed - had put it in when thought was reason TML wasnt firing but the civilians in campaign were already assigned teams as had updated the iscivilian flag for campaign
-        --[[if not(tOptionalUnitsToConsider) and M28Map.bIsCampaignMap then
-            local iTMLIndex = oTML:GetAIBrain():GetArmyIndex()
-            for iBrain, oBrain in ArmyBrains do
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oBrain='..oBrain.Nickname..'; M28Team='..(oBrain.M28Team or 'nil')..'; IsEnemy='..tostring(IsEnemy(iTMLIndex, oBrain:GetArmyIndex()))) end
-                if not(oBrain.M28Team) and IsEnemy(iTMLIndex, oBrain:GetArmyIndex()) then
-                    local tTeamUnitsToProtect = oBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryProtectFromTML, oTML:GetPosition(), iTMLRange, 'Ally')
-                    if M28Utilities.IsTableEmpty(tTeamUnitsToProtect) == false then
-                        for iUnit, oUnit in tTeamUnitsToProtect do
-                            local bAlreadyIncluded = false
-                            if M28Utilities.IsTableEmpty(tUnitsToProtect) == false then
-                                for iRecorded, oRecorded in tUnitsToProtect do
-                                    if oRecorded == oUnit then bAlreadyIncluded = true break end
-                                end
-                            end
-                            if not(bAlreadyIncluded) then
-                                table.insert(tUnitsToProtect, oUnit)
-                            end
-                        end
-                    end
-                end
-            end
-        end--]]
 
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of units to protect empty='..tostring(M28Utilities.IsTableEmpty(tUnitsToProtect))..'; Is table of TMD empty='..tostring(M28Utilities.IsTableEmpty(tNearbyTMD))) end
         if M28Utilities.IsTableEmpty(tUnitsToProtect) == false then
@@ -634,7 +611,7 @@ function TMDJustBuilt(oTMD)
             tTMDZoneTeamData = tTMDZoneData[M28Map.subrefLZTeamData][iTMDTeam]
         end
     end
-    local bCheckForUnitsInZone = M28Utilities.IsTableEmpty(tTMDZoneTeamData[M28Map.reftUnitsWantingTMD]) == false
+    local bCheckForUnitsInZone = ((tTMDZoneTeamData[M28Map.reftUnitsWantingTMD]) ~= nil and next(tTMDZoneTeamData[M28Map.reftUnitsWantingTMD]) ~= nil)
     local tbUnitRefsConsideredByTML
     local tbUnitRefsConsideredAllTML = {}
     local sCurUnitRef
@@ -666,7 +643,7 @@ function TMDJustBuilt(oTMD)
                             end
                         end
                         --Also check for any units wanting TMD coverage in the TMD zone (redundancy in case there are issues with getunitsaroundpoint not picking up upgrading units)
-                        if bCheckForUnitsInZone and M28Utilities.IsTableEmpty(tTMDZoneTeamData[M28Map.reftUnitsWantingTMD]) == false then
+                        if bCheckForUnitsInZone and ((tTMDZoneTeamData[M28Map.reftUnitsWantingTMD]) ~= nil and next(tTMDZoneTeamData[M28Map.reftUnitsWantingTMD]) ~= nil) then
                             for iUnit, oUnit in tTMDZoneTeamData[M28Map.reftUnitsWantingTMD] do
                                 if M28UnitInfo.IsUnitValid(oUnit) then
                                     sCurUnitRef = GetUnitRef(oUnit)
@@ -712,7 +689,7 @@ function TMDJustBuilt(oTMD)
 
 
     --Reevaluate all units in the zone flagged as wanting TMD, due to issue where in some cases the unit would be recorded against the LZ despite loads of TMD covering it
-    if M28Utilities.IsTableEmpty(tTMDZoneTeamData[M28Map.reftUnitsWantingTMD]) == false then
+    if ((tTMDZoneTeamData[M28Map.reftUnitsWantingTMD]) ~= nil and next(tTMDZoneTeamData[M28Map.reftUnitsWantingTMD]) ~= nil) then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will update tTMDZoneTeamData[M28Map.reftUnitsWantingTMD], iTMDTeam='..iTMDTeam) end
         RecordIfUnitsWantTMDCoverageAgainstLandZone(iTMDTeam, tTMDZoneTeamData[M28Map.reftUnitsWantingTMD], true)
     end
@@ -1024,7 +1001,7 @@ function AlliedTMDFirstRecorded(iTeam, oTMD)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oTMD '..oTMD.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTMD)..' has been identified, will reecord if are any enemy TML, is table of enemy TML empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyTML]))) end
 
     if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyTML]) == false then
-        if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+        if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
             local aiBrain = M28Team.GetFirstActiveM28Brain(iTeam)
             if aiBrain then
                 local tUnitsToProtect = aiBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryProtectFromTML, oTMD:GetPosition(), iTMLMissileRange + 20, 'Ally')
@@ -1276,14 +1253,14 @@ function RecordIfUnitsWantTMDCoverageAgainstLandZone(iTeam, tUnits, bCalledDueTo
                     iUnitPlateau, iUnitLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(oUnit:GetPosition())
                     if iUnitLandZone > 0 then
                         local tLZTeamData = M28Map.tAllPlateaus[iUnitPlateau][M28Map.subrefPlateauLandZones][iUnitLandZone][M28Map.subrefLZTeamData][iTeam]
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want TMD for this unit, iUnitPlateau='..(iUnitPlateau or 'nil')..'; iUnitLandZone='..(iUnitLandZone or 'nil')..'; is table of LZ units wanting TMD empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftUnitsWantingTMD]))) end
-                        if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftUnitsWantingTMD]) == false then
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want TMD for this unit, iUnitPlateau='..(iUnitPlateau or 'nil')..'; iUnitLandZone='..(iUnitLandZone or 'nil')..'; is table of LZ units wanting TMD empty='..tostring(((tLZTeamData[M28Map.reftUnitsWantingTMD]) == nil or next(tLZTeamData[M28Map.reftUnitsWantingTMD]) == nil))) end
+                        if ((tLZTeamData[M28Map.reftUnitsWantingTMD]) ~= nil and next(tLZTeamData[M28Map.reftUnitsWantingTMD]) ~= nil) then
                             --Remove htis unit from the list of units wanting TMD
                             for iRecordedUnit, oRecordedUnit in tLZTeamData[M28Map.reftUnitsWantingTMD] do
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oRecordedUnit='..oRecordedUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oRecordedUnit)) end
                                 if oRecordedUnit == oUnit then
                                     table.remove(tLZTeamData[M28Map.reftUnitsWantingTMD], iRecordedUnit)
-                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have removed from units wanting TMD in zone, is table of units wanting TMD empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftUnitsWantingTMD]))) end
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have removed from units wanting TMD in zone, is table of units wanting TMD empty='..tostring(((tLZTeamData[M28Map.reftUnitsWantingTMD]) == nil or next(tLZTeamData[M28Map.reftUnitsWantingTMD]) == nil))) end
                                     break
                                 end
                             end
@@ -1303,7 +1280,7 @@ function UpdateLZUnitsWantingTMDForUnitDeath(oUnit)
         local iTeam = oUnit:GetAIBrain().M28AITeam
         local tLZTeamData = M28Map.tAllPlateaus[iUnitPlateau][M28Map.subrefPlateauLandZones][iUnitLandZone][M28Map.subrefLZTeamData][iTeam]
         --Remove all dead units from the table (not just this one) as extra redundancy
-        if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftUnitsWantingTMD]) == false then
+        if ((tLZTeamData[M28Map.reftUnitsWantingTMD]) ~= nil and next(tLZTeamData[M28Map.reftUnitsWantingTMD]) ~= nil) then
             local iRevisedIndex = 1
             local iTableSize = table.getn(tLZTeamData[M28Map.reftUnitsWantingTMD])
 
@@ -1705,7 +1682,7 @@ function OnMexDeath(tUnitPosition, sUnitRef, sLifetimeCount, iOwnerArmyIndex, bM
             end
         end
         if bDebugMessages == true then
-            if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) then LOG(sFunctionRef..': tLZOrWZData[M28Map.subrefMexUnbuiltLocations] after update is empty')
+            if ((tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) == nil or next(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) == nil) then LOG(sFunctionRef..': tLZOrWZData[M28Map.subrefMexUnbuiltLocations] after update is empty')
             else LOG(sFunctionRef..': tLZOrWZData[M28Map.subrefMexUnbuiltLocations] after update has a size '..table.getn(tLZOrWZData[M28Map.subrefMexUnbuiltLocations])..', table='..repru(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]))
             end
         end
@@ -1737,7 +1714,7 @@ function OnMexDeath(tUnitPosition, sUnitRef, sLifetimeCount, iOwnerArmyIndex, bM
             if bDebugMessages == true then
                 local iUpgradingMexCount=0
                 local iDeadUpgradingMexCount = 0
-                if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == false then
+                if ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil) then
                     iUpgradingMexCount = table.getn(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes])
                     for iUpgradingMex, oUpgradingMex in M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes] do
                         if not(M28UnitInfo.IsUnitValid(oUpgradingMex)) then iDeadUpgradingMexCount = iDeadUpgradingMexCount + 1 end
@@ -1770,7 +1747,7 @@ function OnMexConstructionCompleted(oUnit)
         if bDebugMessages == true then
             local iUpgradingMexCount=0
             local iDeadUpgradingMexCount = 0
-            if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == false then iUpgradingMexCount = table.getn(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) end
+            if ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil) then iUpgradingMexCount = table.getn(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) end
             for iUpgradingMex, oUpgradingMex in M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes] do
                 if not(M28UnitInfo.IsUnitValid(oUpgradingMex)) then iDeadUpgradingMexCount = iDeadUpgradingMexCount + 1
                 end
@@ -1821,9 +1798,9 @@ function OnMexConstructionStarted(oUnit)
         tMexLocations = tLZOrWZData[M28Map.subrefLZOrWZMexLocations]
     end
 
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': The time is '..GetGameTimeSeconds()..'; Have just started construction for unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iPlateau='..(iPlateau or 'nil')..'; iLandZone='..(iLandZone or 'nil')..'; iWaterZone='..(iWaterZone or 'nil')..'; Is M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]))..'; Unit position='..repru(oUnit:GetPosition())..'; Unit brain='..oUnit:GetAIBrain().Nickname..'; on team '..(oUnit:GetAIBrain().M28Team or 'nil')..'; % complete='..oUnit:GetFractionComplete()) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': The time is '..GetGameTimeSeconds()..'; Have just started construction for unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iPlateau='..(iPlateau or 'nil')..'; iLandZone='..(iLandZone or 'nil')..'; iWaterZone='..(iWaterZone or 'nil')..'; Is M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) empty='..tostring(((tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) == nil or next(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) == nil))..'; Unit position='..repru(oUnit:GetPosition())..'; Unit brain='..oUnit:GetAIBrain().Nickname..'; on team '..(oUnit:GetAIBrain().M28Team or 'nil')..'; % complete='..oUnit:GetFractionComplete()) end
     local bFoundMexLocation = false
-    if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) == false then
+    if ((tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) ~= nil and next(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) ~= nil) then
         --Find the closest mex location in the zone
         local tClosestMexLocation
         local iClosestMexLocation = 2.1 --no point considering mexes further away
@@ -1866,33 +1843,6 @@ function OnMexConstructionStarted(oUnit)
             M28Utilities.ErrorHandler('Couldnt find a mex location close enough')
         end
         --Old code - had issues with this sometimes where e.g. would have a table that with reprs showed as only having 1 entry, but it actually had 2 and were identical
-        --[[for iMexLocation, tMexLocation in tLZOrWZData[M28Map.subrefMexUnbuiltLocations] do
-            --Old code commented out below caused issues on maps like sludge:
-            --if M28Utilities.GetDistanceBetweenPositions(tMexLocation, oUnit:GetPosition()) <= 2 then
-            --Replaced with the following:
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering tMexLocation='..repru(tMexLocation)..'; compared with Unit position '..repru(oUnit:GetPosition())) end
-            if math.abs(tMexLocation[1] - oUnit:GetPosition()[1]) < 1 and math.abs(tMexLocation[3] - oUnit:GetPosition()[3]) < 1 then
-                if bDebugMessages == true then
-                    LOG(sFunctionRef..': Have built a mex within 1 of a mex location so will treat this mex location as no longer available. iMexLocation='..iMexLocation)
-                    M28Utilities.DrawLocation(tMexLocation, 2)
-                end
-                bFoundMexLocation = true
-                iLocationToRemove = iMexLocation
-                break
-            end
-        end
-        if iLocationToRemove then
-            local vRemoved = table.remove(tLZOrWZData[M28Map.subrefMexUnbuiltLocations], iLocationToRemove)
-            local iSizeAfter
-            if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefMexUnbuiltLocations]) then iSizeAfter = 0
-            else iSizeAfter = table.getn(tLZOrWZData[M28Map.subrefMexUnbuiltLocations])
-            end
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tLZOrWZData[M28Map.subrefMexUnbuiltLocations] after removal='..repru(tLZOrWZData[M28Map.subrefMexUnbuiltLocations])..'; vRemoved='..reprs(vRemoved)..'; iSizeBefore='..iSizeBefore..'; iSizeAfter='..iSizeAfter) end
-        end
-        if iSizeAfter >= iSizeBefore then
-            --Backup for strange case where table.remove would remove a table but the table would still remain
-
-        end--]]
     end
     if not(bFoundMexLocation) then
         --Is the reason we cant find any unbuilt locations because a mex is being upgraded? Doing a reprs of a mex being upgraded, CanTakeDamage was false and IsUpgrade was true, so use these to check
@@ -2584,8 +2534,8 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                             local iCurUnitPlateauOrZero, iCurUnitZone
                             local toClosestEnemyUntisByPlateauAndZone = {}
 
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering priority enemy land threats near our base, is table of enemy land experimenatls empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]))) end
-                            if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == false then
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering priority enemy land threats near our base, is table of enemy land experimenatls empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil or next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil))) end
+                            if ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil) then
                                 for iUnit, oUnit in  M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals] do
                                     if M28UnitInfo.IsUnitValid(oUnit) then
                                         iCurUnitPlateauOrZero, iCurUnitZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oUnit:GetPosition())
@@ -3084,7 +3034,7 @@ end
 
 function GetHighestNukeTargetValue(tLZOrWZData, tLZOrWZTeamData, iTeam)
     --Refresh list if havent calcualted before or SMD has been refreshed; returns highest value target
-    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+    if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
         local aiBrain = M28Team.GetFirstActiveM28Brain(iTeam)
         if aiBrain then
             local iBestValue = 0
@@ -3405,7 +3355,7 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
 
             local function ZoneHasStaticValuableArtiTargets(iPlateauOrZero, iLZOrWZ)
                 local tAltLZOrWZData, tAltLZOrWZTeamData = GetZoneDataForArtiTargeting(iPlateauOrZero, iLZOrWZ)
-                if not(tAltLZOrWZData and tAltLZOrWZTeamData) or M28Utilities.IsTableEmpty(tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits]) then
+                if not(tAltLZOrWZData and tAltLZOrWZTeamData) or ((tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil) then
                     return false
                 end
                 return M28Utilities.IsTableEmpty(EntityCategoryFilterDown(tStaticValuableArtiTargets, tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits])) == false
@@ -3626,8 +3576,8 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
                 local iBestCurValue = 0
                 local oBestUnitTarget
                 tAltLZOrWZData, tAltLZOrWZTeamData = GetZoneDataForArtiTargeting(iPlateauOrZero, iLZOrWZ)
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering best target in plateau '..iPlateauOrZero..'; Zone '..iLZOrWZ..'; Is table of enemy units empty='..tostring(M28Utilities.IsTableEmpty(tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits]))) end
-                if M28Utilities.IsTableEmpty(tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering best target in plateau '..iPlateauOrZero..'; Zone '..iLZOrWZ..'; Is table of enemy units empty='..tostring(((tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil))) end
+                if ((tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                     local tPriorityUnits
                     local iMaxTargetsPerZone = 25
                     local bDontConsiderIfUnderwater = true
@@ -4824,7 +4774,7 @@ function ConsiderManualT2ArtiTarget(oArti, oOptionalWeapon, iOptionalDelaySecond
                 UpdateClosestUnit(tLZTeamData[M28Map.subrefoNearbyEnemyLongRangeDFThreats])
             end
 
-            if not(oClosestTargetOfInterest) and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == false then
+            if not(oClosestTargetOfInterest) and ((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil) then
                 --Enemy has t2 arti nearby so consider groundfiring units unless they have a fatboy nearby
                 UpdateClosestUnit(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits])
             end
@@ -5274,7 +5224,7 @@ function MonitorSACUShieldsForCycling(tTableRef, iTeam, iLandZone, iTemplateRef)
                     if iCurDistToArtiMidpoint >= 6 and not(oShield:IsUnitState('Upgrading')) and iCurDistToArtiMidpoint >= (oShield.MyShield.Size or 20) * 0.4 - 1 and (iCurHealth > 0 or iCurDistToArtiMidpoint > (oShield.MyShield.Size or 20) * 0.5) then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Moving oShield='..oShield.UnitId..M28UnitInfo.GetUnitLifetimeCount(oShield)..' to arti midpoint, artimidpoint='..repru(tArtiMidpoint)..'; is oShield valid='..tostring(M28UnitInfo.IsUnitValid(oShield))) end
                         M28Orders.IssueTrackedMove(oShield, tArtiMidpoint, 2, false, 'ShSCUMvToMd', true)
-                        M28Micro.TrackTemporaryUnitMicro(oShield, 5)
+                        import('/mods/M28AI/lua/AI/M28Micro.lua').TrackTemporaryUnitMicro(oShield, 5)
                     end
 
                     if iCurHealth > 0 then
@@ -6195,7 +6145,7 @@ function ConsiderGettingPreemptiveTMD(oPD)
     if M28UnitInfo.IsUnitValid(oPD) then
         local iTeam = oPD:GetAIBrain().M28Team
         local tLZData, tLZTeamData = M28Map.GetLandOrWaterZoneData(oPD:GetPosition(), true, iTeam)
-        if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+        if ((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
             local tFriendlyT2PlusPD = EntityCategoryFilterDown(M28UnitInfo.refCategoryT2PlusPD, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             if M28Utilities.IsTableEmpty(tFriendlyT2PlusPD) == false then
                 local iPDInZone = 0
@@ -6211,7 +6161,7 @@ function ConsiderGettingPreemptiveTMD(oPD)
                     local bEnemyFixedTMLKnown = M28Conditions.IsTableOfUnitsStillValid(M28Team.tTeamData[iTeam][M28Team.reftEnemyTML])
                     local bEnemyTMLKnown = bEnemyMobileTMLKnown or bEnemyFixedTMLKnown
                     local bLikelyEnemyTML = bEnemyTMLKnown or (M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyGroundTech] or 0) >= 2
-                    local bLongRangeThreat = (tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] or 0) >= 600 or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == false
+                    local bLongRangeThreat = (tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] or 0) >= 600 or ((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil)
                     local bGroundPressure = tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]
                             or (tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) >= 200
                             or (tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) >= 250
@@ -6526,7 +6476,7 @@ function GEMobileShieldTeleDefence(oTeleportingUnit, tTeleportDestination, iTeam
                         if oShield[M28UnitInfo.refbShieldIsDisabled] then
                             M28UnitInfo.EnableUnitShield(oShield)
                         end
-                        M28Micro.EnableUnitMicroUntilManuallyTurnOff(oShield)
+                        import('/mods/M28AI/lua/AI/M28Micro.lua').EnableUnitMicroUntilManuallyTurnOff(oShield)
                     end
                     local iCurDistToTeleport, iMinDistWanted, iCurAngleToShieldTarget
                     local iTimeWaited = 0
@@ -6589,7 +6539,7 @@ function UpgradeShieldsCoveringSMD(iTeam)
     while M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy] do
         WaitSeconds(5)
     end
-    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+    if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
         for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
             local toSMD = oBrain:GetListOfUnits(M28UnitInfo.refCategorySMD, false, true)
             local toUpgradingShieldsByEntityId = {}

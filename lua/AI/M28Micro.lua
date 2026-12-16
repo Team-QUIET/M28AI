@@ -14,11 +14,9 @@ local M28ACU = import('/mods/M28AI/lua/AI/M28ACU.lua')
 local M28Economy = import('/mods/M28AI/lua/AI/M28Economy.lua')
 local XZDist = import('/lua/utilities.lua').XZDistanceTwoVectors
 local M28Team = import('/mods/M28AI/lua/AI/M28Team.lua')
-local M28Overseer = import('/mods/M28AI/lua/AI/M28Overseer.lua')
 local M28Air = import('/mods/M28AI/lua/AI/M28Air.lua')
 local NavUtils = M28Utilities.NavUtils
 local M28Land = import('/mods/M28AI/lua/AI/M28Land.lua')
-local M28Building = import('/mods/M28AI/lua/AI/M28Building.lua')
 
 _m28Cat = false
 function _m28InitCat()
@@ -2147,7 +2145,7 @@ function MonitorNukeTargetForNukeWeHaveIntelOf(oProjectile, oLauncher, iTeam, bE
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Outer ring='..repru(oProjectile.OuterRing)..'; Inner ring='..repru(oProjectile.InnerRing)..'; oLauncher='..(oLauncher.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oLauncher) or 'nil')) end
             --Record in friendly nuke table
             local tTarget = oProjectile:GetCurrentTargetPosition()
-            ForkThread(M28Building.RecordNukeTarget, iTeam, tTarget)
+            ForkThread(import('/mods/M28AI/lua/AI/M28Building.lua').RecordNukeTarget, iTeam, tTarget)
             local iSearchArea = math.min((oProjectile.OuterRing.Radius or 50), math.max(56, (oProjectile.InnerRing.Radius or 35) + 15)) + 4
             local iCategoriesToSearch = (_m28Cat and _m28Cat[22] or _m28InitCat and _m28InitCat()[22] or (M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryMobileLand * categories.TECH3 + M28UnitInfo.refCategoryAllNavy * categories.MOBILE - categories.TECH1 + categories.COMMAND + categories.SUBCOMMANDER))
             local iSpeed = (oProjectile.Blueprint.Physics.MaxSpeed or 10)
@@ -2198,9 +2196,9 @@ function MonitorEnemyNukeForIntel(oProjectile, iTeam)
                 local tCurLZData, tCurLZTeamData = M28Map.GetLandOrWaterZoneData(oProjectile:GetPosition(), true, iTeam)
                 if bDebugMessages == true then
                     local iPlateauOrZero, iLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oProjectile:GetPosition())
-                    LOG(sFunctionRef..': Considering if we have units in the zone where the missile is, iPlateauOrZero='..(iPlateauOrZero or 'nil')..'; iLandOrWaterZone='..(iLandOrWaterZone or 'nil')..'; is table of units empty='..tostring(M28Utilities.IsTableEmpty(tCurLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))..'; Time='..GetGameTimeSeconds())
+                    LOG(sFunctionRef..': Considering if we have units in the zone where the missile is, iPlateauOrZero='..(iPlateauOrZero or 'nil')..'; iLandOrWaterZone='..(iLandOrWaterZone or 'nil')..'; is table of units empty='..tostring(((tCurLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tCurLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil))..'; Time='..GetGameTimeSeconds())
                 end
-                if M28Utilities.IsTableEmpty(tCurLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                if ((tCurLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tCurLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
                     local tCurMissilePosition = oProjectile:GetPosition()
                     for iUnit, oUnit in tCurLZTeamData[M28Map.subreftoLZOrWZAlliedUnits] do
                         if M28UnitInfo.IsUnitValid(oUnit) then
@@ -2405,38 +2403,6 @@ function T1OrT3HoverBombTarget(oBomber, oTarget, bDontAdjustMicroFlag, bContinue
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of hover bomb code, is bomber valid='..tostring(M28UnitInfo.IsUnitValid(oBomber))..'; Is target valid='..tostring(M28UnitInfo.IsUnitValid(oTarget))..'; Time='..GetGameTimeSeconds()) end
 end
 
-function SuicideExperimentalIntoEnemyACU(oUnit, oClosestACUNearUnit)
-    local sFunctionRef = 'SuicideExperimentalIntoEnemyACU'
-    local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMicro, sFunctionRef)
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, oUnit='..(oUnit.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnit) or 'nil')..'; Is unit valid='..tostring(M28UnitInfo.IsUnitValid(oUnit))..'; Time='..GetGameTimeSeconds()) end
-    if M28UnitInfo.IsUnitValid(oUnit) and M28UnitInfo.IsUnitValid(oClosestACUNearUnit) and not(oUnit[M28UnitInfo.refbSpecialMicroActive]) then
-        EnableUnitMicroUntilManuallyTurnOff(oUnit, false)
-        --Set weapon prioritisation
-        M28UnitInfo.SetUnitWeaponTargetPriorities(oUnit, M28UnitInfo.refWeaponPriorityExpSnipeACU, false)
-        local iCurDist
-        local bLastOrderWasManualAttack
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to start main loop, oUnit (experimental)='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' owned by brain '..oUnit:GetAIBrain().Nickname..'; oClosestACUNearUnit='..oClosestACUNearUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestACUNearUnit)..' owned by '..oClosestACUNearUnit:GetAIBrain().Nickname..'; Dist between them='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestACUNearUnit:GetPosition())) end
-        while M28UnitInfo.IsUnitValid(oUnit) and M28UnitInfo.IsUnitValid(oClosestACUNearUnit) and not(oClosestACUNearUnit:IsUnitState('Attached')) and not(M28UnitInfo.IsUnitUnderwater(oClosestACUNearUnit)) do
-            --Move towards the ACU
-            iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestACUNearUnit:GetPosition())
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' owned by '..oUnit:GetAIBrain().Nickname..'; iCurDist='..iCurDist..'; bLastOrderWasManualAttack='..tostring(bLastOrderWasManualAttack)..'; Will do attack move intead of manual attack this time='..tostring(iCurDist >= 8 or (iCurDist >= 5 and not(bLastOrderWasManualAttack)))..'; Time='..GetGameTimeSeconds()) end
-            if iCurDist >= 8 or (iCurDist >= 5 and not(bLastOrderWasManualAttack)) then
-                M28Orders.IssueTrackedMove(oUnit, oClosestACUNearUnit:GetPosition(), 0.5, false, 'ExpKACUM', true)
-                bLastOrderWasManualAttack = false
-            else
-                --Manual attack
-                bLastOrderWasManualAttack = true
-                M28Orders.IssueTrackedAttack(oUnit, oClosestACUNearUnit, false, 'ExpKACUA', true)
-            end
-            WaitSeconds(1)
-        end
-        if M28UnitInfo.IsUnitValid(oUnit) then
-            oUnit[M28UnitInfo.refbSpecialMicroActive] = false
-            --Use megalith weapon prioritisation as a proxy for what we are likely to want
-            M28UnitInfo.SetUnitWeaponTargetPriorities(oUnit, M28UnitInfo.refWeaponPriorityMegalith, false)
-        end
-    end
-end
 
 function ConsiderAllInLandPushOnACU(aiBrain, oACU)
     local sFunctionRef = 'ConsiderAllInLandPushOnACU'
@@ -2463,18 +2429,18 @@ function ConsiderAllInLandPushOnACU(aiBrain, oACU)
                             local tACULZData = M28Map.tAllPlateaus[iACUPlateau][M28Map.subrefPlateauLandZones][iACULandZone]
                             local tACULZTeamData = tACULZData[M28Map.subrefLZTeamData][iTeam]
                             local toNearbyEnemies = {}
-                            if M28Utilities.IsTableEmpty( tACULZTeamData[M28Map.reftoNearestDFEnemies]) == false then
+                            if ((tACULZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil and next(tACULZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil) then
                                 for iEnemy, oEnemy in tACULZTeamData[M28Map.reftoNearestDFEnemies] do
                                     if not(oEnemy.Dead) and oEnemy[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2] == iACULandZone and M28Utilities.GetDistanceBetweenPositions(oEnemy:GetPosition(), oACU:GetPosition()) - oEnemy[M28UnitInfo.refiDFRange] <= 60 then
                                         table.insert(toNearbyEnemies, oEnemy)
                                     end
                                 end
                             end
-                            if M28Utilities.IsTableEmpty(tACULZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                            if ((tACULZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tACULZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                                 for _, iAdjLZ in tACULZData[M28Map.subrefLZAdjacentLandZones] do
                                     local tAdjLZData = M28Map.tAllPlateaus[iACUPlateau][M28Map.subrefPlateauLandZones][iAdjLZ]
                                     local tAdjLZTeamData = tAdjLZData[M28Map.subrefLZTeamData][iTeam]
-                                    if M28Utilities.IsTableEmpty( tAdjLZTeamData[M28Map.reftoNearestDFEnemies]) == false then
+                                    if ((tAdjLZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil and next(tAdjLZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil) then
                                         for iEnemy, oEnemy in tAdjLZTeamData[M28Map.reftoNearestDFEnemies] do
                                             if not(oEnemy.Dead) and oEnemy[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2] == iACULandZone and M28Utilities.GetDistanceBetweenPositions(oEnemy:GetPosition(), oACU:GetPosition()) - (oEnemy[M28UnitInfo.refiDFRange] or 0) <= 60 then
                                                 table.insert(toNearbyEnemies, oEnemy)

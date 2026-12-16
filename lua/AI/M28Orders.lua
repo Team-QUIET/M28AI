@@ -639,28 +639,6 @@ function IssueTrackedOvercharge(oUnit, oOrderTarget, bAddToExistingQueue, sOptio
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
             oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
             --Tried adding in bForcedReissue logic to combat QUIET bug where overcharge order doesnt complete, but gave up as doing oWeapon:GetCurrentTarget() failed to return anything when the ACU was moving towards the OC target while firing its gun at other units
-            --[[if bForcedReissue then
-                LOG('TEMPCODE Issuing original OC for oUnit with owner '..oUnit:GetAIBrain().Nickname..'; Unit facing direction='..M28UnitInfo.GetUnitFacingAngle(oUnit)..'; Angle to OC target='..M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), oOrderTarget:GetPosition()))
-                local iWeaponCount = oUnit:GetWeaponCount()
-                for iWeapon = 1, iWeaponCount do
-                    local oWeapon = oUnit:GetWeapon(iWeapon)
-                    if oWeapon.GetCurrentTarget then
-                        local oCurTarget = oWeapon:GetCurrentTarget()
-                        LOG('TEMPCODE: Cur weapon target='..(oCurTarget.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oCurTarget) or 'nil')..'; with combat range='..(oCurTarget[M28UnitInfo.refiCombatRange] or 'nil'))
-                        if M28UnitInfo.IsUnitValid(oCurTarget) and (oCurTarget[M28UnitInfo.refiCombatRange] or 0) > 0 then
-                            local iAngleToCurTarget = M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), oCurTarget:GetPosition())
-                            LOG('TEMPCODE: Angle dif='..M28Utilities.GetAngleDifference(iAngleToCurTarget, M28UnitInfo.GetUnitFacingAngle(oUnit)))
-                            if M28Utilities.GetAngleDifference(iAngleToCurTarget, M28UnitInfo.GetUnitFacingAngle(oUnit)) >= 10 then
-                                oOrderTarget = oCurTarget
-                                LOG('TEMPCODE changing order target to be oCurTarget')
-                                break
-                            else
-                                break
-                            end
-                        end
-                    end
-                end
-            end--]]
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderOvercharge, [subrefoOrderUnitTarget] = oOrderTarget})
             IssueOverCharge({oUnit}, oOrderTarget)
             --if oUnit[M28UnitInfo.refiFailedOCCount] then oUnit[M28UnitInfo.refiFailedOCCount] = 0 end
@@ -1116,20 +1094,6 @@ function IssueTrackedEnhancement(oUnit, sUpgradeRef, bAddToExistingQueue, sOptio
     end
 end
 
-function DestroyUnitAfterDelay(oUnit, iSecondsToWait)
-    if bDontConsiderCombinedArmy or oUnit.M28Active then
-        local sFunctionRef = 'DestroyUnitAfterDelay'
-        local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOrders, sFunctionRef)
-
-
-        WaitSeconds(1)
-        if M28UnitInfo.IsUnitValid(oUnit) then
-
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Failed to kill unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' with unit state '..M28UnitInfo.GetUnitState(oUnit)) end
-            oUnit:DestroyUnit(0)
-        end
-    end
-end
 
 function IssueTrackedKillUnit(oUnit)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
@@ -1148,42 +1112,6 @@ function IssueTrackedKillUnit(oUnit)
     end
 end
 
---[[function IssueTrackedOrder(oUnit, iOrderType, tOrderPosition, oOrderTarget, sOrderBlueprint)
---Decided not to implement below as hopefully using separate functions should be better performance wise, and also issueformmove and aggressive move will require a table of units instead of individual units if they ever get implemented
-    --tOrderPosition - this should only be completed if it is requried for the order
-    if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-    oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
-    table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = iOrderType, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}, [subrefoOrderUnitTarget] = oOrderTarget, [subrefsOrderBlueprint] = sOrderBlueprint})
-    if iOrderType == refiOrderIssueMove then
-        IssueMove({oUnit}, tOrderPosition)
-    elseif iOrderType == refiOrderIssueAggressiveMove then
-        IssueAggressiveMove({oUnit}, tOrderPosition)
-    elseif iOrderType == refiOrderIssueBuild then
-        IssueBuildMobile({oUnit}, tOrderPosition, sOrderBlueprint, {})
-    elseif iOrderType == refiOrderIssueReclaim then
-        IssueReclaim({oUnit}, oOrderTarget)
-    elseif iOrderType == refiOrderIssueAttack then
-        IssueAttack({oUnit}, oOrderTarget)
-    elseif iOrderType == refiOrderIssueGroundAttack then
-        IssueAttack({oUnit}, tOrderPosition)
-    elseif iOrderType == refiOrderIssueGuard then
-        IssueGuard({oUnit}, oOrderTarget)
-    elseif iOrderType == refiOrderIssueFormMove then
-        IssueFormMove({oUnit}, tOrderPosition)
-    elseif iOrderType == refiOrderIssueAggressiveFormMove then
-        IssueFormAggressiveMove({oUnit}, tOrderPosition)
-    elseif iOrderType == refiOrderIssueRepair then
-        IssueRepair({oUnit}, oOrderTarget)
-    elseif iOrderType == refiOrderOvercharge then
-        IssueOvercharge({oUnit}, oOrderTarget)
-    elseif iOrderType == refiOrderUpgrade then
-        IssueScript({oUnit}, {TaskName = 'EnhanceTask', Enhancement = sOrderBlueprint})
-    elseif iOrderType == refiOrderTransportLoad then
-        IssueTransportLoad({oUnit}, oOrderTarget) --oUnit is e.g. the engineer, oOrderTarget is the transport it should bel oaded onto
-    elseif iOrderType == refiOrderIssueGroundAttack then
-        IssueTransportUnload({oUnit}, tOrderPosition) --e.g. oUnit is the transport
-    end
-end--]]
 
 function ClearAnyRepairingUnits(oUnitBeingRepaired)
     if bDontConsiderCombinedArmy or oUnitBeingRepaired.M28Active then

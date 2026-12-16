@@ -11,8 +11,6 @@ local M28Conditions = import('/mods/M28AI/lua/AI/M28Conditions.lua')
 local M28Team = import('/mods/M28AI/lua/AI/M28Team.lua')
 local M28Logic = import('/mods/M28AI/lua/AI/M28Logic.lua')
 local M28Overseer = import('/mods/M28AI/lua/AI/M28Overseer.lua')
-local M28Chat = import('/mods/M28AI/lua/AI/M28Chat.lua')
-local M28Land = import('/mods/M28AI/lua/AI/M28Land.lua')
 local M28ACU = import('/mods/M28AI/lua/AI/M28ACU.lua')
 local M28UnitInfo = import('/mods/M28AI/lua/AI/M28UnitInfo.lua')
 local M28Config = import('/mods/M28AI/lua/M28Config.lua')
@@ -684,7 +682,7 @@ function GetPathingOverridePlateauAndLandZone(tPosition, bOptionalShouldBePathab
     if bOptionalShouldBePathable then
         if oOptionalPathingUnit then
             --if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No plateau for a unit that should be pathable, tPosition='..repru(tPosition)..'; bOptionalShouldBePathable='..tostring(bOptionalShouldBePathable)..'; oOptionalPathingUnit='..oOptionalPathingUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oOptionalPathingUnit)..'; oOptionalPathingUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam]='..repru(oOptionalPathingUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam])..'; Unit state='..M28UnitInfo.GetUnitState(oOptionalPathingUnit)..'; iMapWaterHeight='..iMapWaterHeight..'; about to run ConsiderAddingPlateauOverrideForUnit')
-            if M28Land.ConsiderAddingPlateauOverrideForUnit(oOptionalPathingUnit) then
+            if import('/mods/M28AI/lua/AI/M28Land.lua').ConsiderAddingPlateauOverrideForUnit(oOptionalPathingUnit) then
                 if tPathingPlateauAndLZOverride[iX] then
                     local iZ = math.floor(tPosition[3])
                     if tPathingPlateauAndLZOverride[iX][iZ] then
@@ -696,76 +694,6 @@ function GetPathingOverridePlateauAndLandZone(tPosition, bOptionalShouldBePathab
         else
             --We think this locatino should be pathable, but lack a unit; will do a search in a small grid around the target for a valid land or water zone
             --Below was copied and started modifying from the main logic fr if there is a unit, as was plannign on having this as an alterantve option; left commented out code below in case return to this
-            --[[local iDistAdjust, iPossiblePlateau, iPossibleLZ
-            for iBaseAdjust = 1, 1 do
-                iDistAdjust = math.max(2, iLandZoneSegmentSize) * iBaseAdjust
-                local tLocationAdjust = {{-iDistAdjust,0}, {-iDistAdjust, -iDistAdjust}, {-iDistAdjust, iDistAdjust}, {0, -iDistAdjust}, {0, iDistAdjust}, {iDistAdjust, -iDistAdjust}, {iDistAdjust, 0}, {iDistAdjust,iDistAdjust}}
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will look in a box around the unit to see if can find a valid plateau and zone, iDistAdjust='..iDistAdjust) end
-                for iEntry, tAdjustXZ in tLocationAdjust do
-                    iPossiblePlateau, iPossibleLZ = GetPlateauAndLandZoneReferenceFromPosition({ tPosition[1] + tAdjustXZ[1], tPosition[2], tPosition[3] + tAdjustXZ[2] })
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering tPosition='..repru(tPosition)..'; tAdjustXZ='..repru(tAdjustXZ)..'; iPossiblePlateau='..(iPossiblePlateau or 'nil')..'; iPossibleLZ='..(iPossibleLZ or 'nil')..'; NavUtils plateau for this position='..(NavUtils.GetLabel(refPathingTypeHover, { tPosition[1] + tAdjustXZ[1], tPosition[2], tPosition[3] + tAdjustXZ[2] }) or 'nil')) end
-                    if (iPossiblePlateau or 0) > 0 and (iPossibleLZ or 0) > 0 and tAllPlateaus[iPossiblePlateau][subrefPlateauLandZones][iPossibleLZ] then
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'Found a plateau override for oUnit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' at position '..repru(oUnit:GetPosition())..' and tAdjustXZ='..repru(tAdjustXZ)) end
-                        bFoundAlternative = true
-                        AddLocationToPlateauExceptions(oUnit:GetPosition(), iPossiblePlateau, iPossibleLZ)
-                        break
-                    end
-                end
-                if not(bFoundAlternative) then
-                    --Try in a 1x1 box around the unit to see if we can find a plateau that is land pathable, and if so, see if we can path to a land zone, and if so then update to record this as the closest land zone
-                    iDistAdjust = 1
-                    tLocationAdjust = {{0,0}, {-iDistAdjust,0}, {-iDistAdjust, -iDistAdjust}, {-iDistAdjust, iDistAdjust}, {0, -iDistAdjust}, {0, iDistAdjust}, {iDistAdjust, -iDistAdjust}, {iDistAdjust, 0}, {iDistAdjust,iDistAdjust}}
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will look in a smaller radius box around the unit to see if can find a valid plateau, iDistAdjust='..iDistAdjust) end
-                    for iEntry, tAdjustXZ in tLocationAdjust do
-                        local tAltLocation = { tPosition[1] + tAdjustXZ[1], tPosition[2], tPosition[3] + tAdjustXZ[2] }
-                        iPossiblePlateau = NavUtils.GetLabel(refPathingTypeHover, tAltLocation)
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering tAltLocation='..repru(tAltLocation)..'; iPossiblePlateau='..(iPossiblePlateau or 'nil')..'; iPossibleLZ='..(iPossibleLZ or 'nil')..'; NavUtils land pathing label='..(NavUtils.GetLabel(refPathingTypeLand, tAltLocation) or 'nil')..'; Is table of land zones for this plateau empty='..tostring(M28Utilities.IsTableEmpty(tAllPlateaus[iPossiblePlateau][subrefPlateauLandZones]))) end
-                        if (iPossiblePlateau or 0) > 0 and (NavUtils.GetLabel(refPathingTypeLand, tAltLocation) or 0) > 0 then
-                            --We have a plateau, but dont have a land zone for this position even though it is pathable by land - is there a land zone for this plateau nearby that can path here?
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering nearby LZs that might be able to path here, is table of LZs empty for plateau '..iPossiblePlateau..' = '..tostring(M28Utilities.IsTableEmpty(tAllPlateaus[iPossiblePlateau][subrefPlateauLandZones]))) end
-                            if M28Utilities.IsTableEmpty(tAllPlateaus[iPossiblePlateau][subrefPlateauLandZones]) == false then
-                                local iClosestLZDist = 100000
-                                local iClosestUnpathableLZDist = 100000
-                                local iClosestUnpathableLZRef
-                                local iCurLZDist
-                                for iLandZone, tAltLZData in tAllPlateaus[iPossiblePlateau][subrefPlateauLandZones] do
-                                    iCurLZDist = M28Utilities.GetDistanceBetweenPositions(tAltLocation, tAllPlateaus[iPossiblePlateau][subrefPlateauLandZones][iLandZone][subrefMidpoint])
-
-                                    if iCurLZDist < iClosestLZDist then
-                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Can we path from alt location to midpoint of land zone '..iLandZone..' with iCurLZDist='..iCurLZDist..'='..tostring(NavUtils.CanPathTo(refPathingTypeLand, tAltLocation, tAllPlateaus[iPossiblePlateau][subrefPlateauLandZones][subrefMidpoint]))) end
-                                        if NavUtils.CanPathTo(refPathingTypeLand, tAltLocation, tAllPlateaus[iPossiblePlateau][subrefPlateauLandZones][subrefMidpoint]) then
-                                            if iCurLZDist < iClosestLZDist then
-                                                iClosestLZDist = iCurLZDist
-                                                iPossibleLZ = iLandZone
-                                            end
-                                        elseif not(iPossibleLZ) and iCurLZDist < iClosestUnpathableLZDist then
-                                            iClosestUnpathableLZDist = iCurLZDist
-                                            iClosestUnpathableLZRef = iLandZone
-                                        end
-                                    end
-                                end
-                                if not(iPossibleLZ) then
-                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Couldnt find any LZs that are actually pathable, closest unpaathable dist='..iClosestUnpathableLZDist..'; if this is within 50 then will use this') end
-                                    if iClosestUnpathableLZDist < 50 then
-                                        iPossibleLZ = iClosestUnpathableLZRef
-                                    end
-                                end
-                            end
-                        end
-                        if bDebugMessages == true then
-                            LOG(sFunctionRef..': Finsihed considering alternative entries in 1x1 box, iPossiblePlateau='..(iPossiblePlateau or 'nil')..'; iPossibleLZ='..(iPossibleLZ or 'nil')..'; If couldnt find anywhere will draw this units position in red; plateau if use hover pathing='..(NavUtils.GetLabel('Hover', oUnit:GetPosition()) or 'nil'))
-                            if not(iPossibleLZ) then M28Utilities.DrawLocation(oUnit:GetPosition(), 2) end
-                        end
-                        if (iPossiblePlateau or 0) > 0 and (iPossibleLZ or 0) > 0 then
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Identified a backup land zone override for oUnit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' at position '..repru(oUnit:GetPosition())..' and tAdjustXZ='..repru(tAdjustXZ)..'; will add to list of exceptions, iPossibleLZ='..(iPossibleLZ or 'nil')) end
-                            bFoundAlternative = true
-                            AddLocationToPlateauExceptions(oUnit:GetPosition(), iPossiblePlateau, iPossibleLZ)
-                            break
-                        end
-                    end
-                end
-                if bFoundAlternative then break end
-            end--]]
 
         end
     end
@@ -1045,7 +973,7 @@ function SetupPlayableAreaAndSegmentSizes(rCampaignPlayableAreaOverride)
                 M28Utilities.ErrorHandler('The map playable area is inconsistent, and is not currently supported by M28')
                 for iBrain, oBrain in ArmyBrains do
                     if oBrain.M28AI then
-                        M28Chat.SendMessage(oBrain, 'PlayableArea', 'M28 does not currently support this map as changes are required to either mapgen or FAF.  It is hoped that the map will be supported in the future', 0, 0, false, false)
+                        import('/mods/M28AI/lua/AI/M28Chat.lua').SendMessage(oBrain, 'PlayableArea', 'M28 does not currently support this map as changes are required to either mapgen or FAF.  It is hoped that the map will be supported in the future', 0, 0, false, false)
                         break
                     end
                 end
@@ -1126,12 +1054,6 @@ end
 ---@param sPathing string
 ---@param tLocation table
 ---@return number
-function GetSegmentGroupOfLocation(sPathing, tLocation)
-    --Included for backwards compatibility with M27 logic; better to use the below line directly
-    --Returns a reference number based on sPathing that groups areas based on whether they can path to each other (so if two locations have the same reference, they can path to each other)
-    --sPathing should be one of the refPathingType variables defined at the top of this file; tLocation is {x,y,z} format
-    return NavUtils.GetLabel(sPathing, tLocation)
-end
 
 local function RecordMexForPathingGroup(bCallingAgainForMexFreeMap)
     --Cycles through every mex on the map, and includes it in a table of mexes that is grouped by pathing type, so in future we can easily cycle through mexes for a particular pathing type
@@ -2255,27 +2177,6 @@ end
 ---@param iLandZone number
 ---@param iSegmentSearchRange number
 ---@param iDistanceCap number
-local function AssignNearbySegmentsToSameLandZone(iBaseSegmentX, iBaseSegmentZ, iSegmentSearchRange, iDistanceCap)
-    --Cycles through every segment within iSegmentSearchRange of the base segment X-Z value, and if the pathing distance is within the distance cap iDistanceCap then will assign it to the same land zone as the base segment X and Z
-    local sFunctionRef = 'AssignNearbySegmentsToSameLandZone'
-    local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-
-    local iLandZone = tLandZoneBySegment[iBaseSegmentX][iBaseSegmentZ]
-    local iCurTravelDist
-    local tBaseMidpoint = GetPositionFromPathingSegments(iBaseSegmentX, iBaseSegmentZ)
-    local iPlateau = NavUtils.GetTerrainLabel(refPathingTypeHover, tBaseMidpoint)
-    for iCurSegmentX = math.max(1, iBaseSegmentX - iSegmentSearchRange), math.min(iBaseSegmentX + iSegmentSearchRange, iMaxLandSegmentX), 1 do
-        for iCurSegmentZ = math.max(1, iBaseSegmentZ - iSegmentSearchRange), math.min(iBaseSegmentZ + iSegmentSearchRange, iMaxLandSegmentZ), 1 do
-            if not(tLandZoneBySegment[iCurSegmentX][iCurSegmentZ]) then
-                iCurTravelDist = M28Utilities.GetTravelDistanceBetweenPositions(GetPositionFromPathingSegments(iCurSegmentX, iCurSegmentZ), tBaseMidpoint)
-                if (iCurTravelDist or 100000) <= iDistanceCap then
-                    if not(tLandZoneBySegment[iCurSegmentX]) then tLandZoneBySegment[iCurSegmentX] = {} end
-                    RecordSegmentLandZone(iCurSegmentX, iCurSegmentZ, iPlateau, iLandZone)
-                end
-            end
-        end
-    end
-end
 
 local function AssignRemainingSegmentsToLandZones()
     --Cycles through key points on the map and if they ahve no nearby land zone then creates a new land zone and assigns nearby segments to it
@@ -3999,54 +3900,6 @@ local function RecordPathingBetweenZones()
     RecordMaxAdjacencyTravelDistance()
 
 
-    --[[
-local tiPlateauLandZoneStartPoints = {}
-local iCurPlateau, iCurLandZone
-for iStart, tPlayerStart in PlayerStartPoints do
-    iCurPlateau, iCurLandZone = GetPlateauAndLandZoneReferenceFromPosition(tPlayerStart)
-    if (iCurLandZone or 0) > 0 then
-        if not(tiPlateauLandZoneStartPoints[iCurPlateau]) then tiPlateauLandZoneStartPoints[iCurPlateau] = {} end
-        tiPlateauLandZoneStartPoints[iCurPlateau][iCurLandZone] = true
-        local tStartPoint = tAllPlateaus[iCurPlateau][subrefPlateauLandZones][iCurLandZone][subrefMidpoint]
-
-        --Consider all land zones in this plateau for start positions
-        for iTargetLandZone, tTargetLandZoneInfo in tAllPlateaus[iCurPlateau][subrefPlateauLandZones] do
-            if not(iTargetLandZone == iCurLandZone) then
-                ConsiderAddingTargetLandZoneToDistanceFromBaseTable(iCurPlateau, iCurLandZone, iTargetLandZone, tStartPoint)
-            end
-        end
-    end
-end
-
---Consider adjacent locations for non-core
-for iCurPlateau, tPlateauSubtable in tAllPlateaus do
-    for iCurLandZone, tLandZoneInfo in tPlateauSubtable[subrefPlateauLandZones] do
-        if not(tiPlateauLandZoneStartPoints[iCurPlateau][iCurLandZone]) then
-            local tiAdjacentLandZonesToConsider = {}
-            if M28Utilities.IsTableEmpty(tLandZoneInfo[subrefLZAdjacentLandZones]) == false then
-                for _, iAdjLZ1 in tLandZoneInfo[subrefLZAdjacentLandZones] do
-                    if M28Utilities.IsTableEmpty(tAllPlateaus[iCurPlateau][subrefPlateauLandZones][iAdjLZ1][subrefLZAdjacentLandZones]) == false then
-                        for _, iAdjLZ2 in tAllPlateaus[iCurPlateau][subrefPlateauLandZones][iAdjLZ1][subrefLZAdjacentLandZones] do
-                            if M28Utilities.IsTableEmpty(tAllPlateaus[iCurPlateau][subrefPlateauLandZones][iAdjLZ2][subrefLZAdjacentLandZones]) == false then
-                                for _, iAdjLZ3 in tAllPlateaus[iCurPlateau][subrefPlateauLandZones][iAdjLZ2][subrefLZAdjacentLandZones] do
-                                    if not(tiAdjacentLandZonesToConsider[iAdjLZ3]) then tiAdjacentLandZonesToConsider[iAdjLZ3] = true end
-                                end
-                            end
-                            if not(tiAdjacentLandZonesToConsider[iAdjLZ2]) then tiAdjacentLandZonesToConsider[iAdjLZ2] = true end
-                        end
-                    end
-                    if not(tiAdjacentLandZonesToConsider[iAdjLZ1]) then tiAdjacentLandZonesToConsider[iAdjLZ1] = true end
-                end
-                local tStartPoint = tAllPlateaus[iCurPlateau][subrefPlateauLandZones][iCurLandZone][subrefMidpoint]
-                for iAdjLandZone, _ in tiAdjacentLandZonesToConsider do
-                    if not(iAdjLandZone == iCurLandZone) then
-                        ConsiderAddingTargetLandZoneToDistanceFromBaseTable(iCurPlateau, iCurLandZone, iAdjLandZone, tStartPoint)
-                    end
-                end
-            end
-        end
-    end
-end--]]
 end
 
 local function RecordTravelDistBetweenZonesOverTime()
@@ -4413,9 +4266,6 @@ function GetLandZoneDefensePriority(tZone, tTeamZone, iPlateau, iTeam, iOptional
     return math.min(4000, 500 + iExposure * 0.4, iRaidThreat * 2) * iShortfall
 end
 
-function GetLandZoneSupportValue(tZone, tTeamZone, iPlateau, iTeam)
-    return (tTeamZone[subrefLZTValue] or 0) + GetLandZoneDefensePriority(tZone, tTeamZone, iPlateau, iTeam)
-end
 
 function CalculateZoneValue(iPlateau, iLandZone, iTeam)
     -- Offensive benefit only. Prospective force, defensive urgency, incoming
@@ -4439,7 +4289,7 @@ function RecordClosestAllyAndEnemyBaseForEachWaterZone(iTeam, bDontInitializeWZL
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
     --bDontInitializeWZLogic - set to true if we arent calling this at the start of the game but just want to update the closest ally and enemy base
 
-    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+    if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
 
         while not(bWaterZoneInitialCreation) do
             WaitTicks(1)
@@ -5008,7 +4858,7 @@ local function RecordMinorPlateaus()
             end
         end
         if oFirstM28Brain then
-            M28Chat.SendMessage(oFirstM28Brain, 'MinorPlateau', 'This map has a lot of cliffs :(', 120, 100000, false, true)
+            import('/mods/M28AI/lua/AI/M28Chat.lua').SendMessage(oFirstM28Brain, 'MinorPlateau', 'This map has a lot of cliffs :(', 120, 100000, false, true)
         end
     end
 end
@@ -5734,59 +5584,6 @@ function UpdateNewPrimaryBaseLocation(aiBrain, bIgnoreIfDefeated)
             end
 
             --Below is from M27 - not sure if still need it; it is also based in part on how long since we last scouted the location with an air scout and whether there were any enemy buildings there, but land zone logic should give an alternative way of checking if any buildings there
-            --[[if aiBrain.M28AI then
-            --Consider if we want to check for alternative locations to the actual enemy start:
-            --Have we recently checked for a base location; --Do we have at least T2 (as a basic guide that this isn't the start of the game), has at least 3m of gametime elapsed, and have scouted the enemy base location recently, and have built at least 1 air scout this game?
-            if GetGameTimeSeconds() - (aiBrain[refiLastTimeCheckedEnemyBaseLocation] or -1000) >= 10 and GetGameTimeSeconds() >= 180 then
-                --(below includes alternative condition just in case there are strange unit restrictions)
-                if M28Utilities.IsTableEmpty(ScenarioInfo.Options.RestrictedCategories) or (GetGameTimeSeconds() >= 600 or (aiBrain[M28Economy.refiOurHighestFactoryTechLevel] >= 2 and not(M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryAirScout) < 2))) then
-                    if not(IsEnemyStartPositionValid(aiBrain, tEnemyBase)) then
-                        aiBrain[reftPrimaryEnemyBaseLocation] = nil
-                        local iNearestEnemyBase = 10000
-                        local tNearestEnemyBase
-                        --Cycle through every valid enemy brain and pick the nearest one, if there is one
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will cycle through each brain to identify nearest enemy base') end
-                        for iCurBrain, brain in ArmyBrains do
-                            if not(brain == aiBrain) and not(M28Logic.IsCivilianBrain(brain)) and IsEnemy(brain:GetArmyIndex(), aiBrain:GetArmyIndex()) and (not(brain:IsDefeated() and not(brain.M28IsDefeated)) or not(ScenarioInfo.Options.Victory == "demoralization")) then
-                                if M28Utilities.GetDistanceBetweenPositions(PlayerStartPoints[brain:GetArmyIndex()], PlayerStartPoints[aiBrain:GetArmyIndex()]) < iNearestEnemyBase then
-                                    if IsEnemyStartPositionValid(aiBrain, PlayerStartPoints[brain:GetArmyIndex()]) then
-                                        iNearestEnemyBase = M28Utilities.GetDistanceBetweenPositions(PlayerStartPoints[brain:GetArmyIndex()], PlayerStartPoints[aiBrain:GetArmyIndex()])
-                                        tNearestEnemyBase = {PlayerStartPoints[brain:GetArmyIndex()][1], PlayerStartPoints[brain:GetArmyIndex()][2], PlayerStartPoints[brain:GetArmyIndex()][3]}
-                                    end
-                                end
-                            end
-                        end
-                        aiBrain[reftPrimaryEnemyBaseLocation] = tNearestEnemyBase
-                        if not(aiBrain[reftPrimaryEnemyBaseLocation]) then
-                            local tiCategoriesToConsider = {M28UnitInfo.refCategoryExperimentalStructure + M28UnitInfo.refCategorySML + M28UnitInfo.refCategoryFixedT3Arti, M28UnitInfo.refCategoryT3Mex, M28UnitInfo.refCategoryT2Mex, M28UnitInfo.refCategoryAirFactory + M28UnitInfo.refCategoryLandFactory}
-                            local tEnemyUnits
-                            tNearestEnemyBase = nil
-                            for iRef, iCategory in tiCategoriesToConsider do
-                                tEnemyUnits = aiBrain:GetUnitsAroundPoint(iCategory, PlayerStartPoints[aiBrain:GetArmyIndex()], 10000, 'Enemy')
-                                if M28Utilities.IsTableEmpty(tEnemyUnits) == false then
-                                    tNearestEnemyBase = M28Utilities.GetNearestUnit(tEnemyUnits, PlayerStartPoints[aiBrain:GetArmyIndex()], aiBrain, nil, nil):GetPosition()
-                                    break
-                                end
-                            end
-                            if tNearestEnemyBase then aiBrain[reftPrimaryEnemyBaseLocation] = tNearestEnemyBase
-                            else
-                                --Cant find anywhere so just pick the furthest away enemy start location
-                                iNearestEnemyBase = 10000
-                                for iCurBrain, brain in ArmyBrains do
-                                    if not(brain == aiBrain) and not(M28Logic.IsCivilianBrain(brain)) and IsEnemy(brain:GetArmyIndex(), aiBrain:GetArmyIndex()) then
-                                        if M28Utilities.GetDistanceBetweenPositions(PlayerStartPoints[brain:GetArmyIndex()], PlayerStartPoints[aiBrain:GetArmyIndex()]) < iNearestEnemyBase then
-                                            iNearestEnemyBase = M28Utilities.GetDistanceBetweenPositions(PlayerStartPoints[brain:GetArmyIndex()], PlayerStartPoints[aiBrain:GetArmyIndex()])
-                                            tNearestEnemyBase = {PlayerStartPoints[brain:GetArmyIndex()][1], PlayerStartPoints[brain:GetArmyIndex()][2], PlayerStartPoints[brain:GetArmyIndex()][3]}
-                                        end
-                                    end
-                                end
-                                aiBrain[reftPrimaryEnemyBaseLocation] = tNearestEnemyBase
-                            end
-                        end
-                    end
-                end
-            end
-        end--]]
         end
         --Have we changed position and are dealing with an M28 brain?
         if aiBrain.M28AI and not(tPrevPosition[1] == aiBrain[reftPrimaryEnemyBaseLocation][1] and tPrevPosition[3] == aiBrain[reftPrimaryEnemyBaseLocation][3]) then
@@ -6296,51 +6093,6 @@ function RecordPondToExpandTo(aiBrain)
                             local bHaveValidLocation = false
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to search for location to build naval factory for iCurPondRef='..iCurPondRef..'; iDistInterval='..iDistInterval..'; Angle='..iAngleToCentre..'; Midpoint='..repru(tPondSubtable[subrefPondMidpoint])..'; Start position='..repru(PlayerStartPoints[aiBrain:GetArmyIndex()])) end
                             tNavalBuildArea = GetNearestWaterToBuildNavalFactoryInPlayableArea(aiBrain, GetPlayerStartPosition(aiBrain), iDistInterval, iCurPondRef, iAngleToCentre)
-                            --[[for iDistToTravel = iDistInterval, math.max(iDistInterval, math.floor(M28Utilities.GetDistanceBetweenPositions(PlayerStartPoints[aiBrain:GetArmyIndex()], tPondSubtable[subrefPondMidpoint]) / iDistInterval) * iDistInterval), iDistInterval do
-                                for iAngleAdjust = 0, 170, 10 do
-                                    for iAngleFactor = -1, 1, 2 do
-                                        tPossibleLocationBase = M28Utilities.MoveInDirection(PlayerStartPoints[aiBrain:GetArmyIndex()], iAngleToCentre + iAngleAdjust * iAngleFactor, iDistToTravel, true, true, false)
-                                        if NavUtils.GetTerrainLabel(refPathingTypeNavy, tPossibleLocationBase) == iCurPondRef then
-                                            --Try and find somewhere around here to build a naval factory
-                                            for iBuildingAdjustX = 0, iBuildingInterval, 1 do
-                                                for iBuildingAdjustZ = 0, iBuildingInterval, 1 do
-                                                    for iXFactor = -1, 1, 2 do
-                                                        for iZFactor = -1, 1, 2 do
-                                                            tPossibleBuildLocation = {tPossibleLocationBase[1] + iBuildingAdjustX * iXFactor, 0, tPossibleLocationBase[3] + iBuildingAdjustZ * iZFactor}
-                                                            tPossibleBuildLocation[2] = GetSurfaceHeight(tPossibleBuildLocation[1], tPossibleBuildLocation[3])
-                                                            if aiBrain:CanBuildStructureAt('ueb0103', tPossibleBuildLocation) then
-                                                                bHaveValidLocation = true
-                                                                tNavalBuildArea = {tPossibleBuildLocation[1], tPossibleBuildLocation[2], tPossibleBuildLocation[3]}
-                                                                if bDebugMessages == true then
-                                                                    LOG(sFunctionRef..': Have valid location='..repru(tPossibleBuildLocation)..'; will draw in white')
-                                                                    M28Utilities.DrawLocation(tPossibleBuildLocation, 1, 100, 2)
-                                                                end
-                                                                break
-                                                            else
-                                                                if bDebugMessages == true then
-                                                                    LOG(sFunctionRef..': Have invalid location='..repru(tPossibleBuildLocation)..'; will draw in red')
-                                                                    M28Utilities.DrawLocation(tPossibleBuildLocation, 2, 100, 2)
-                                                                end
-                                                            end
-                                                        end
-                                                        if bHaveValidLocation then break end
-                                                    end
-                                                    if bHaveValidLocation then break end
-
-                                                end
-                                                if bHaveValidLocation then break end
-                                            end
-                                            if iAngleAdjust == 0 or bHaveValidLocation then break end
-                                        elseif bDebugMessages == true then
-                                            LOG(sFunctionRef..': Failed tPossibleLocationBase pathing group, tPossibleLocationBase='..repru(tPossibleLocationBase)..'; naval label='..(NavUtils.GetTerrainLabel(refPathingTypeNavy, tPossibleLocationBase) or 'nil')..'; iCurPondRef='..iCurPondRef..'; iPathingGroupWanted='..iPathingGroupWanted..'; will draw in gold')
-                                            M28Utilities.DrawLocation(tPossibleLocationBase, 4, 100, 2)
-                                        end
-                                        if bHaveValidLocation then break end
-                                    end
-                                    if bHaveValidLocation then break end
-                                end
-                                if bHaveValidLocation then break end
-                            end--]]
                         else
                             local iIndex = aiBrain:GetArmyIndex()
                             tNavalBuildArea = {PlayerStartPoints[iIndex][1], PlayerStartPoints[iIndex][2], PlayerStartPoints[iIndex][3]}
@@ -8020,52 +7772,6 @@ function RecordWaterZonePathingToOtherWaterZones()
             for iOtherWaterZone, tOtherWZData in tPondSubtable[subrefPondWaterZones] do
                 if bUseFastestApproach then iReplacementDistIfUsingFastMethod = M28Utilities.GetDistanceBetweenPositions(tWZData[subrefMidpoint], tOtherWZData[subrefMidpoint]) end
                 CalculateWaterZoneTravelDistance(iWaterZone, tWZData, iOtherWaterZone, tOtherWZData, iReplacementDistIfUsingFastMethod)
-                --[[if not(iWaterZone == iOtherWaterZone) then
-                    if iWaterZone < iOtherWaterZone then
-                        iLowestWZ = iWaterZone
-                        iHighestWZ = iOtherWaterZone
-                    else
-                        iLowestWZ = iOtherWaterZone
-                        iHighestWZ = iWaterZone
-                    end
-                    if not(tiWaterZonePairsConsideredByLowestWZ[iLowestWZ][iHighestWZ]) then
-                        if not(tiWaterZonePairsConsideredByLowestWZ[iLowestWZ]) then tiWaterZonePairsConsideredByLowestWZ[iLowestWZ] = {} end
-                        iNavalTravelDistance = M28Utilities.GetTravelDistanceBetweenPositions(tWZData[subrefMidpoint], tOtherWZData[subrefMidpoint], refPathingTypeNavy)
-                        if iNavalTravelDistance then
-                            iStartWZAdjacencyTablePosition = 1
-                            if M28Utilities.IsTableEmpty(tWZData[subrefWZOtherWaterZones]) then
-                                tWZData[subrefWZOtherWaterZones] = {}
-                            else
-                                for iEntry, tAdjacencySubtable in tWZData[subrefWZOtherWaterZones] do
-                                    if tAdjacencySubtable[subrefWZAWZDistance] < iNavalTravelDistance then
-                                        iStartWZAdjacencyTablePosition = iEntry + 1
-                                    else
-                                        --Since table is ordered by distance later entries should be furhter away
-                                        break
-                                    end
-                                end
-                            end
-                            table.insert(tWZData[subrefWZOtherWaterZones], iStartWZAdjacencyTablePosition, {[subrefWZAWZRef] = iOtherWaterZone, [subrefWZAWZDistance] = iNavalTravelDistance})
-
-                            iEndWZAdjacencyTablePosition = 1
-                            if M28Utilities.IsTableEmpty(tOtherWZData[subrefWZOtherWaterZones]) then
-                                tOtherWZData[subrefWZOtherWaterZones] = {}
-                            else
-                                for iEntry, tAdjacencySubtable in tOtherWZData[subrefWZOtherWaterZones] do
-                                    if tAdjacencySubtable[subrefWZAWZDistance] < iNavalTravelDistance then
-                                        iEndWZAdjacencyTablePosition = iEntry + 1
-                                    else
-                                        --Since table is ordered by distance later entries should be furhter away
-                                        break
-                                    end
-                                end
-                            end
-                            table.insert(tOtherWZData[subrefWZOtherWaterZones], iEndWZAdjacencyTablePosition, {[subrefWZAWZRef] = iWaterZone, [subrefWZAWZDistance] = iNavalTravelDistance})
-
-                            tiWaterZonePairsConsideredByLowestWZ[iLowestWZ][iHighestWZ] = true
-                        end
-                    end
-                end--]]
             end
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished considering all pathing for iWaterZone='..iWaterZone..'; tiWaterZonePairsConsideredByLowestWZ='..repru(tiWaterZonePairsConsideredByLowestWZ)..'; tWZData[subrefWZOtherWaterZones]='..repru(tWZData[subrefWZOtherWaterZones])) end
         end

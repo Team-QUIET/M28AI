@@ -7,7 +7,6 @@ local M28Profiler = import('/mods/M28AI/lua/AI/M28Profiler.lua')
 local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 local M28UnitInfo = import('/mods/M28AI/lua/AI/M28UnitInfo.lua')
 local M28Team = import('/mods/M28AI/lua/AI/M28Team.lua')
-local M28Conditions = import('/mods/M28AI/lua/AI/M28Conditions.lua')
 local M28Map = import('/mods/M28AI/lua/AI/M28Map.lua')
 local M28Overseer = import('/mods/M28AI/lua/AI/M28Overseer.lua')
 local M28Building = import('/mods/M28AI/lua/AI/M28Building.lua')
@@ -336,11 +335,11 @@ function IsTargetUnderShield(aiBrain, oTarget, iIgnoreShieldsWithLessThanThisCur
             bDontDoDistanceCheck = true
             if bIgnoreMobileShields then
                 --We are tracking fixed shields already
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will only consider fixed shields, so will rely on reftoShieldsProvidingCoverage, is this empty='..tostring(M28Utilities.IsTableEmpty(oTarget[M28Building.reftoShieldsProvidingCoverage]))) end
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will only consider fixed shields, so will rely on reftoShieldsProvidingCoverage, is this empty='..tostring(((oTarget[M28Building.reftoShieldsProvidingCoverage]) == nil or next(oTarget[M28Building.reftoShieldsProvidingCoverage]) == nil))) end
                 tNearbyShields = oTarget[M28Building.reftoShieldsProvidingCoverage]
             else
                 tNearbyShields = {}
-                if M28Utilities.IsTableEmpty(oTarget[M28Building.reftoShieldsProvidingCoverage]) == false then
+                if ((oTarget[M28Building.reftoShieldsProvidingCoverage]) ~= nil and next(oTarget[M28Building.reftoShieldsProvidingCoverage]) ~= nil) then
                     for iShield, oShield in oTarget[M28Building.reftoShieldsProvidingCoverage] do
                         table.insert(tNearbyShields, oShield)
                         bDontDoDistanceCheck = true
@@ -353,7 +352,7 @@ function IsTargetUnderShield(aiBrain, oTarget, iIgnoreShieldsWithLessThanThisCur
                         table.insert(tNearbyShields, oShield)
                     end
                 end
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are considering a structure target, bDontDoDistanceCheck='..tostring(bDontDoDistanceCheck)..'; Is shields providing coverage empty='..tostring(M28Utilities.IsTableEmpty(oTarget[M28Building.reftoShieldsProvidingCoverage]))..'; Is mobile shield table empty='..tostring(M28Utilities.IsTableEmpty(tNearbyMobileShields))) end
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are considering a structure target, bDontDoDistanceCheck='..tostring(bDontDoDistanceCheck)..'; Is shields providing coverage empty='..tostring(((oTarget[M28Building.reftoShieldsProvidingCoverage]) == nil or next(oTarget[M28Building.reftoShieldsProvidingCoverage]) == nil))..'; Is mobile shield table empty='..tostring(M28Utilities.IsTableEmpty(tNearbyMobileShields))) end
             end
         else
             --tNearbyShields = aiBrain:GetUnitsAroundPoint(iShieldCategory, tTargetPos, iShieldSearchRange, sSearchType)
@@ -571,8 +570,8 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
             end
         end
         local bHaveUnitsInRange = not(M28Utilities.IsTableEmpty(tEnemiesInRange)) --used to decide if we need to do a distance check
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unseen enemies, iPlateauOrZero='..(iPlateauOrZero or 'nil')..'; iLZOrWZ='..(iLZOrWZ or 'nil')..'; Is table of enemy units empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]))..'; is table of capture units empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subreftoUnitsToCapture]))..'; Is tLZOrWZTeamData empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData))) end
-        if bIncludePreviouslySeenEnemies and M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unseen enemies, iPlateauOrZero='..(iPlateauOrZero or 'nil')..'; iLZOrWZ='..(iLZOrWZ or 'nil')..'; Is table of enemy units empty='..tostring(((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; is table of capture units empty='..tostring(((tLZOrWZData[M28Map.subreftoUnitsToCapture]) == nil or next(tLZOrWZData[M28Map.subreftoUnitsToCapture]) == nil))..'; Is tLZOrWZTeamData empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData))) end
+        if bIncludePreviouslySeenEnemies and ((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
             local tRelevantUnits = EntityCategoryFilterDown(iCategoryToSearch, tLZOrWZTeamData[M28Map.subrefTEnemyUnits])
             if M28Utilities.IsTableEmpty(tRelevantUnits) == false then
                 for iUnit, oUnit in tRelevantUnits do
@@ -611,7 +610,7 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
                 end
             end
         end
-        if tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] >= 100 and M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) == false then
+        if tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] >= 100 and ((tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil) then
             local tEnemyGunships = EntityCategoryFilterDown((_m28Cat and _m28Cat[8] or _m28InitCat and _m28InitCat()[8] or (M28UnitInfo.refCategoryGunship - categories.HIGHALTAIR - categories.EXPERIMENTAL)), tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits])
             if M28Utilities.IsTableEmpty(tEnemyGunships) == false then
                 local iGunshipDistThreshold = math.min(iAOE * 0.5, iAOE - 15)
@@ -896,7 +895,7 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
 
             end
         end
-        if bCheckForCaptureTarget and M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subreftoUnitsToCapture]) == false then
+        if bCheckForCaptureTarget and ((tLZOrWZData[M28Map.subreftoUnitsToCapture]) ~= nil and next(tLZOrWZData[M28Map.subreftoUnitsToCapture]) ~= nil) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have capture targets for this zone') end
             for iCaptureTarget, oCaptureTarget in tLZOrWZData[M28Map.subreftoUnitsToCapture] do
                 iCurDist = M28Utilities.GetDistanceBetweenPositions(oCaptureTarget:GetPosition(), tBaseLocation)
