@@ -480,6 +480,7 @@ function GetUnitLifetimeCount(oUnit)
             if aiBrain.M28LifetimeUnitCount[sUnitId] == nil then
                 aiBrain.M28LifetimeUnitCount[sUnitId] = 1
             else aiBrain.M28LifetimeUnitCount[sUnitId] = aiBrain.M28LifetimeUnitCount[sUnitId] + 1 end
+            aiBrain.M28LifetimeUnitCountVersion = (aiBrain.M28LifetimeUnitCountVersion or 0) + 1
             iCount = aiBrain.M28LifetimeUnitCount[sUnitId]
             oUnit.M28LifetimeUnitCount = iCount
         else
@@ -1035,6 +1036,8 @@ local function GetApproxBlueprintCombatStatThreat(oBP, bIndirectFireThreatOnly, 
     return iCombatStatThreat
 end
 
+local tBpCatCache = { cmd = {}, exp = {}, trn = {}, sub = {}, czr = {}, shd = {} }
+
 function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly, bBlueprintThreat)
     --Determines threat rating for tUnits, which in most cases will be the mass cost of the unit and adjusted for unit health; by default assumes are referring to main combat threat (e.g. tank), but the flags for indirect and naval threat can be used to adjust this
     --bJustGetMassValue - if thisi s true, will ignore things like health and just return the mass value (so none of the other values should matter if this is true - i.e. assumes tUnits is already filtered to those of interest)
@@ -1056,15 +1059,27 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
 
 
         local iThreatRef = '1000000'
-        -- The common ground-combat mode needs no per-call string building.
+        -- The common ground-combat and single-flag modes need no per-call string building.
         if bIndirectFireThreatOnly or bJustGetMassValue or bAntiNavyOnly or bAddAntiNavy or bSubmersibleOnly or bLongRangeThreatOnly then
-            iThreatRef = '1'
-            if bIndirectFireThreatOnly then iThreatRef = iThreatRef .. '1' else iThreatRef = iThreatRef .. '0' end
-            if bJustGetMassValue then iThreatRef = iThreatRef .. '1' else iThreatRef = iThreatRef .. '0' end
-            if bAntiNavyOnly then iThreatRef = iThreatRef .. '1' else iThreatRef = iThreatRef .. '0' end
-            if bAddAntiNavy then iThreatRef = iThreatRef .. '1' else iThreatRef = iThreatRef .. '0' end
-            if bSubmersibleOnly then iThreatRef = iThreatRef .. '1' else iThreatRef = iThreatRef .. '0' end
-            if bLongRangeThreatOnly then iThreatRef = iThreatRef..'1' else iThreatRef = iThreatRef .. '0' end
+            if bAntiNavyOnly and not(bIndirectFireThreatOnly) and not(bJustGetMassValue) and not(bAddAntiNavy) and not(bSubmersibleOnly) and not(bLongRangeThreatOnly) then
+                iThreatRef = '1001000'
+            elseif bIndirectFireThreatOnly and not(bJustGetMassValue) and not(bAntiNavyOnly) and not(bAddAntiNavy) and not(bSubmersibleOnly) and not(bLongRangeThreatOnly) then
+                iThreatRef = '1100000'
+            elseif bJustGetMassValue and not(bIndirectFireThreatOnly) and not(bAntiNavyOnly) and not(bAddAntiNavy) and not(bSubmersibleOnly) and not(bLongRangeThreatOnly) then
+                iThreatRef = '1010000'
+            elseif bAddAntiNavy and not(bIndirectFireThreatOnly) and not(bJustGetMassValue) and not(bAntiNavyOnly) and not(bSubmersibleOnly) and not(bLongRangeThreatOnly) then
+                iThreatRef = '1000100'
+            elseif bSubmersibleOnly and not(bIndirectFireThreatOnly) and not(bJustGetMassValue) and not(bAntiNavyOnly) and not(bAddAntiNavy) and not(bLongRangeThreatOnly) then
+                iThreatRef = '1000010'
+            else
+                iThreatRef = '1'
+                    ..(bIndirectFireThreatOnly and '1' or '0')
+                    ..(bJustGetMassValue and '1' or '0')
+                    ..(bAntiNavyOnly and '1' or '0')
+                    ..(bAddAntiNavy and '1' or '0')
+                    ..(bSubmersibleOnly and '1' or '0')
+                    ..(bLongRangeThreatOnly and '1' or '0')
+            end
         end
         --E.g. if want combat (DF+IF) threat then would be 1000000
 
@@ -1245,16 +1260,27 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
             end
             return iBaseThreat
         else
+            local tCmdCache = tBpCatCache and tBpCatCache.cmd
+            local bCanCheckCmd = bEnemyUnits and not(bJustGetMassValue) and not(bAntiNavyOnly) and not(bAddAntiNavy) and not(bSubmersibleOnly)
+            local bAntiNavyFlag = bAntiNavyOnly or bAddAntiNavy or bSubmersibleOnly
             for iUnit, oUnit in tUnits do
                 iCurThreat = 0
                 iBaseThreat = 0
                 --Get the base threat for the unit
-                if IsUnitValid(oUnit) then
-                    iBaseThreat = (oUnit[refiDFMassThreatOverride] or tUnitThreatByIDAndType[oUnit.UnitId][iThreatRef])
-                    if oUnit[refiAntiNavyMassThreatOverride] and (bAntiNavyOnly or bAddAntiNavy or bSubmersibleOnly) then
+                if oUnit ~= nil and not(oUnit.Dead) and oUnit.UnitId ~= nil and oUnit.GetAIBrain ~= nil then
+                    local sUnitId = oUnit.UnitId
+                    local tByType = tUnitThreatByIDAndType[sUnitId]
+                    local iCachedBase = tByType and tByType[iThreatRef]
+                    iBaseThreat = (oUnit[refiDFMassThreatOverride] or iCachedBase)
+                    if oUnit[refiAntiNavyMassThreatOverride] and bAntiNavyFlag then
                         iBaseThreat = oUnit[refiAntiNavyMassThreatOverride]
                     end
-                    if bEnemyUnits and not(bJustGetMassValue) and not(bAntiNavyOnly) and not(bAddAntiNavy) and not(bSubmersibleOnly) and EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then
+                    local bIsCmd = tCmdCache and tCmdCache[sUnitId]
+                    if bIsCmd == nil then
+                        bIsCmd = EntityCategoryContains(categories.COMMAND, sUnitId) and true or false
+                        if tCmdCache then tCmdCache[sUnitId] = bIsCmd end
+                    end
+                    if bCanCheckCmd and bIsCmd then
                         local iEnemyACUThreatMultiplier = 0.35
                         if GetGameTimeSeconds() <= 420 and (oUnit[refiDFRange] or 0) < 32 then
                             iEnemyACUThreatMultiplier = 0.18
@@ -1263,15 +1289,14 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
                         end
                         iBaseThreat = iBaseThreat * iEnemyACUThreatMultiplier
                     end
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unit '..oUnit.UnitId..GetUnitLifetimeCount(oUnit)..'; iBaseThreat='..(iBaseThreat or 0)..'; DF threat override='..(oUnit[refiDFMassThreatOverride] or 'nil')..'; tUnitThreatByIDAndType[oUnit.UnitId][iThreatRef]='..(tUnitThreatByIDAndType[oUnit.UnitId][iThreatRef] or 'nil')..'; bJustGetMassValue='..tostring(bJustGetMassValue)) end
-                    if not(tUnitThreatByIDAndType[oUnit.UnitId][iThreatRef]) and not(bBlueprintThreat) then
-                        iBaseThreat = GetCombatThreatRating({ { ['UnitId'] = oUnit.UnitId } }, bEnemyUnits, bJustGetMassValue, bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly, true)
-                        if not(tUnitThreatByIDAndType[oUnit.UnitId]) then tUnitThreatByIDAndType[oUnit.UnitId] = {} end
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will rerun the blueprint logic as it seems to have missed this unit '..oUnit.UnitId..'; iBaseThreat after this='..(iBaseThreat or 'nil')) end
-                        if not(tUnitThreatByIDAndType[oUnit.UnitId][iThreatRef]) then tUnitThreatByIDAndType[oUnit.UnitId][iThreatRef] = (iBaseThreat or 0) end
-
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unit '..sUnitId..GetUnitLifetimeCount(oUnit)..'; iBaseThreat='..(iBaseThreat or 0)..'; DF threat override='..(oUnit[refiDFMassThreatOverride] or 'nil')..'; tUnitThreatByIDAndType[oUnit.UnitId][iThreatRef]='..(iCachedBase or 'nil')..'; bJustGetMassValue='..tostring(bJustGetMassValue)) end
+                    if not(iCachedBase) and not(bBlueprintThreat) then
+                        iBaseThreat = GetCombatThreatRating({ { ['UnitId'] = sUnitId } }, bEnemyUnits, bJustGetMassValue, bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly, true)
+                        if not(tUnitThreatByIDAndType[sUnitId]) then tUnitThreatByIDAndType[sUnitId] = {} end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will rerun the blueprint logic as it seems to have missed this unit '..sUnitId..'; iBaseThreat after this='..(iBaseThreat or 'nil')) end
+                        if not(tUnitThreatByIDAndType[sUnitId][iThreatRef]) then tUnitThreatByIDAndType[sUnitId][iThreatRef] = (iBaseThreat or 0) end
                     end
-                    if iBaseThreat == 0 and bSubmersibleOnly and bEnemyUnits and EntityCategoryContains(refCategoryAmphibious, oUnit.UnitId) and IsUnitUnderwater(oUnit) then
+                    if iBaseThreat == 0 and bSubmersibleOnly and bEnemyUnits and EntityCategoryContains(refCategoryAmphibious, sUnitId) and IsUnitUnderwater(oUnit) then
                         iBaseThreat = oUnit[refiUnitMassCost] * 0.35
                     end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iBaseThreat='..iBaseThreat..'; bJustGetMassValue='..tostring(bJustGetMassValue)..'; bCPUPerformanceMode='..tostring(M28Utilities.bCPUPerformanceMode)) end
@@ -1295,9 +1320,8 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
                                 iHealthPercentage = (oUnit:GetHealth() + iCurShield) / iMaxHealth
 
                                 --Reduce threat by health, with the amount depending on if its an ACU and if its an enemy
-                                if EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then
+                                if bIsCmd then
                                     iHealthFactor = iHealthPercentage --threat will be mass * iHealthFactor
-                                    --iMassCost = GetACUCombatMassRating(oUnit) --have already calculated this earlier
                                     if bEnemyUnits then
                                         iOtherAdjustFactor = 0.9
                                     else
@@ -1307,7 +1331,6 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ACU iBaseThreat='..iBaseThreat..'; iHeatlhFactor='..iHealthFactor..'; iOtherAdjustFactor='..iOtherAdjustFactor..'; iHealthPercentage='..iHealthPercentage) end
                                 else
                                     if bEnemyUnits then
-                                        --For enemy damaged units treat them as still ahving high threat, since enemy likely could use them effectively still
                                         if iHealthPercentage >= 1 then iHealthFactor = iHealthPercentage
                                         else
                                             iHealthFactor = math.max(0.25, iHealthPercentage * (1 + (1 - iHealthPercentage)))
@@ -1319,7 +1342,7 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
                                 if oUnit:GetFractionComplete() <= 0.75 then iOtherAdjustFactor = iOtherAdjustFactor * 0.1 end
                             end
                             iCurThreat = iBaseThreat * iOtherAdjustFactor * iHealthFactor
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit '..oUnit.UnitId..GetUnitLifetimeCount(oUnit)..' iCurThreat='..iCurThreat..'; iBaseThreat='..iBaseThreat..'; iOtherAdjustFactor='..iOtherAdjustFactor..'; iHealthFactor='..iHealthFactor) end
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit '..sUnitId..GetUnitLifetimeCount(oUnit)..' iCurThreat='..iCurThreat..'; iBaseThreat='..iBaseThreat..'; iOtherAdjustFactor='..iOtherAdjustFactor..'; iHealthFactor='..iHealthFactor) end
                         end
                     end
                 else
@@ -1341,13 +1364,25 @@ function GetUnitCombatThreat(oUnit, bEnemyUnits, bJustGetMassValue, bIndirectFir
     if not(oUnit and not(oUnit.Dead) and oUnit.UnitId and oUnit.GetAIBrain) then return 0 end
     local iThreatRef = '1000000'
     if bIndirectFireThreatOnly or bJustGetMassValue or bAntiNavyOnly or bAddAntiNavy or bSubmersibleOnly or bLongRangeThreatOnly then
-        iThreatRef = '1'
-            ..(bIndirectFireThreatOnly and '1' or '0')
-            ..(bJustGetMassValue and '1' or '0')
-            ..(bAntiNavyOnly and '1' or '0')
-            ..(bAddAntiNavy and '1' or '0')
-            ..(bSubmersibleOnly and '1' or '0')
-            ..(bLongRangeThreatOnly and '1' or '0')
+        if bAntiNavyOnly and not(bIndirectFireThreatOnly) and not(bJustGetMassValue) and not(bAddAntiNavy) and not(bSubmersibleOnly) and not(bLongRangeThreatOnly) then
+            iThreatRef = '1001000'
+        elseif bIndirectFireThreatOnly and not(bJustGetMassValue) and not(bAntiNavyOnly) and not(bAddAntiNavy) and not(bSubmersibleOnly) and not(bLongRangeThreatOnly) then
+            iThreatRef = '1100000'
+        elseif bJustGetMassValue and not(bIndirectFireThreatOnly) and not(bAntiNavyOnly) and not(bAddAntiNavy) and not(bSubmersibleOnly) and not(bLongRangeThreatOnly) then
+            iThreatRef = '1010000'
+        elseif bAddAntiNavy and not(bIndirectFireThreatOnly) and not(bJustGetMassValue) and not(bAntiNavyOnly) and not(bSubmersibleOnly) and not(bLongRangeThreatOnly) then
+            iThreatRef = '1000100'
+        elseif bSubmersibleOnly and not(bIndirectFireThreatOnly) and not(bJustGetMassValue) and not(bAntiNavyOnly) and not(bAddAntiNavy) and not(bLongRangeThreatOnly) then
+            iThreatRef = '1000010'
+        else
+            iThreatRef = '1'
+                ..(bIndirectFireThreatOnly and '1' or '0')
+                ..(bJustGetMassValue and '1' or '0')
+                ..(bAntiNavyOnly and '1' or '0')
+                ..(bAddAntiNavy and '1' or '0')
+                ..(bSubmersibleOnly and '1' or '0')
+                ..(bLongRangeThreatOnly and '1' or '0')
+        end
     end
     local sUnitId = oUnit.UnitId
     local tByType = tUnitThreatByIDAndType[sUnitId]
@@ -1365,7 +1400,13 @@ function GetUnitCombatThreat(oUnit, bEnemyUnits, bJustGetMassValue, bIndirectFir
             iBaseThreat = oUnit[refiAntiNavyMassThreatOverride]
         end
     end
-    if bEnemyUnits and not(bJustGetMassValue) and not(bAntiNavyOnly) and not(bAddAntiNavy) and not(bSubmersibleOnly) and EntityCategoryContains(categories.COMMAND, sUnitId) then
+    local tCmdCache = tBpCatCache and tBpCatCache.cmd
+    local bIsCmd = tCmdCache and tCmdCache[sUnitId]
+    if bIsCmd == nil then
+        bIsCmd = EntityCategoryContains(categories.COMMAND, sUnitId) and true or false
+        if tCmdCache then tCmdCache[sUnitId] = bIsCmd end
+    end
+    if bEnemyUnits and not(bJustGetMassValue) and not(bAntiNavyOnly) and not(bAddAntiNavy) and not(bSubmersibleOnly) and bIsCmd then
         local iEnemyACUThreatMultiplier = 0.35
         if GetGameTimeSeconds() <= 420 and (oUnit[refiDFRange] or 0) < 32 then
             iEnemyACUThreatMultiplier = 0.18
@@ -1392,7 +1433,7 @@ function GetUnitCombatThreat(oUnit, bEnemyUnits, bJustGetMassValue, bIndirectFir
         local iOtherAdjustFactor = 1
         local iHealthPercentage = (oUnit:GetHealth() + iCurShield) / iMaxHealth
         local iHealthFactor
-        if EntityCategoryContains(categories.COMMAND, sUnitId) then
+        if bIsCmd then
             iHealthFactor = iHealthPercentage
             if bEnemyUnits then
                 iOtherAdjustFactor = 0.9
@@ -1427,7 +1468,7 @@ function GetAirThreatLevel(tUnits, bEnemyUnits, bIncludeAirToAir, bIncludeGround
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to check if table is empty. bIncludeAirToAir='..tostring(bIncludeAirToAir)..'; bIncludeAirToGround='..tostring(bIncludeAirToGround or false)) end
 
-    if M28Utilities.IsTableEmpty(tUnits) then
+    if not(tUnits) or (tUnits[1] == nil and next(tUnits) == nil) then
         --if tUnits == nil then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Warning: tUnits is empty, returning 0') end
         return 0
@@ -1455,13 +1496,25 @@ function GetAirThreatLevel(tUnits, bEnemyUnits, bIncludeAirToAir, bIncludeGround
         local iHealthThreatFactor
         local iGhettoGunshipAdjust = 0
 
-
-        local iThreatRef = '2'
-        if bIncludeAirToAir then iThreatRef = iThreatRef..'1' else iThreatRef = iThreatRef..'0' end
-        if bIncludeGroundToAir then iThreatRef = iThreatRef..'1' else iThreatRef = iThreatRef..'0' end
-        if bIncludeAirToGround then iThreatRef = iThreatRef..'1' else iThreatRef = iThreatRef..'0' end
-        if bIncludeNonCombatAir then iThreatRef = iThreatRef..'1' else iThreatRef = iThreatRef..'0' end
-        if bIncludeAirTorpedo then iThreatRef = iThreatRef..'1' else iThreatRef = iThreatRef..'0' end
+        local iThreatRef
+        if bIncludeAirToAir and not(bIncludeGroundToAir) and not(bIncludeAirToGround) and not(bIncludeNonCombatAir) and not(bIncludeAirTorpedo) then
+            iThreatRef = '210000'
+        elseif bIncludeGroundToAir and not(bIncludeAirToAir) and not(bIncludeAirToGround) and not(bIncludeNonCombatAir) and not(bIncludeAirTorpedo) then
+            iThreatRef = '201000'
+        elseif bIncludeAirToAir and not(bIncludeGroundToAir) and bIncludeAirToGround and bIncludeNonCombatAir and bIncludeAirTorpedo then
+            iThreatRef = '210111'
+        elseif not(bIncludeAirToAir) and not(bIncludeGroundToAir) and bIncludeAirToGround and not(bIncludeNonCombatAir) and bIncludeAirTorpedo then
+            iThreatRef = '200101'
+        elseif bIncludeAirToAir and not(bIncludeGroundToAir) and bIncludeAirToGround and not(bIncludeNonCombatAir) and bIncludeAirTorpedo then
+            iThreatRef = '210101'
+        else
+            iThreatRef = '2'
+                ..(bIncludeAirToAir and '1' or '0')
+                ..(bIncludeGroundToAir and '1' or '0')
+                ..(bIncludeAirToGround and '1' or '0')
+                ..(bIncludeNonCombatAir and '1' or '0')
+                ..(bIncludeAirTorpedo and '1' or '0')
+        end
         if not(tiThreatRefsCalculated[iThreatRef]) then
             M28Utilities.ErrorHandler('Dont have a thraat ref '..iThreatRef..' So CalculateBlueprintThreatsByType threat calculation likely wrong')
         end
@@ -1719,18 +1772,26 @@ function GetAirThreatLevel(tUnits, bEnemyUnits, bIncludeAirToAir, bIncludeGround
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMassCost='..(iMassCost or 'nil')..'; iMassMod='..(iMassMod or 'nil')..'; iBaseThreat='..(iBaseThreat or 'nil')) end
             return iBaseThreat
         else
+            local tExpCache = tBpCatCache and tBpCatCache.exp
+            local tTrnCache = tBpCatCache and tBpCatCache.trn
+            local tSubCache = tBpCatCache and tBpCatCache.sub
+            local tCzrCache = tBpCatCache and tBpCatCache.czr
+            local tShdCache = tBpCatCache and tBpCatCache.shd
+            local bCpuPerf = M28Utilities.bCPUPerformanceMode
+            local bNotFaf = not(M28Utilities.bFAFActive)
             for iUnit, oUnit in tUnits do
                 iCurThreat = 0
                 iBaseThreat = 0
                 iGhettoGunshipAdjust = 0
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to check if unit is dead') end
 
-                if IsUnitValid(oUnit) then
-                    --Get the base threat for the unit
-                    iBaseThreat = (tUnitThreatByIDAndType[oUnit.UnitId][iThreatRef] or 0)
+                if oUnit ~= nil and not(oUnit.Dead) and oUnit.UnitId ~= nil and oUnit.GetAIBrain ~= nil then
+                    local sUnitId = oUnit.UnitId
+                    local tByType = tUnitThreatByIDAndType[sUnitId]
+                    iBaseThreat = (tByType and tByType[iThreatRef] or 0)
                     --Adjust threat for health
                     if iBaseThreat > 0 then
-                        if M28Utilities.bCPUPerformanceMode then
+                        if bCpuPerf then
                             if iBaseThreat < 4000 then
                                 iCurThreat = iBaseThreat
                             else
@@ -1738,33 +1799,45 @@ function GetAirThreatLevel(tUnits, bEnemyUnits, bIncludeAirToAir, bIncludeGround
                             end
                         else
                             --Increase for cargo of transports
-                            if bIncludeAirToGround and EntityCategoryContains(refCategoryTransport, oUnit.UnitId) and oUnit.GetCargo then --Use refcategoryTransport as Brewlan gives torp bombers the transportation category, and checking .GetCargo first doesnt prevent an error
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have an enemy transport, will get its cargo and see if it contains LABs') end
-                                --Include threat of cargo if cargo are LABs
-                                local tCargo = oUnit:GetCargo()
-                                --Filter to just LABs (note unfortunately it doesnt distinguish between mantis and LABs so matnis get treated as LABs to be prudent)
-                                if tCargo then
-                                    tCargo = EntityCategoryFilterDown(refCategoryLightAttackBot, tCargo)
-                                    if M28Utilities.IsTableEmpty(tCargo) == false then
-                                        --Get mass value ignoring health:
-                                        --GetCombatThreatRating(aiBrain, tUnits, bMustBeVisibleToIntelOrSight, iMassValueOfBlipsOverride, iSoloBlipMassOverride, bIndirectFireThreatOnly, bJustGetMassValue)
-                                        iGhettoGunshipAdjust = GetCombatThreatRating(tCargo, bEnemyUnits)
-                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Contains LABs so will increase threat by '..iGhettoGunshipAdjust) end
+                            if bIncludeAirToGround and oUnit.GetCargo then
+                                local bIsTrn = tTrnCache and tTrnCache[sUnitId]
+                                if bIsTrn == nil then
+                                    bIsTrn = EntityCategoryContains(refCategoryTransport, sUnitId) and true or false
+                                    if tTrnCache then tTrnCache[sUnitId] = bIsTrn end
+                                end
+                                if bIsTrn then
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have an enemy transport, will get its cargo and see if it contains LABs') end
+                                    local tCargo = oUnit:GetCargo()
+                                    if tCargo then
+                                        tCargo = EntityCategoryFilterDown(refCategoryLightAttackBot, tCargo)
+                                        if tCargo[1] ~= nil or next(tCargo) ~= nil then
+                                            iGhettoGunshipAdjust = GetCombatThreatRating(tCargo, bEnemyUnits)
+                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Contains LABs so will increase threat by '..iGhettoGunshipAdjust) end
+                                        end
                                     end
                                 end
+                            end
+
+                            local bIsExp = tExpCache and tExpCache[sUnitId]
+                            if bIsExp == nil then
+                                bIsExp = EntityCategoryContains(categories.EXPERIMENTAL, sUnitId) and true or false
+                                if tExpCache then tExpCache[sUnitId] = bIsExp end
                             end
 
                             --Adjust threat for health
                             iHealthThreatFactor = 1
                             if iHealthFactor > 0 then
-                                --Assume low health experimental is has more health than it does - e.g. might heal, or might be under construction
-                                if EntityCategoryContains(categories.EXPERIMENTAL, oUnit) then
-                                    --Does unit have a shield?
-                                    if EntityCategoryContains(refCategoryAllShieldUnits, oUnit.UnitId) or (oUnit.MyShield and not(M28Utilities.bFAFActive)) then
+                                if bIsExp then
+                                    local bIsShd = tShdCache and tShdCache[sUnitId]
+                                    if bIsShd == nil then
+                                        bIsShd = EntityCategoryContains(refCategoryAllShieldUnits, sUnitId) and true or false
+                                        if tShdCache then tShdCache[sUnitId] = bIsShd end
+                                    end
+                                    if bIsShd or (oUnit.MyShield and bNotFaf) then
                                         local iCurShield, iMaxShield = GetCurrentAndMaximumShield(oUnit, true)
                                         iHealthPercentage = (oUnit:GetHealth() + iCurShield) / (oUnit:GetMaxHealth() + iMaxShield)
                                     else
-                                        iHealthPercentage = GetUnitHealthPercent(oUnit)
+                                        iHealthPercentage = oUnit:GetHealth() / oUnit:GetMaxHealth()
                                         if iHealthPercentage < 1 and oUnit:GetFractionComplete() >= 0.2 then
                                             if bEnemyUnits then iHealthPercentage = math.min(1, math.max(0.4, iHealthPercentage * 1.5))
                                             else
@@ -1773,28 +1846,41 @@ function GetAirThreatLevel(tUnits, bEnemyUnits, bIncludeAirToAir, bIncludeGround
                                         end
                                     end
                                 else
-                                    iHealthPercentage = GetUnitHealthPercent(oUnit)
+                                    iHealthPercentage = oUnit:GetHealth() / oUnit:GetMaxHealth()
                                 end
-                                iHealthThreatFactor = (1 - (1-iHealthPercentage) * iHealthFactor) * iHealthThreatFactor
-                            elseif oUnit:GetFractionComplete() < 1 then
-                                if oUnit:GetFractionComplete() >= 0.5 and (bEnemyUnits or oUnit:GetFractionComplete() >= 0.95) then
-                                    iHealthThreatFactor = oUnit:GetFractionComplete()
-                                else
-                                    iHealthThreatFactor = 0
+                                iHealthThreatFactor = (1 - (1 - iHealthPercentage) * iHealthFactor) * iHealthThreatFactor
+                            else
+                                local iFrac = oUnit:GetFractionComplete()
+                                if iFrac < 1 then
+                                    if iFrac >= 0.5 and (bEnemyUnits or iFrac >= 0.95) then
+                                        iHealthThreatFactor = iFrac
+                                    else
+                                        iHealthThreatFactor = 0
+                                    end
                                 end
                             end
-                            if bAdjustExperimentalAirToGroundThreat and EntityCategoryContains(categories.EXPERIMENTAL, oUnit.UnitId) then
-                                if EntityCategoryContains(refCategoryCzar, oUnit.UnitId) then
-                                    --Friendly czar
+                            if bAdjustExperimentalAirToGroundThreat and bIsExp then
+                                local bIsCzr = tCzrCache and tCzrCache[sUnitId]
+                                if bIsCzr == nil then
+                                    bIsCzr = EntityCategoryContains(refCategoryCzar, sUnitId) and true or false
+                                    if tCzrCache then tCzrCache[sUnitId] = bIsCzr end
+                                end
+                                if bIsCzr then
                                     iBaseThreat = iBaseThreat * 0.5
                                 else
-                                    --e.g. friendly soulripper
                                     iBaseThreat = iBaseThreat * 0.65
                                 end
                             end
-                            if bIncludeGroundToAir and EntityCategoryContains(categories.SUBMERSIBLE, oUnit.UnitId) and IsUnitUnderwater(oUnit) then iBaseThreat = iBaseThreat * 0.5 end
+                            if bIncludeGroundToAir then
+                                local bIsSub = tSubCache and tSubCache[sUnitId]
+                                if bIsSub == nil then
+                                    bIsSub = EntityCategoryContains(categories.SUBMERSIBLE, sUnitId) and true or false
+                                    if tSubCache then tSubCache[sUnitId] = bIsSub end
+                                end
+                                if bIsSub and IsUnitUnderwater(oUnit) then iBaseThreat = iBaseThreat * 0.5 end
+                            end
                             iCurThreat = iBaseThreat * iHealthThreatFactor + iGhettoGunshipAdjust
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': UnitBP='..(oUnit.UnitId or 'nil')..'; iBaseThreat='..(iBaseThreat or 'nil')..'; iHealthThreatFactor='..(iHealthThreatFactor or 'nil')..'iGhettoGunshipAdjust='..(iGhettoGunshipAdjust or 'nil')..'; iCurThreat='..(iCurThreat or 'nil')..'; Unit fraction complete='..oUnit:GetFractionComplete()..'; Unit health%='..GetUnitHealthPercent(oUnit)) end
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': UnitBP='..(sUnitId or 'nil')..'; iBaseThreat='..(iBaseThreat or 'nil')..'; iHealthThreatFactor='..(iHealthThreatFactor or 'nil')..'iGhettoGunshipAdjust='..(iGhettoGunshipAdjust or 'nil')..'; iCurThreat='..(iCurThreat or 'nil')..'; Unit fraction complete='..oUnit:GetFractionComplete()..'; Unit health%='..GetUnitHealthPercent(oUnit)) end
                         end
                     end
                 end
@@ -1803,7 +1889,6 @@ function GetAirThreatLevel(tUnits, bEnemyUnits, bIncludeAirToAir, bIncludeGround
                     if bRecordByTeam then
                         iCurTeam = (oUnit:GetAIBrain().M28Team or 0)
                         iTotalByTeamThreat[iCurTeam] = (iTotalByTeamThreat[iCurTeam] or 0) + iCurThreat
-
                     else
                         iTotalThreat = iTotalThreat + iCurThreat
                     end
@@ -1815,7 +1900,7 @@ function GetAirThreatLevel(tUnits, bEnemyUnits, bIncludeAirToAir, bIncludeGround
 
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, iTotalThreat='..iTotalThreat..'; iTotalByTeamThreat='..repru(iTotalByTeamThreat)..'; bRecordByTeam='..tostring(bRecordByTeam or false)..'; iThreatFactor='..iThreatFactor) end
         if bRecordByTeam then
-            if M28Utilities.IsTableEmpty(iTotalByTeamThreat) == false then
+            if next(iTotalByTeamThreat) ~= nil then
                 local iMaxThreat = 0
                 for iTeam, iThreat in iTotalByTeamThreat do
                     iMaxThreat = math.max(iThreat, iMaxThreat)
@@ -1832,6 +1917,126 @@ function GetAirThreatLevel(tUnits, bEnemyUnits, bIncludeAirToAir, bIncludeGround
     end
     M28Utilities.ErrorHandler('Code shouldve returend before now, will return 0')
     return 0
+end
+
+function GetUnitAirThreat(oUnit, bEnemyUnits, bIncludeAirToAir, bIncludeGroundToAir, bIncludeAirToGround, bIncludeNonCombatAir, bIncludeAirTorpedo)
+    -- Zero-allocation single-unit fast path matching GetAirThreatLevel({oUnit}, ...).
+    if not(oUnit and not(oUnit.Dead) and oUnit.UnitId and oUnit.GetAIBrain) then return 0 end
+    if bIncludeAirTorpedo == nil then bIncludeAirTorpedo = bIncludeAirToGround end
+    local iThreatRef
+    if bIncludeAirToAir and not(bIncludeGroundToAir) and not(bIncludeAirToGround) and not(bIncludeNonCombatAir) and not(bIncludeAirTorpedo) then
+        iThreatRef = '210000'
+    elseif bIncludeGroundToAir and not(bIncludeAirToAir) and not(bIncludeAirToGround) and not(bIncludeNonCombatAir) and not(bIncludeAirTorpedo) then
+        iThreatRef = '201000'
+    elseif bIncludeAirToAir and not(bIncludeGroundToAir) and bIncludeAirToGround and bIncludeNonCombatAir and bIncludeAirTorpedo then
+        iThreatRef = '210111'
+    elseif not(bIncludeAirToAir) and not(bIncludeGroundToAir) and bIncludeAirToGround and not(bIncludeNonCombatAir) and bIncludeAirTorpedo then
+        iThreatRef = '200101'
+    elseif bIncludeAirToAir and not(bIncludeGroundToAir) and bIncludeAirToGround and not(bIncludeNonCombatAir) and bIncludeAirTorpedo then
+        iThreatRef = '210101'
+    else
+        iThreatRef = '2'
+            ..(bIncludeAirToAir and '1' or '0')
+            ..(bIncludeGroundToAir and '1' or '0')
+            ..(bIncludeAirToGround and '1' or '0')
+            ..(bIncludeNonCombatAir and '1' or '0')
+            ..(bIncludeAirTorpedo and '1' or '0')
+    end
+    local sUnitId = oUnit.UnitId
+    local tByType = tUnitThreatByIDAndType[sUnitId]
+    local iBaseThreat = tByType and tByType[iThreatRef] or 0
+    if iBaseThreat <= 0 then return 0 end
+    local iCurThreat
+    if M28Utilities.bCPUPerformanceMode then
+        if iBaseThreat < 4000 then iCurThreat = iBaseThreat
+        else iCurThreat = iBaseThreat * oUnit:GetHealth() / oUnit:GetMaxHealth() end
+    else
+        local iGhettoGunshipAdjust = 0
+        if bIncludeAirToGround and oUnit.GetCargo then
+            local tTrnCache = tBpCatCache and tBpCatCache.trn
+            local bIsTrn = tTrnCache and tTrnCache[sUnitId]
+            if bIsTrn == nil then
+                bIsTrn = EntityCategoryContains(refCategoryTransport, sUnitId) and true or false
+                if tTrnCache then tTrnCache[sUnitId] = bIsTrn end
+            end
+            if bIsTrn then
+                local tCargo = oUnit:GetCargo()
+                if tCargo then
+                    tCargo = EntityCategoryFilterDown(refCategoryLightAttackBot, tCargo)
+                    if tCargo[1] ~= nil or next(tCargo) ~= nil then
+                        iGhettoGunshipAdjust = GetCombatThreatRating(tCargo, bEnemyUnits)
+                    end
+                end
+            end
+        end
+        local iHealthFactor = 0
+        if bIncludeAirToAir == true then
+            iHealthFactor = bEnemyUnits and 0.5 or 0.15
+        elseif bIncludeAirToGround == true then
+            iHealthFactor = 0.5
+        end
+        local tExpCache = tBpCatCache and tBpCatCache.exp
+        local bIsExp = tExpCache and tExpCache[sUnitId]
+        if bIsExp == nil then
+            bIsExp = EntityCategoryContains(categories.EXPERIMENTAL, sUnitId) and true or false
+            if tExpCache then tExpCache[sUnitId] = bIsExp end
+        end
+        local iHealthThreatFactor = 1
+        if iHealthFactor > 0 then
+            local iHealthPercentage
+            if bIsExp then
+                local tShdCache = tBpCatCache and tBpCatCache.shd
+                local bIsShd = tShdCache and tShdCache[sUnitId]
+                if bIsShd == nil then
+                    bIsShd = EntityCategoryContains(refCategoryAllShieldUnits, sUnitId) and true or false
+                    if tShdCache then tShdCache[sUnitId] = bIsShd end
+                end
+                if bIsShd or (oUnit.MyShield and not(M28Utilities.bFAFActive)) then
+                    local iCurShield, iMaxShield = GetCurrentAndMaximumShield(oUnit, true)
+                    iHealthPercentage = (oUnit:GetHealth() + iCurShield) / (oUnit:GetMaxHealth() + iMaxShield)
+                else
+                    iHealthPercentage = oUnit:GetHealth() / oUnit:GetMaxHealth()
+                    if iHealthPercentage < 1 and oUnit:GetFractionComplete() >= 0.2 then
+                        if bEnemyUnits then iHealthPercentage = math.min(1, math.max(0.4, iHealthPercentage * 1.5))
+                        else iHealthPercentage = math.min(1, math.max(0.3, iHealthPercentage * 1.4)) end
+                    end
+                end
+            else
+                iHealthPercentage = oUnit:GetHealth() / oUnit:GetMaxHealth()
+            end
+            iHealthThreatFactor = 1 - (1 - iHealthPercentage) * iHealthFactor
+        else
+            local iFrac = oUnit:GetFractionComplete()
+            if iFrac < 1 then
+                if iFrac >= 0.5 and (bEnemyUnits or iFrac >= 0.95) then
+                    iHealthThreatFactor = iFrac
+                else
+                    iHealthThreatFactor = 0
+                end
+            end
+        end
+        if not(bEnemyUnits) and bIncludeAirToGround and not(bIncludeAirToAir) and bIsExp then
+            local tCzrCache = tBpCatCache and tBpCatCache.czr
+            local bIsCzr = tCzrCache and tCzrCache[sUnitId]
+            if bIsCzr == nil then
+                bIsCzr = EntityCategoryContains(refCategoryCzar, sUnitId) and true or false
+                if tCzrCache then tCzrCache[sUnitId] = bIsCzr end
+            end
+            iBaseThreat = iBaseThreat * (bIsCzr and 0.5 or 0.65)
+        end
+        if bIncludeGroundToAir then
+            local tSubCache = tBpCatCache and tBpCatCache.sub
+            local bIsSub = tSubCache and tSubCache[sUnitId]
+            if bIsSub == nil then
+                bIsSub = EntityCategoryContains(categories.SUBMERSIBLE, sUnitId) and true or false
+                if tSubCache then tSubCache[sUnitId] = bIsSub end
+            end
+            if bIsSub and IsUnitUnderwater(oUnit) then iBaseThreat = iBaseThreat * 0.5 end
+        end
+        iCurThreat = iBaseThreat * iHealthThreatFactor + iGhettoGunshipAdjust
+    end
+    if bCustomThreatFactor then iCurThreat = iCurThreat * iThreatFactor end
+    return iCurThreat
 end
 
 function CheckBlueprintSizeSupport(oBP, sUnitId)
@@ -3503,8 +3708,22 @@ end
 function CanSeeUnit(aiBrain, oUnit, bRequireVisualNotJustBlipToReturnTrue)
     --returns true if aiBrain can see oUnit
     -- Visual-only queries require current sight, not a previously identified blip.
-    if oUnit:GetAIBrain() == aiBrain then return true end
-    if oUnit.Dead then return false end
+    if not(aiBrain) or not(oUnit) or oUnit.Dead then return false end
+    local fnGetBrain = oUnit.GetAIBrain
+    if fnGetBrain and fnGetBrain(oUnit) == aiBrain then return true end
+    local tCache
+    local fnGetTick = rawget(_G, 'GetGameTick')
+    if fnGetTick and aiBrain.M28AI then
+        local iTick = fnGetTick()
+        if aiBrain._m28CanSeeTick ~= iTick then
+            aiBrain._m28CanSeeTick = iTick
+            aiBrain._m28CanSeeBlip = {}
+            aiBrain._m28CanSeeVis = {}
+        end
+        tCache = bRequireVisualNotJustBlipToReturnTrue and aiBrain._m28CanSeeVis or aiBrain._m28CanSeeBlip
+        local bCached = tCache[oUnit]
+        if bCached ~= nil then return bCached end
+    end
     local iArmyIndex = aiBrain.M28ArmyIndex
     if not(iArmyIndex) then
         iArmyIndex = aiBrain:GetArmyIndex()
@@ -3516,11 +3735,13 @@ function CanSeeUnit(aiBrain, oUnit, bRequireVisualNotJustBlipToReturnTrue)
         return true
     end
     local oBlip = fnGetBlip(oUnit, iArmyIndex)
+    local bResult = false
     if oBlip then
-        if not(bRequireVisualNotJustBlipToReturnTrue) then return true
-        elseif oBlip:IsSeenNow(iArmyIndex) then return true end
+        if not(bRequireVisualNotJustBlipToReturnTrue) then bResult = true
+        elseif oBlip:IsSeenNow(iArmyIndex) then bResult = true end
     end
-    return false
+    if tCache then tCache[oUnit] = bResult end
+    return bResult
 end
 
 function DisableUnitWeapon(oUnit)
