@@ -140,10 +140,6 @@ ConsiderIfLoudActive()
 NavUtils = import('/mods/M28AI/lua/AI/LOUD/M28NavUtils.lua')
 
 local M28Profiler = import('/mods/M28AI/lua/AI/M28Profiler.lua')
---local NavUtils = import("/lua/sim/navutils.lua")
-local M28Map = import('/mods/M28AI/lua/AI/M28Map.lua')
-local M28Overseer = import('/mods/M28AI/lua/AI/M28Overseer.lua')
-local M28Conditions = import('/mods/M28AI/lua/AI/M28Conditions.lua')
 
 
 --Global variables:
@@ -625,6 +621,7 @@ function MoveInDirection(tStart, iAngle, iDistance, bKeepInMapBounds, bTravelUnd
             return {tStart[1] + iXAdj, GetSurfaceHeight(tStart[1] + iXAdj, tStart[3] + iZAdj), tStart[3] + iZAdj}
         end
     else
+        local M28Map = import('/mods/M28AI/lua/AI/M28Map.lua')
         local rPlayableArea
         if bKeepInCampaignPlayableArea then
             --Adjust slightly as had a location that was 0.1 inside the playable area and units couldnt move to it

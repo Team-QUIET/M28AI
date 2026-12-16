@@ -4,7 +4,6 @@
 --- DateTime: 16/11/2022 07:28
 ---
 local M28Config = import('/mods/M28AI/lua/M28Config.lua')
-local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 local M28Diagnostics = import('/mods/M28AI/lua/AI/M28Diagnostics.lua')
 
 
@@ -358,7 +357,7 @@ function ShowFileMemoryUsage()
             ['M28Profiler'] = import('/mods/M28AI/lua/AI/M28Profiler.lua'),
             ['M28Team'] = M28Team,
             ['M28UnitInfo'] = M28UnitInfo,
-            ['M28Utilities'] = M28Utilities,
+            ['M28Utilities'] = import('/mods/M28AI/lua/AI/M28Utilities.lua'),
         }
         while true do
             iMemoryCycleCount = iMemoryCycleCount + 1
