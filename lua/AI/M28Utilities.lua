@@ -306,16 +306,26 @@ end
 
 
 local TableValueType = type
+local RawGet = rawget
 local function IsTableEmptyRecursive(tTable, bEmptyIfNonTableWithValue, iOptionalCycleCount)
     --bEmptyIfNonTableWithValue - Optional, defaults to true
     --E.g. if passed oUnit to a function that was expecting a table, then setting bEmptyIfNonTableWithValue = false means it will register the table isn't nil
 
     if (TableValueType(tTable) == "table") then
+        -- Fast-path non-empty arrays and Moho unit/entity tables so hot unit-list checks
+        -- do not open an iterator or recurse into 100-field Unit objects.
+        local vFirst = RawGet(tTable, 1)
+        if vFirst ~= nil then
+            if TableValueType(vFirst) ~= 'table' or RawGet(vFirst, 'EntityId') ~= nil then
+                return false
+            end
+        end
         -- Native table iteration handles empty tables without a separate next
         -- call. Only nested tables need recursion; false and zero are values.
         for _, v1 in tTable do
             if iOptionalCycleCount and iOptionalCycleCount >= 5 then return false
-            elseif TableValueType(v1) ~= 'table' or IsTableEmptyRecursive(v1, false, (iOptionalCycleCount or 0) + 1) == false then return false end
+            elseif TableValueType(v1) ~= 'table' or RawGet(v1, 'EntityId') ~= nil
+                or IsTableEmptyRecursive(v1, false, (iOptionalCycleCount or 0) + 1) == false then return false end
         end
         return true
     else
