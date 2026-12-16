@@ -454,7 +454,7 @@ end
 
 function IsUnitValid(oUnit)
     --Returns true if unit is constructed and not dead
-    if oUnit and oUnit.UnitId and not(oUnit.Dead) and oUnit.GetAIBrain then
+    if oUnit and not(oUnit.Dead) and oUnit.UnitId and oUnit.GetAIBrain then
         return true
     end
     return false
@@ -1327,160 +1327,7 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
                         end
                     end
                 else
-                    --Are we calculating blueprint threat (per code at start of game)?
-                    if bBlueprintThreat then
-                        local oBP = __blueprints[oUnit.UnitId]
-                        local iMassCost = (oBP.Economy.BuildCostMass or 0)
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unit with ID='..(oUnit.UnitId or 'nil')..'; iMassCost='..iMassCost) end
-                        --ACU override
-                        if EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ACU threat adjustment, iMassCost pre adj='..iMassCost..'; iBaseACUThreat='..iBaseACUThreat..'; oBP.Defense.Health='..oBP.Defense.Health..'; iBaseACUExpectedHealth='..iBaseACUExpectedHealth) end
-                            if iMassCost < iBaseACUThreat then iMassCost = iBaseACUThreat
-                            else
-                                --Adjust mass cost if it is too high
-                                iMassCost = math.max(iBaseACUThreat, math.min(iMassCost, iBaseACUThreat * math.min(1.5, oBP.Defense.Health / iBaseACUExpectedHealth)))
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considered limiting ACU threat/mass cost (i.e. ignoring blueprint notional mass cost), iMassCost post adjustment='..iMassCost) end
-                            end
-                        end
-                        if bJustGetMassValue == true then iBaseThreat = iMassCost
-                        else
-                            local iMassMod = 0
-                            --T3 and T4 arti - assign 0 combat value
-                            if not(EntityCategoryContains(refCategoryFixedT3Arti + refCategoryExperimentalArti, oUnit.UnitId)) then
-
-                                if not(bIndirectFireThreatOnly) then
-                                    if bAntiNavyOnly or bSubmersibleOnly then
-                                        iMassMod = 0
-                                        if (bSubmersibleOnly and (EntityCategoryContains(categories.SUBMERSIBLE, oUnit.UnitId) or oBP.Physics.MotionType == 'RULEUMT_Amphibious' or oUnit.UnitId == 'xrb2309')) or (not(bSubmersibleOnly) and bAntiNavyOnly and EntityCategoryContains(refCategoryAntiNavy+categories.OVERLAYANTINAVY + refCategoryBattleship, oUnit.UnitId)) then
-                                            iMassMod = 0.25 --e.g. for overlayantinavy or submersibles with no attack
-                                            if EntityCategoryContains(refCategoryAntiNavy, oUnit.UnitId) then
-                                                iMassMod = 1
-                                                if M28Utilities.bLoudModActive and not(EntityCategoryContains(categories.SUBMERSIBLE, oUnit.UnitId)) then iMassMod = 0.8 end --Destroyers dont seem sa good in a sub vs destroyer war mass for mass
-                                            elseif EntityCategoryContains(categories.LAND * refCategoryAntiNavy, oUnit.UnitId) then
-                                                iMassMod = 0.5 --brick, wagner etc
-                                                --UEF units (which are either really bad or good at antinavy)
-                                            elseif EntityCategoryContains(categories.UEF * refCategoryAntiNavy, oUnit.UnitId) then
-                                                --Destroyer and battlecruiser
-                                                if EntityCategoryContains(categories.DIRECTFIRE * categories.TECH2, oUnit.UnitId) then iMassMod = 0.25 --valiant
-                                                elseif EntityCategoryContains(categories.DIRECTFIRE * categories.TECH3, oUnit.UnitId) then iMassMod = 0.15 --battlecruiser
-                                                elseif EntityCategoryContains(categories.TECH2 - categories.DIRECTFIRE, oUnit.UnitId) then iMassMod = 1.2 --Cooper
-                                                else
-                                                    --Unexpected category
-                                                    iMassMod = 0.5
-                                                end
-                                            elseif EntityCategoryContains(categories.CYBRAN * refCategoryAntiNavy, oUnit.UnitId) then
-                                                iMassMod = 0.8
-                                            elseif EntityCategoryContains(refCategoryMegalith, oUnit.UnitId) then
-                                                iMassMod = 0.5
-                                            elseif EntityCategoryContains(refCategoryBattleship, oUnit.UnitId) then
-                                                iMassMod = 0.05 --battleships could ground fire, although theyre unlikely to and very inaccurate if the target is moving
-                                            end
-                                        end
-                                    elseif bLongRangeThreatOnly then
-                                        if EntityCategoryContains(categories.DIRECTFIRE + categories.INDIRECTFIRE, oUnit.UnitId) then
-                                            local iUnitRange = GetBlueprintMaxGroundRange(oBP)
-                                            if iUnitRange >= 55 then
-                                                if EntityCategoryContains(categories.SILO * categories.TECH3 * categories.SUBMERSIBLE, oUnit.UnitId) then
-                                                    iMassMod = 0.25 --Missile sub
-                                                end
-                                            end
-                                        end
-                                    else
-                                        if EntityCategoryContains(categories.DIRECTFIRE, oUnit.UnitId) then
-                                            if EntityCategoryContains(refCategoryLandScout, oUnit.UnitId) then
-                                                if EntityCategoryContains(categories.SERAPHIM, oUnit.UnitId) then
-                                                    iMassMod = 0.55 --Selen costs 20, so Selen ends up with a threat of 12; engineer logic will ignore threats <10 (so all other lands couts)
-                                                else iMassMod = 0.25
-                                                end
-                                            elseif EntityCategoryContains(refCategoryCruiserCarrier, oUnit.UnitId) then
-                                                if EntityCategoryContains(categories.CYBRAN * categories.TECH2, oUnit.UnitId) then iMassMod = 0.55
-                                                elseif EntityCategoryContains(categories.AEON, oUnit.UnitId) then
-                                                    iMassMod = 0.2 --Aeon cruiser loses vs 2 UEF frigates in sandbox (it kills 1 just before it dies)
-                                                else
-                                                    iMassMod = 0.15 --e.g. uef cruiser - 1 frigate can almost solo it if it dodges the missiles
-                                                end
-                                            elseif EntityCategoryContains(refCategoryLightAttackBot * categories.TECH1, oUnit.UnitId) then
-                                                iMassMod = 0.85
-                                            elseif EntityCategoryContains(categories.BATTLESHIP - refCategoryBattlecruiser, oUnit.UnitId) then
-                                                iMassMod = 0.85
-                                            elseif EntityCategoryContains(categories.DESTROYER, oUnit.UnitId) then
-                                                iMassMod = 0.95
-                                            elseif EntityCategoryContains(refCategoryFrigate * categories.CYBRAN, oUnit.UnitId) then
-                                                iMassMod = 1.05
-                                            else iMassMod = 1
-                                            end
-                                        elseif EntityCategoryContains(refCategoryFatboy, oUnit.UnitId) then
-                                            iMassMod = 0.55
-                                        elseif EntityCategoryContains(categories.SUBCOMMANDER, oUnit.UnitId) then iMassMod = 1 --SACUs dont have directfire category for some reason (they have subcommander and overlaydirectfire)
-                                        elseif EntityCategoryContains(refCategoryFixedT3BarrageArti, oUnit.UnitId) then iMassMod = 1 --Discounted below; barrage is a local combat threat.
-                                        elseif EntityCategoryContains(categories.INDIRECTFIRE * categories.ARTILLERY * categories.STRUCTURE * categories.TECH2, oUnit.UnitId) then iMassMod = 0.1 --Gets doubled as its a structure
-                                        elseif EntityCategoryContains(categories.INDIRECTFIRE * categories.ARTILLERY * categories.MOBILE * categories.TECH1, oUnit.UnitId) then iMassMod = 0.9
-                                        elseif EntityCategoryContains(categories.INDIRECTFIRE * categories.ARTILLERY * categories.MOBILE * categories.TECH3, oUnit.UnitId) then iMassMod = 0.5
-                                        elseif EntityCategoryContains(refCategoryMobileLand * categories.INDIRECTFIRE * categories.SILO, oUnit.UnitId) then iMassMod = 0.1
-                                        elseif EntityCategoryContains(categories.SHIELD, oUnit.UnitId) then iMassMod = 0.75 --will be doubled for structures
-                                        elseif EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then iMassMod = 1 --Put in just in case - code was working before this, but dont want it to be affected yb more recenlty added engineer category
-                                        elseif EntityCategoryContains(categories.ENGINEER,oUnit.UnitId) then iMassMod = 0.01 --Engis can reclaim and capture so can't just e.g. beat with a scout, but also dont want a combat unit to run from engineers as they could still harm them; alot of logic uses a threshold of 10 for threats, which would be c.3 T3 engineers, so will go with this
-                                        end
-                                        if bAddAntiNavy and iMassMod < 1 and EntityCategoryContains(refCategoryAntiNavy  + categories.OVERLAYANTINAVY, oUnit.UnitId) then
-                                            --Increase mass mod for certain units
-                                            if iMassMod < 0.25 then iMassMod = 0.25 end
-                                            if EntityCategoryContains(categories.SUBMERSIBLE + refCategoryAntiNavy, oUnit.UnitId) then
-                                                iMassMod = 1 --Subs
-                                            elseif EntityCategoryContains(categories.LAND * refCategoryAntiNavy, oUnit.UnitId) then
-                                                iMassMod = math.max(iMassMod, 0.5) --wagners, bricks etc.
-                                            elseif EntityCategoryContains(categories.SUBMERSIBLE * categories.SILO * categories.TECH3, oUnit.UnitId) then
-                                                iMassMod = math.max(iMassMod, 0.25) --missile ship
-                                            end
-                                        end
-                                    end
-                                else
-                                    if EntityCategoryContains(categories.INDIRECTFIRE, oUnit.UnitId) then
-                                        if EntityCategoryContains(categories.SILO * categories.TECH3 * categories.SUBMERSIBLE, oUnit.UnitId) then
-                                            iMassMod = 0.25 --Missile sub
-                                        else
-                                            iMassMod = 1
-                                        end
-                                        if EntityCategoryContains(categories.DIRECTFIRE, oUnit.UnitId) then iMassMod = 0.5 end
-                                    elseif EntityCategoryContains(categories.ANTIMISSILE, oUnit.UnitId) then iMassMod = 2 --Doubled for structures ontop of this, i.e. want 4xmass of TMD in indirect fire so can overwhelm it
-                                    elseif EntityCategoryContains(categories.SHIELD, oUnit.UnitId) then iMassMod = 1
-                                    elseif EntityCategoryContains(refCategoryLongRangeDFLand, oUnit.UnitId) then iMassMod = 0.5
-                                    end
-                                end
-                                if EntityCategoryContains(refCategoryStructure, oUnit.UnitId) then
-                                    --T2 arti - reduce its value because it sucks
-                                    if EntityCategoryContains(refCategoryFixedT2ArtiOnly, oUnit.UnitId) then
-                                        iMassMod = iMassMod * 0.6
-                                    elseif EntityCategoryContains(refCategoryFixedT3BarrageArti, oUnit.UnitId) then
-                                        iMassMod = iMassMod * 0.3
-                                    elseif EntityCategoryContains(refCategoryStructureAA * categories.TECH1, oUnit.UnitId) then
-                                        iMassMod = iMassMod * 1.5
-                                    elseif EntityCategoryContains(categories.brpt2pd + categories.brot2epd + categories.brnt2epd + categories.brmt2epd, oUnit.UnitId) then
-                                        iMassMod = iMassMod * 0.4
-                                    else
-                                        iMassMod = iMassMod * 2
-                                        if bAntiNavyOnly or (bAddAntiNavy and M28Utilities.bLoudModActive) then
-
-                                            --LOUD - looks like T2 torp launcher has 300 DPS,1160 mass cost,5600 health, 68 range; in comparison, a t1 sera sub has540 health,390 mass cost,91 DPS; so justifies similar mod to this
-                                            --however, LOUD also crushed T2 destroyers (3 destroyers which cost c.twice as much individually) with a t2 torp launcher, so want to increase threat further; LOUD also has torp launchers outranging destroyers
-                                            if M28Utilities.bLoudModActive then
-                                                iMassMod = iMassMod * 2 --i.e. quadruple mass value
-                                            else
-                                                iMassMod = iMassMod * 1.25 --increased from 1.1 pre-v128 as if we cant overwhelm the launcher we likely lose every unit
-                                            end
-                                        end
-                                    end
-                                end
-                            end
-                            --Experimenatls are weak in LOUD, so adjust their threat rating accordingly
-                            if iMassMod > 0 and M28Utilities.bLoudModActive and EntityCategoryContains(categories.EXPERIMENTAL, oUnit.UnitId) then
-                                iMassMod = iMassMod * 0.75
-                            end
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMassCost='..(iMassCost or 'nil')..'; iMassMod='..(iMassMod or 'nil')) end
-                            iBaseThreat = iMassCost * iMassMod
-                        end
-                    elseif bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit '..oUnit.UnitId..GetUnitLifetimeCount(oUnit)..' is not valid')
-                    end
-
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit '..oUnit.UnitId..GetUnitLifetimeCount(oUnit)..' is not valid') end
                     iCurThreat = iBaseThreat
                 end
 
@@ -2308,6 +2155,9 @@ end
 
 function GetCurrentAndMaximumShield(oUnit, bDontTreatLowPowerShieldAsZero)
     --Returns 0, 0 if unit has no shield, or 0, [max shield] if it has a shield but it is depleted
+    if not(oUnit) or not(oUnit.MyShield) then
+        return 0, 0
+    end
     local sFunctionRef = 'GetCurrentAndMaximumShield'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelUnitInfo, sFunctionRef)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
