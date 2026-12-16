@@ -17,7 +17,6 @@ local M28Engineer = import('/mods/M28AI/lua/AI/M28Engineer.lua')
 local NavUtils = M28Utilities.NavUtils
 local M28Building = import('/mods/M28AI/lua/AI/M28Building.lua')
 local M28Air = import('/mods/M28AI/lua/AI/M28Air.lua')
-local M28Micro = import('/mods/M28AI/lua/AI/M28Micro.lua')
 local M28ACU = import('/mods/M28AI/lua/AI/M28ACU.lua')
 local M28Land = import('/mods/M28AI/lua/AI/M28Land.lua')
 local M28Intel = import('/mods/M28AI/lua/AI/M28Intel.lua')
@@ -272,15 +271,8 @@ end
 
 local tFactoryEcoStateCacheByTeam = {}
 
-local DoesT1LandFactoryPassAttackAirGate
-local GetMaxT1MAACount
-local GetPreferredLandMAACategory
-local GetPreferredLowTechGunshipResponseMAACategory
-local GetFactoryProductionAdmission
-local GetFactoryAssistedCombatDrain
-local GetEngineerProductionAllocation
-local GetLandSupportFactoryTransition
-local GetEconomyAdmittedFactoryProductionBlueprint
+-- Module-level helper functions (assigned below; kept non-local to stay well
+-- under LuaPlus 5.0's 32-upvalue limit in GetBlueprintToBuildForLandFactory).
 
 local function GetFactoryEcoState(aiBrain, iTeam)
     iTeam = iTeam or aiBrain.M28Team
@@ -312,7 +304,7 @@ local function FactoryEcoAllowsHighTechProduction(tFactoryEco)
     return not(tFactoryEco and tFactoryEco.bProductionPaused)
 end
 
-local function FactoryEcoAllowsOptionalProduction(tFactoryEco)
+function FactoryEcoAllowsOptionalProduction(tFactoryEco)
     return not(tFactoryEco and tFactoryEco.bProductionPaused)
 end
 
@@ -914,7 +906,7 @@ local function GetFactoryReclaimQueueEvidence(oFactory, iTeam)
     end
 
     local tbNearbyZones = {[iLandZone] = true}
-    if M28Utilities.IsTableEmpty(tLocalLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+    if ((tLocalLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLocalLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
         for _, iAdjLZ in tLocalLZData[M28Map.subrefLZAdjacentLandZones] do
             tbNearbyZones[iAdjLZ] = true
         end
@@ -948,7 +940,7 @@ local function GetFactoryReclaimQueueEvidence(oFactory, iTeam)
     end
 
     local function RecordEngineerCapacity(tLZTeamData, bNearby)
-        if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+        if ((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
             for _, oUnit in tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits] do
                 local bIsFactory = M28UnitInfo.IsUnitValid(oUnit) and EntityCategoryContains(M28UnitInfo.refCategoryFactory, oUnit.UnitId)
                 local iMapCapacity = RecordUnit(oUnit, bIsFactory and toMapFactoryCapacity or toMapEngineerCapacity, true)
@@ -959,7 +951,7 @@ local function GetFactoryReclaimQueueEvidence(oFactory, iTeam)
                 end
             end
         end
-        if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEngineersTravelingHere]) == false then
+        if ((tLZTeamData[M28Map.subrefTEngineersTravelingHere]) ~= nil and next(tLZTeamData[M28Map.subrefTEngineersTravelingHere]) ~= nil) then
             for _, oEngineer in tLZTeamData[M28Map.subrefTEngineersTravelingHere] do
                 tEvidence.iMapCommittedEngineers = tEvidence.iMapCommittedEngineers + RecordUnit(oEngineer, toMapEngineerCapacity, false)
                 if bNearby then tEvidence.iNearbyCommittedEngineers = tEvidence.iNearbyCommittedEngineers + RecordUnit(oEngineer, toNearbyEngineerCapacity, false) end
@@ -977,7 +969,7 @@ local function GetFactoryReclaimQueueEvidence(oFactory, iTeam)
         end
         if not(bNearby)
                 and (tLZTeamData[M28Map.refiModDistancePercent] or 1) > 0.65
-                and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) then
+                and ((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil) then
             return false, tLZTeamData
         end
         return true, tLZTeamData
@@ -1445,7 +1437,7 @@ local function ShouldAllowAnotherLandScout(aiBrain, oFactory, tLZTeamData, tSele
     if tSelectionCounts and tSelectionCounts.bAdjacentNeedsScout ~= nil then
         return tSelectionCounts.bAdjacentNeedsScout
     end
-    if M28Utilities.IsTableEmpty(tLocalLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+    if ((tLocalLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLocalLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
         for _, iAdjLZ in tLocalLZData[M28Map.subrefLZAdjacentLandZones] do
             local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
             if tAdjLZTeamData[M28Map.refbWantLandScout] and GetLandScoutCoverageForZone(tAdjLZTeamData) == 0 then
@@ -1818,7 +1810,7 @@ local function GetLongRangeT3BuildAllowance(aiBrain, iTeam, tLZTeamData)
     end
     local iEnemyT3MobileArtiCount = GetEnemyT3MobileArtilleryCount(iTeam)
     local iNearbyEnemySniperCount = GetNearbyEnemyLongRangeSniperCount(tLZTeamData)
-    local bEnemyHasLandExperimental = M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == false
+    local bEnemyHasLandExperimental = ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil)
     local bEnemyHasNearbyFirebase = tLZTeamData and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftEnemyFirebasesInRange]) == false
 
     local iMaxSnipersWanted = math.max(2, math.floor(iT3DFCount * (bEnemyHasLandExperimental and 0.35 or 0.28)))
@@ -1927,7 +1919,7 @@ function AdjustBlueprintForOverrides(aiBrain, oFactory, sBPIDToBuild, tLZTeamDat
     local iTeam = aiBrain.M28Team
     local iCurTime = GetGameTimeSeconds()
     local iTimeSinceLastHQUpgrade = iCurTime - (M28Team.tTeamData[iTeam][M28Team.refiTimeLastHQUpgradeCompleted] or -1000)
-    local bUpgradingHQ = M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == false or iTimeSinceLastHQUpgrade <= 180
+    local bUpgradingHQ = ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil) or iTimeSinceLastHQUpgrade <= 180
 
     if IsFactoryBuildPlanTemporarilyBlacklisted(oFactory, sBPIDToBuild) then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Temporary queue-plan blacklist removed blueprint '..(sBPIDToBuild or 'nil')) end
@@ -2595,17 +2587,17 @@ function GetLandZoneSupportCategoryWanted(oFactory, iTeam, tBaseLZTeamData, iPla
                     if bMayHaveTooMuchIndirect or iFactoryTechLevel <= 2 then
                         local iNearbyEnemyPDRange = (tLZTargetTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange] or 0)
                         local tLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone]
-                        if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                        if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                             for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                                 local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
                                 iNearbyEnemyPDRange = math.max(iNearbyEnemyPDRange, (tAdjLZTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange] or 0))
                             end
                         end
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iNearbyEnemyPDRange after checking adj zones='..iNearbyEnemyPDRange..'; tLZTargetTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange]='..tLZTargetTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange]..'; subrefLZbCoreBase='..tostring(tBaseLZTeamData[M28Map.subrefLZbCoreBase] or false)..'; bDontGetCombat='..tostring(bDontGetCombat or false)..'; refiTotalBuildCount='..(oFactory[refiTotalBuildCount] or 'nil')..'; Brain refiOurHighestLandFactoryTech='..oFactory:GetAIBrain()[M28Economy.refiOurHighestLandFactoryTech]..'; refiConstructedExperimentalCount='..M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount]..'; T3 lifetime count='..M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (categories.TECH3 * categories.MOBILE * (categories.LAND + categories.AIR))))..'; is subreftoActiveUpgrades empty='..tostring(M28Utilities.IsTableEmpty(M28Utilities.IsTableEmpty(tBaseLZTeamData[M28Map.subreftoActiveUpgrades])))) end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iNearbyEnemyPDRange after checking adj zones='..iNearbyEnemyPDRange..'; tLZTargetTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange]='..tLZTargetTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange]..'; subrefLZbCoreBase='..tostring(tBaseLZTeamData[M28Map.subrefLZbCoreBase] or false)..'; bDontGetCombat='..tostring(bDontGetCombat or false)..'; refiTotalBuildCount='..(oFactory[refiTotalBuildCount] or 'nil')..'; Brain refiOurHighestLandFactoryTech='..oFactory:GetAIBrain()[M28Economy.refiOurHighestLandFactoryTech]..'; refiConstructedExperimentalCount='..M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount]..'; T3 lifetime count='..M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (categories.TECH3 * categories.MOBILE * (categories.LAND + categories.AIR))))..'; is subreftoActiveUpgrades empty='..tostring(M28Utilities.IsTableEmpty(((tBaseLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tBaseLZTeamData[M28Map.subreftoActiveUpgrades]) == nil)))) end
                         if (iNearbyEnemyPDRange >= 30 and (iFactoryTechLevel == 1 or iNearbyEnemyPDRange >= 65)) then
                             iBaseCategoryWanted = 'Upgrade'
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to try and upgrade due to enemy having PD that outranges indirect units we can build here') end
-                        elseif iNearbyEnemyPDRange == 0 and tBaseLZTeamData[M28Map.subrefLZbCoreBase] and bDontGetCombat and aiBrain[M28Economy.refiOurHighestLandFactoryTech] >= 3 and (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (categories.TECH3 * categories.MOBILE * (categories.LAND + categories.AIR)))) >= 10 * math.min(2.5, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) and (M28Utilities.IsTableEmpty(tBaseLZTeamData[M28Map.subreftoActiveUpgrades]) or table.getn(tBaseLZTeamData[M28Map.subreftoActiveUpgrades]) <= 3) then
+                        elseif iNearbyEnemyPDRange == 0 and tBaseLZTeamData[M28Map.subrefLZbCoreBase] and bDontGetCombat and aiBrain[M28Economy.refiOurHighestLandFactoryTech] >= 3 and (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (categories.TECH3 * categories.MOBILE * (categories.LAND + categories.AIR)))) >= 10 * math.min(2.5, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) and (((tBaseLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tBaseLZTeamData[M28Map.subreftoActiveUpgrades]) == nil) or table.getn(tBaseLZTeamData[M28Map.subreftoActiveUpgrades]) <= 3) then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want MML as dont want combat and are at t3 with no nearby enemy PD so will upgrade if have resources, otherwise will just clear what we want to build') end
                             if (bDontGetCombat or oFactory[refiTotalBuildCount] >= 10) and not(M28Conditions.TeamHasLowMass(iTeam)) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) then
                                 iBaseCategoryWanted = 'Upgrade'
@@ -2627,7 +2619,7 @@ function GetLandZoneSupportCategoryWanted(oFactory, iTeam, tBaseLZTeamData, iPla
     end
     if not(iBaseCategoryWanted) then
         --We dont want indirect fire units, do we want MAA units?
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want indirect fire, do we want MAA? M28Map.subrefLZOrWZThreatAllyGroundAA='..tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA]..'; M28Map.subrefLZMAAThreatWanted='..tLZTargetTeamData[M28Map.subrefLZMAAThreatWanted]..'; tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA]='..reprs(tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA])..'; tLZTargetTeamData[M28Map.subrefLZMAAThreatWanted]='..tLZTargetTeamData[M28Map.subrefLZMAAThreatWanted]..'; Is table of air units in this zone empty='..tostring(M28Utilities.IsTableEmpty(tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]))..'; tLZTargetTeamData[M28Map.subrefLZbCoreBase]='..tostring(tLZTargetTeamData[M28Map.subrefLZbCoreBase])..'; tLZTargetTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]='..tostring(tLZTargetTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ])..'; tLZTargetTeamData[M28Map.reftoNearestDFEnemies] empty='..tostring(M28Utilities.IsTableEmpty(tLZTargetTeamData[M28Map.reftoNearestDFEnemies]))..'; Team far behind on air='..tostring(M28Conditions.TeamIsFarBehindOnAir(iTeam))..'; tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]) empty='..tostring(M28Utilities.IsTableEmpty(tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]))..'; Core base or HQ='..tostring((tLZTargetTeamData[M28Map.subrefLZbCoreBase] or EntityCategoryContains((_m28Cat and _m28Cat[35] or _m28InitCat and _m28InitCat()[35] or (M28UnitInfo.refCategoryLandHQ - categories.TECH1)), oFactory.UnitId)))..'; No enemy air in zone but are DF enemies='..tostring(M28Utilities.IsTableEmpty(tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]) and tLZTargetTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] and M28Utilities.IsTableEmpty(tLZTargetTeamData[M28Map.reftoNearestDFEnemies]) == false)..'; tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] >= 100='..tostring(tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] >= 100)..'; Total enemy air threat <10% of AA in this zone or we have air control='..tostring((M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] < tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] * 10 or not(M28Conditions.TeamIsFarBehindOnAir(iTeam))))) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want indirect fire, do we want MAA? M28Map.subrefLZOrWZThreatAllyGroundAA='..tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA]..'; M28Map.subrefLZMAAThreatWanted='..tLZTargetTeamData[M28Map.subrefLZMAAThreatWanted]..'; tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA]='..reprs(tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA])..'; tLZTargetTeamData[M28Map.subrefLZMAAThreatWanted]='..tLZTargetTeamData[M28Map.subrefLZMAAThreatWanted]..'; Is table of air units in this zone empty='..tostring(((tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]) == nil))..'; tLZTargetTeamData[M28Map.subrefLZbCoreBase]='..tostring(tLZTargetTeamData[M28Map.subrefLZbCoreBase])..'; tLZTargetTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]='..tostring(tLZTargetTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ])..'; tLZTargetTeamData[M28Map.reftoNearestDFEnemies] empty='..tostring(((tLZTargetTeamData[M28Map.reftoNearestDFEnemies]) == nil or next(tLZTargetTeamData[M28Map.reftoNearestDFEnemies]) == nil))..'; Team far behind on air='..tostring(M28Conditions.TeamIsFarBehindOnAir(iTeam))..'; tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]) empty='..tostring(((tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]) == nil))..'; Core base or HQ='..tostring((tLZTargetTeamData[M28Map.subrefLZbCoreBase] or EntityCategoryContains((_m28Cat and _m28Cat[35] or _m28InitCat and _m28InitCat()[35] or (M28UnitInfo.refCategoryLandHQ - categories.TECH1)), oFactory.UnitId)))..'; No enemy air in zone but are DF enemies='..tostring(((tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]) == nil) and tLZTargetTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] and ((tLZTargetTeamData[M28Map.reftoNearestDFEnemies]) ~= nil and next(tLZTargetTeamData[M28Map.reftoNearestDFEnemies]) ~= nil))..'; tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] >= 100='..tostring(tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] >= 100)..'; Total enemy air threat <10% of AA in this zone or we have air control='..tostring((M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] < tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] * 10 or not(M28Conditions.TeamIsFarBehindOnAir(iTeam))))) end
         local tSupportMAAIntent = GetLandFactoryMAAIntent(oFactory, iTeam, {
             sMode = 'Support',
             iPlateau = iPlateau,
@@ -2773,7 +2765,7 @@ function GetLandZoneSupportCategoryWanted(oFactory, iTeam, tBaseLZTeamData, iPla
 
                 --Absolver override
                 if bConsiderAbsolvers then
-                    if M28Utilities.IsTableEmpty(tLZTargetTeamData[M28Map.subrefTEnemyUnits]) == false and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryAllShieldUnits, tLZTargetTeamData[M28Map.subrefTEnemyUnits])) == false then
+                    if ((tLZTargetTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZTargetTeamData[M28Map.subrefTEnemyUnits]) ~= nil) and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryAllShieldUnits, tLZTargetTeamData[M28Map.subrefTEnemyUnits])) == false then
                         --Want absolvers unless we are already building some in this zone
                         local iAbsolverCategory = M28UnitInfo.refCategoryAbsolver
                         if not(bInSameIsland) then iAbsolverCategory = iAbsolverCategory * M28UnitInfo.refCategoryAmphibious + iAbsolverCategory * categories.HOVER end
@@ -2966,10 +2958,10 @@ end
 function GetLowTechGunshipPressureAgainstLand(tLZTeamData)
     if not(tLZTeamData) then return 0, 0, false end
     if (tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) <= 0 then return 0, 0, false end
-    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) then return 0, 0, false end
+    if ((tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil) then return 0, 0, false end
 
     local bHaveLandUnitsNeedingCover = (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) >= 75
-        or not(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoNearestDFEnemies]))
+        or ((tLZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil and next(tLZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil)
         or (tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] or false)
     if not(bHaveLandUnitsNeedingCover) then return 0, 0, false end
 
@@ -2983,7 +2975,7 @@ end
 
 function GetAttackAirThreatAgainstLand(tLZTeamData)
     if not(tLZTeamData) then return 0, false end
-    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) then return 0, false end
+    if ((tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil) then return 0, false end
 
     local tEnemyAttackAir = EntityCategoryFilterDown((_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or (M28UnitInfo.refCategoryBomber + M28UnitInfo.refCategoryGunship)), tLZTeamData[M28Map.reftLZEnemyAirUnits])
     if M28Utilities.IsTableEmpty(tEnemyAttackAir) then return 0, false end
@@ -2991,7 +2983,7 @@ function GetAttackAirThreatAgainstLand(tLZTeamData)
     return tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0, true
 end
 
-local function IsSevereLowTechGunshipPressure(iGunshipCount, iGunshipPressure, iAttackAirThreat)
+function IsSevereLowTechGunshipPressure(iGunshipCount, iGunshipPressure, iAttackAirThreat)
     return (iGunshipCount or 0) >= 4 or (iGunshipPressure or 0) >= math.max(550, (iAttackAirThreat or 0) * 0.65)
 end
 
@@ -3131,7 +3123,7 @@ local function GetSupportLandFactoryMAAIntent(oFactory, iTeam, tContext)
         and (
             iFactoryTechLevel >= 2
             or (
-                M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir]) == false
+                ((M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir]) ~= nil)
                 and (tLZTargetTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) > 0
             )
         ) then
@@ -3142,27 +3134,27 @@ local function GetSupportLandFactoryMAAIntent(oFactory, iTeam, tContext)
             bStillWantMAA = false
         elseif tLZTargetTeamData[M28Map.subrefLZbCoreBase]
             and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] == 0
-            and M28Utilities.IsTableEmpty(tLZTargetTeamData[M28Map.reftLZEnemyAirUnits])
+            and ((tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]) == nil)
             and (EntityCategoryContains((_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (categories.TECH1 + categories.TECH2)), oFactory.UnitId) or tLZTargetTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]) then
             bStillWantMAA = false
         elseif (tLZTargetTeamData[M28Map.subrefLZbCoreBase] or EntityCategoryContains((_m28Cat and _m28Cat[35] or _m28InitCat and _m28InitCat()[35] or (M28UnitInfo.refCategoryLandHQ - categories.TECH1)), oFactory.UnitId))
-            and M28Utilities.IsTableEmpty(tLZTargetTeamData[M28Map.reftLZEnemyAirUnits])
+            and ((tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTargetTeamData[M28Map.reftLZEnemyAirUnits]) == nil)
             and tLZTargetTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]
             and tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] >= 100
-            and M28Utilities.IsTableEmpty(tLZTargetTeamData[M28Map.reftoNearestDFEnemies]) == false
+            and ((tLZTargetTeamData[M28Map.reftoNearestDFEnemies]) ~= nil and next(tLZTargetTeamData[M28Map.reftoNearestDFEnemies]) ~= nil)
             and (
                 M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] < tLZTargetTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] * 10
                 or not(M28Conditions.TeamIsFarBehindOnAir(iTeam))
             ) then
             bStillWantMAA = false
-        elseif M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir]) then
+        elseif ((M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir]) == nil or next(M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir]) == nil) then
             local bNoAdjAirThreat = true
             local iAdjDFAndIFThreat = (tContext.tTargetLZData[M28Map.subrefLZThreatAllyMobileDFTotal] or 0) + (tContext.tTargetLZData[M28Map.subrefLZThreatAllyMobileIndirectTotal] or 0)
             local iAdjMAAThreat = (tContext.tTargetLZData[M28Map.subrefLZThreatAllyMAA] or 0)
-            if M28Utilities.IsTableEmpty(tContext.tTargetLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+            if ((tContext.tTargetLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tContext.tTargetLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                 for _, iAdjLZ in tContext.tTargetLZData[M28Map.subrefLZAdjacentLandZones] do
                     local tAdjLZTeamData = M28Map.tAllPlateaus[tContext.iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
-                    if M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subrefLZAdjacentLandZones]) == false then
+                    if ((tAdjLZTeamData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tAdjLZTeamData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                         bNoAdjAirThreat = false
                         break
                     else
@@ -3241,7 +3233,7 @@ local function GetMobileLandFactoryMAAIntent(aiBrain, oFactory, iTeam, tContext)
         end
     end
 
-    if M28Utilities.IsTableEmpty(tContext.tLZTeamData[M28Map.reftLZEnemyAirUnits]) == false
+    if ((tContext.tLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tContext.tLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil)
         or (
             not(tContext.bHaveLowMass)
             and (
@@ -3276,7 +3268,7 @@ local function GetMobileLandFactoryMAAIntent(aiBrain, oFactory, iTeam, tContext)
         }
     end
 
-    if M28Utilities.IsTableEmpty(tContext.tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+    if ((tContext.tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tContext.tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
         for _, iAdjLZ in tContext.tLZData[M28Map.subrefLZAdjacentLandZones] do
             local tAdjLZTeamData = M28Map.tAllPlateaus[tContext.iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
             if (
@@ -3395,7 +3387,7 @@ local function GetMainLandFactoryMAAIntent(oFactory, iTeam, tContext)
         and not(tContext.bHaveLowMass)
         and not(tContext.bDontConsiderBuildingMAA) then
         if iFactoryTechLevel >= 2
-            or M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir]) == false
+            or ((M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir]) ~= nil)
             or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 5 then
             local iThreatFactor = 16
             if M28Team.tAirSubteamData[tContext.iAirSubteam][M28Team.refbFarBehindOnAir]
@@ -3470,7 +3462,7 @@ local function GetEarlyT1IndirectBuildAllowance(aiBrain, oFactory, tLZTeamData)
     return math.max(0, math.floor(iDirect / 3) - iIndirect)
 end
 
-local function ShouldRedirectEarlyT1IndirectPick(aiBrain, oFactory, tLZTeamData, sBPIDToBuild)
+function ShouldRedirectEarlyT1IndirectPick(aiBrain, oFactory, tLZTeamData, sBPIDToBuild)
     if not(sBPIDToBuild) or not(EntityCategoryContains((_m28Cat and _m28Cat[44] or _m28InitCat and _m28InitCat()[44] or (M28UnitInfo.refCategoryIndirect * categories.TECH1)), sBPIDToBuild)) then
         return false
     end
@@ -3478,11 +3470,11 @@ local function ShouldRedirectEarlyT1IndirectPick(aiBrain, oFactory, tLZTeamData,
     return iAllowance ~= nil and iAllowance < 1
 end
 
-local function GetPreferredEarlyT1DirectFallbackCategory(aiBrain, oFactory, tLZTeamData)
+function GetPreferredEarlyT1DirectFallbackCategory(aiBrain, oFactory, tLZTeamData)
     return (_m28Cat and _m28Cat[45] or _m28InitCat and _m28InitCat()[45] or (M28UnitInfo.refCategoryMobileDFLand * categories.TECH1 - M28UnitInfo.refCategorySkirmisher))
 end
 
-local function GetProactiveT1IndirectBlueprint(aiBrain, oFactory, tLZTeamData, sBlueprint)
+function GetProactiveT1IndirectBlueprint(aiBrain, oFactory, tLZTeamData, sBlueprint)
     if not(sBlueprint) or tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]
             or not(EntityCategoryContains((_m28Cat and _m28Cat[46] or _m28InitCat and _m28InitCat()[46] or ((M28UnitInfo.refCategoryMobileDFLand - M28UnitInfo.refCategorySkirmisher
                 - M28UnitInfo.refCategoryLightAttackBot - M28UnitInfo.refCategoryMAA - M28UnitInfo.refCategoryIndirect
@@ -3623,6 +3615,121 @@ function GetLandArmyMAAFloorCategory(oFactory)
     end
     -- Fixed defenses cannot accompany an army. Existing resource admission still funds each escort.
     return iCategoryWanted
+end
+
+function EvaluateLandFactoryMAASuppression(aiBrain, tLZData, tLZTeamData, iTeam, iPlateau, iFactoryTechLevel, bDontConsiderBuildingMAA, bEnemyLowTechGunshipsPressuringLandInZone, bSevereLowTechGunshipsPressuringLandInZone, iEnemyLowTechGunshipCountInZone, iEnemyLowTechGunshipPressureInZone, bDebugMessages, tDebugContext, sFunctionRef)
+    -- Check total AA coverage (mobile + static) vs enemy air threat
+    -- This prevents overbuilding mobile AA when we already have sufficient static AA coverage
+    local iEnemyAirThreat = M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] or 0
+    local iEnemyGroundThreat = (tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)
+    if not(bDontConsiderBuildingMAA) and not(bEnemyLowTechGunshipsPressuringLandInZone) then
+        local iTotalMobileAA = M28Team.tTeamData[iTeam][M28Team.subrefiAlliedMAAThreat] or 0
+        local iStaticAA = 0
+        local iStaticAACat = M28UnitInfo.refCategoryStructureAA
+        if ((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
+            local tStaticAAUnits = EntityCategoryFilterDown(iStaticAACat, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+            if not M28Utilities.IsTableEmpty(tStaticAAUnits) then
+                iStaticAA = M28UnitInfo.GetAirThreatLevel(tStaticAAUnits, false, false, true, false, false, false, false, false)
+            end
+        end
+        if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
+            for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
+                local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
+                if ((tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
+                    local tAdjStaticAA = EntityCategoryFilterDown(iStaticAACat, tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                    if not M28Utilities.IsTableEmpty(tAdjStaticAA) then
+                        iStaticAA = iStaticAA + M28UnitInfo.GetAirThreatLevel(tAdjStaticAA, false, false, true, false, false, false, false, false)
+                    end
+                end
+            end
+        end
+        local iTotalAACoverage = iTotalMobileAA + iStaticAA
+
+        if bDebugMessages == true then
+            LOG(sFunctionRef .. ': MAA check: iTotalMobileAA=' .. iTotalMobileAA .. '; iStaticAA=' .. iStaticAA .. '; iTotalAACoverage=' .. iTotalAACoverage .. '; iEnemyAirThreat=' .. iEnemyAirThreat .. '; iEnemyGroundThreat=' .. iEnemyGroundThreat)
+        end
+
+        if iTotalAACoverage >= iEnemyAirThreat * 1.5 and iEnemyGroundThreat > iEnemyAirThreat then
+            bDontConsiderBuildingMAA = true
+            if bDebugMessages == true then
+                LOG(sFunctionRef .. ': Sufficient AA coverage detected (total AA=' .. iTotalAACoverage .. ' vs enemy air=' .. iEnemyAirThreat .. '), and enemy ground threat is higher (' .. iEnemyGroundThreat .. '), prioritizing ground combat units')
+            end
+        end
+
+        if not(bDontConsiderBuildingMAA) and iStaticAA >= 1500 then
+            if iStaticAA >= iEnemyAirThreat * 0.6 then
+                bDontConsiderBuildingMAA = true
+                if bDebugMessages == true then
+                    LOG(sFunctionRef .. ': STATIC_AA_CHECK - Static AA ('..iStaticAA..') covers 60%+ of enemy air threat ('..iEnemyAirThreat..'), reducing MAA priority')
+                end
+            elseif iStaticAA >= 3000 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] >= 3 and iFactoryTechLevel < 3 then
+                bDontConsiderBuildingMAA = true
+                if bDebugMessages == true then
+                    LOG(sFunctionRef .. ': STATIC_AA_CHECK - Strong static AA ('..iStaticAA..') against T3 air, T2 MAA less effective, skipping')
+                end
+            end
+        end
+    end
+
+    local iMinMAARatioFactor = 10
+    if iFactoryTechLevel == 1 then
+        if M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] <= 200 and M28Map.iMapSize <= 500 then
+            iMinMAARatioFactor = 16
+        else
+            iMinMAARatioFactor = 12
+        end
+    end
+    if not(M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbHaveAirControl]) and not(M28Team.tTeamData[iTeam][M28Team.refbFocusOnT1Spam]) then
+        if bSevereLowTechGunshipsPressuringLandInZone then
+            iMinMAARatioFactor = math.max(7, iMinMAARatioFactor * 0.85)
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': LOW_TECH_GUNSHIP_FLAK - Severe local low-tech gunship pressure, slightly easing MAA suppression. Count='..iEnemyLowTechGunshipCountInZone..'; Pressure='..iEnemyLowTechGunshipPressureInZone..'; factor='..iMinMAARatioFactor) end
+        elseif bEnemyLowTechGunshipsPressuringLandInZone then
+            iMinMAARatioFactor = iMinMAARatioFactor * 1.15
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': LOW_TECH_GUNSHIP_FLAK - Local gunship pressure not severe, keeping stronger MAA suppression. Count='..iEnemyLowTechGunshipCountInZone..'; Pressure='..iEnemyLowTechGunshipPressureInZone..'; factor='..iMinMAARatioFactor) end
+        elseif M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbFarBehindOnAir] then
+            local bEarlyGameNoAirThreat = GetGameTimeSeconds() <= 600 and
+                M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] == 0 and
+                ((M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir]) == nil or next(M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir]) == nil)
+
+            if bEarlyGameNoAirThreat then
+                iMinMAARatioFactor = iMinMAARatioFactor * 1.5
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': MAA_RATIO_FIX - Early game no air threat, reducing MAA priority (factor='..iMinMAARatioFactor..')') end
+            else
+                iMinMAARatioFactor = iMinMAARatioFactor * 2.25
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': MAA_RATIO_FIX - Far behind on air, significantly reducing MAA priority to save mass for interceptors (factor='..iMinMAARatioFactor..')') end
+            end
+        else
+            iMinMAARatioFactor = iMinMAARatioFactor * 1.35
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': MAA_RATIO_FIX - Behind on air, slightly reducing MAA priority (factor='..iMinMAARatioFactor..')') end
+        end
+    end
+
+    if not(bDontConsiderBuildingMAA) and not(bEnemyLowTechGunshipsPressuringLandInZone) then
+        local iMobileAACount = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryMAA)
+        local iGroundCombatCount = aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[53] or _m28InitCat and _m28InitCat()[53] or (categories.MOBILE * categories.LAND * (categories.DIRECTFIRE + categories.INDIRECTFIRE) - categories.ENGINEER - categories.SCOUT)))
+
+        if iMobileAACount > 0 and iGroundCombatCount > 0 then
+            local iMAAToGroundRatio = iMobileAACount / math.max(1, iGroundCombatCount)
+            local iDesiredMAAToGroundRatio = 0.08
+            if iEnemyAirThreat > 2000 then
+                iDesiredMAAToGroundRatio = 0.14
+            elseif iEnemyAirThreat > 1000 then
+                iDesiredMAAToGroundRatio = 0.11
+            end
+            if M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbFarBehindOnAir] then
+                iDesiredMAAToGroundRatio = iDesiredMAAToGroundRatio * 0.85
+            end
+
+            if iMAAToGroundRatio >= iDesiredMAAToGroundRatio and (iEnemyGroundThreat >= iEnemyAirThreat * 0.75 or M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbFarBehindOnAir]) then
+                bDontConsiderBuildingMAA = true
+                if bDebugMessages == true then
+                    LOG(sFunctionRef .. ': Mobile AA to ground unit ratio check: iMobileAACount=' .. iMobileAACount .. '; iGroundCombatCount=' .. iGroundCombatCount .. '; Ratio=' .. iMAAToGroundRatio .. '; Desired=' .. iDesiredMAAToGroundRatio .. '; Prioritizing ground combat units')
+                end
+            end
+        end
+    end
+
+    return bDontConsiderBuildingMAA, iMinMAARatioFactor
 end
 
 function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
@@ -3822,129 +3929,12 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
         LOG(sFunctionRef .. ': Considering if we want to ignore getting any MAA, tLZTeamData[M28Map.refiEnemyAirToGroundThreat]=' .. tLZTeamData[M28Map.refiEnemyAirToGroundThreat] .. '; Time since last had no MAA targets for this island=' .. GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiLastTimeNoMAATargetsByIsland][tLZData[M28Map.subrefLZIslandRef]] or -10) .. '; tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]=' .. tostring(tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]))
     end
 
-    -- Check total AA coverage (mobile + static) vs enemy air threat
-    -- This prevents overbuilding mobile AA when we already have sufficient static AA coverage
-    local iEnemyAirThreat = M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] or 0
-    local iEnemyGroundThreat = (tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)
-    if not(bDontConsiderBuildingMAA) and not(bEnemyLowTechGunshipsPressuringLandInZone) then
-        local iTotalMobileAA = M28Team.tTeamData[iTeam][M28Team.subrefiAlliedMAAThreat] or 0
-        local iStaticAA = 0
-        local iStaticAACat = M28UnitInfo.refCategoryStructureAA
-        -- Count static AA structures in this and adjacent zones
-        if not M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) then
-            local tStaticAAUnits = EntityCategoryFilterDown(iStaticAACat, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
-            if not M28Utilities.IsTableEmpty(tStaticAAUnits) then
-                iStaticAA = M28UnitInfo.GetAirThreatLevel(tStaticAAUnits, false, false, true, false, false, false, false, false)
-            end
-        end
-        -- Also check adjacent zones for static AA
-        if not M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) then
-            for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
-                local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
-                if not M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) then
-                    local tAdjStaticAA = EntityCategoryFilterDown(iStaticAACat, tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
-                    if not M28Utilities.IsTableEmpty(tAdjStaticAA) then
-                        iStaticAA = iStaticAA + M28UnitInfo.GetAirThreatLevel(tAdjStaticAA, false, false, true, false, false, false, false, false)
-                    end
-                end
-            end
-        end
-        local iTotalAACoverage = iTotalMobileAA + iStaticAA
-
-        if bDebugMessages == true then
-            LOG(sFunctionRef .. ': MAA check: iTotalMobileAA=' .. iTotalMobileAA .. '; iStaticAA=' .. iStaticAA .. '; iTotalAACoverage=' .. iTotalAACoverage .. '; iEnemyAirThreat=' .. iEnemyAirThreat .. '; iEnemyGroundThreat=' .. iEnemyGroundThreat)
-        end
-
-        -- If we have good AA coverage relative to enemy air threat, and enemy ground threat is higher, prioritize ground units
-        if iTotalAACoverage >= iEnemyAirThreat * 1.5 and iEnemyGroundThreat > iEnemyAirThreat then
-            bDontConsiderBuildingMAA = true
-            if bDebugMessages == true then
-                LOG(sFunctionRef .. ': Sufficient AA coverage detected (total AA=' .. iTotalAACoverage .. ' vs enemy air=' .. iEnemyAirThreat .. '), and enemy ground threat is higher (' .. iEnemyGroundThreat .. '), prioritizing ground combat units')
-            end
-        end
-
-        --Static AA is often more cost-effective than MAA, especially T3 SAMs against T3 air
-        if not(bDontConsiderBuildingMAA) and iStaticAA >= 1500 then
-            if iStaticAA >= iEnemyAirThreat * 0.6 then
-                bDontConsiderBuildingMAA = true
-                if bDebugMessages == true then
-                    LOG(sFunctionRef .. ': STATIC_AA_CHECK - Static AA ('..iStaticAA..') covers 60%+ of enemy air threat ('..iEnemyAirThreat..'), reducing MAA priority')
-                end
-            --If we have strong static AA and enemy air is mostly T3, static AA is more effective than MAA
-            elseif iStaticAA >= 3000 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] >= 3 and iFactoryTechLevel < 3 then
-                bDontConsiderBuildingMAA = true
-                if bDebugMessages == true then
-                    LOG(sFunctionRef .. ': STATIC_AA_CHECK - Strong static AA ('..iStaticAA..') against T3 air, T2 MAA less effective, skipping')
-                end
-            end
-        end
-    end
-
-    local iMinMAARatioFactor = 10
-    if iFactoryTechLevel == 1 then
-        if M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] <= 200 and M28Map.iMapSize <= 500 then
-            iMinMAARatioFactor = 16
-        else
-            iMinMAARatioFactor = 12
-        end
-    end
-    --When behind on air, REDUCE MAA production rather than increasing it
-    --MAA cannot regain air control - only fighters can. Mass spent on MAA is mass not spent on interceptors.
-    --We keep a bit of MAA production per Normander because we might want some MAA to force Air Fights to be more efficient
-    if not(M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbHaveAirControl]) and not(M28Team.tTeamData[iTeam][M28Team.refbFocusOnT1Spam]) then
-        if bSevereLowTechGunshipsPressuringLandInZone then
-            iMinMAARatioFactor = math.max(7, iMinMAARatioFactor * 0.85)
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': LOW_TECH_GUNSHIP_FLAK - Severe local low-tech gunship pressure, slightly easing MAA suppression. Count='..iEnemyLowTechGunshipCountInZone..'; Pressure='..iEnemyLowTechGunshipPressureInZone..'; factor='..iMinMAARatioFactor) end
-        elseif bEnemyLowTechGunshipsPressuringLandInZone then
-            iMinMAARatioFactor = iMinMAARatioFactor * 1.15
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': LOW_TECH_GUNSHIP_FLAK - Local gunship pressure not severe, keeping stronger MAA suppression. Count='..iEnemyLowTechGunshipCountInZone..'; Pressure='..iEnemyLowTechGunshipPressureInZone..'; factor='..iMinMAARatioFactor) end
-        elseif M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbFarBehindOnAir] then
-            local bEarlyGameNoAirThreat = GetGameTimeSeconds() <= 600 and
-                M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] == 0 and
-                M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir])
-
-            if bEarlyGameNoAirThreat then
-                iMinMAARatioFactor = iMinMAARatioFactor * 1.5
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': MAA_RATIO_FIX - Early game no air threat, reducing MAA priority (factor='..iMinMAARatioFactor..')') end
-            else
-                iMinMAARatioFactor = iMinMAARatioFactor * 2.25
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': MAA_RATIO_FIX - Far behind on air, significantly reducing MAA priority to save mass for interceptors (factor='..iMinMAARatioFactor..')') end
-            end
-        else
-            iMinMAARatioFactor = iMinMAARatioFactor * 1.35
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': MAA_RATIO_FIX - Behind on air, slightly reducing MAA priority (factor='..iMinMAARatioFactor..')') end
-        end
-    end
-
-    -- Don't build more MAA if we already have sufficient mobile AA relative to ground combat units
-    -- This prevents starving ground unit production when we have good mobile AA coverage
-    if not(bDontConsiderBuildingMAA) and not(bEnemyLowTechGunshipsPressuringLandInZone) then
-        local iMobileAACount = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryMAA)
-        local iGroundCombatCount = aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[53] or _m28InitCat and _m28InitCat()[53] or (categories.MOBILE * categories.LAND * (categories.DIRECTFIRE + categories.INDIRECTFIRE) - categories.ENGINEER - categories.SCOUT)))
-
-        -- If we have more than 1 mobile AA for every 8 ground combat units, and enemy air threat is low, stop building MAA
-        if iMobileAACount > 0 and iGroundCombatCount > 0 then
-            local iMAAToGroundRatio = iMobileAACount / math.max(1, iGroundCombatCount)
-            local iDesiredMAAToGroundRatio = 0.08 -- 1 MAA per 12.5 ground units
-
-            -- Adjust desired ratio based on enemy air threat
-            if iEnemyAirThreat > 2000 then
-                iDesiredMAAToGroundRatio = 0.14
-            elseif iEnemyAirThreat > 1000 then
-                iDesiredMAAToGroundRatio = 0.11
-            end
-            if M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbFarBehindOnAir] then
-                iDesiredMAAToGroundRatio = iDesiredMAAToGroundRatio * 0.85
-            end
-
-            if iMAAToGroundRatio >= iDesiredMAAToGroundRatio and (iEnemyGroundThreat >= iEnemyAirThreat * 0.75 or M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbFarBehindOnAir]) then
-                bDontConsiderBuildingMAA = true
-                if bDebugMessages == true then
-                    LOG(sFunctionRef .. ': Mobile AA to ground unit ratio check: iMobileAACount=' .. iMobileAACount .. '; iGroundCombatCount=' .. iGroundCombatCount .. '; Ratio=' .. iMAAToGroundRatio .. '; Desired=' .. iDesiredMAAToGroundRatio .. '; Prioritizing ground combat units')
-                end
-            end
-        end
-    end
+    local iMinMAARatioFactor
+    bDontConsiderBuildingMAA, iMinMAARatioFactor = EvaluateLandFactoryMAASuppression(
+        aiBrain, tLZData, tLZTeamData, iTeam, iPlateau, iFactoryTechLevel,
+        bDontConsiderBuildingMAA, bEnemyLowTechGunshipsPressuringLandInZone,
+        bSevereLowTechGunshipsPressuringLandInZone, iEnemyLowTechGunshipCountInZone,
+        iEnemyLowTechGunshipPressureInZone, bDebugMessages, tDebugContext, sFunctionRef)
 
     if not(bDontConsiderBuildingMAA) and tLZTeamData[M28Map.refiEnemyAirToGroundThreat] == 0 and M28Team.tTeamData[iTeam][M28Team.subrefiAlliedMAAThreat] * iMinMAARatioFactor > M28Team.tTeamData[iTeam][M28Team.subrefiAlliedDFThreat] then
         if not(M28Team.tTeamData[iTeam][M28Team.refbEnemyEarlyT3AirSpottedRecently]) and (tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] > 0 or (M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] <= 1 and (iFactoryTechLevel == 1 and (iFactoryTechLevel < M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] or M28Map.iMapSize <= 256 or (bHaveLowMass and M28Team.tTeamData[iTeam][M28Team.subrefiAlliedMAAThreat] > M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]))) and ((GetGameTimeSeconds() <= 480 and M28Team.tTeamData[iTeam][M28Team.subrefiAlliedMAAThreat] > M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]) or M28Team.tTeamData[iTeam][M28Team.subrefiAlliedMAAThreat] * 0.5 > M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]))) then
@@ -4045,7 +4035,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
     if not (bDontConsiderBuildingMAA) then
         --If factory is at T1 and we have lots of T1 MAA then dont get more MAA assuming no enemy air threat in this zone
-        if iFactoryTechLevel == 1 and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) then
+        if iFactoryTechLevel == 1 and ((tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil) then
             local iCurT1MAA = aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[28] or _m28InitCat and _m28InitCat()[28] or (M28UnitInfo.refCategoryMAA * categories.TECH1)))
             if iCurT1MAA >= GetMaxT1MAACount() then
                 bDontConsiderBuildingMAA = true
@@ -4060,7 +4050,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 --Check we dont have air to ground enemy threat in a nearby LZ
                 if tLZTeamData[M28Map.refiEnemyAirToGroundThreat] > 0 then
                     bCapMAABuiltAtOnce = false
-                elseif M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                elseif ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                     for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                         if M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam][M28Map.refiEnemyAirToGroundThreat] > 0 then
                             bCapMAABuiltAtOnce = false
@@ -4438,7 +4428,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
             iNearbyAttackAirThreat = iNearbyAttackAirThreat + iLocalAttackAirThreat
             bNearbyAttackAirPresent = true
         end
-        if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+        if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
             for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                 local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
                 iNearbyMAAThreat = iNearbyMAAThreat + tAdjLZTeamData[M28Map.subrefLZThreatAllyMAA]
@@ -4537,7 +4527,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
     --Engineers for transport - build engineers as high priority if no enemies in this zone and no nearby long range threats
     iCurrentConditionToTry = iCurrentConditionToTry + 1
-    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoTransportsWaitingForUnits]) == false and not(tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) and ((tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] or 0) == 0 or iFactoryTechLevel == 1) then
+    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoTransportsWaitingForUnits]) == false and not(tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and ((tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil) and ((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil) and ((tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] or 0) == 0 or iFactoryTechLevel == 1) then
         local bTransportWaitingForEngi = false
         local iCombatUnitTechWanted
         local iCombatUnitCategoryWanted
@@ -4627,7 +4617,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': checking if have high value reclaim zone nearby so can build an engineer to increase chances of getting it, mod dist='..tLZTeamData[M28Map.refiModDistancePercent]..'; Dist to closest enemy base='..M28Utilities.GetDistanceBetweenPositions(tLZTeamData[M28Map.reftClosestEnemyBase], oFactory:GetPosition())) end
         if tLZData[M28Map.subrefTotalSignificantMassReclaim] >= 400 * iFactoryTechLevel and tLZTeamData[M28Map.subrefTbWantBP] then
             bHaveHighReclaimSafeZoneNearby = true
-        elseif M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+        elseif ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
             for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                 local tAdjLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ]
                 local tAdjLZTeamData = tAdjLZData[M28Map.subrefLZTeamData][iTeam]
@@ -4636,7 +4626,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 if tAdjLZTeamData[M28Map.refiModDistancePercent] <= tLZTeamData[M28Map.refiModDistancePercent] and tAdjLZData[M28Map.subrefTotalSignificantMassReclaim] >= 400 * iFactoryTechLevel and (tAdjLZTeamData[M28Map.subrefTbWantBP] or tAdjLZData[M28Map.subrefTotalSignificantMassReclaim] >= 2000) then
                     if not(tAdjLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and not(tAdjLZTeamData[M28Map.subrefLZbCoreBase]) and (tAdjLZData[M28Map.subrefTotalSignificantMassReclaim] >= 4000 or M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tAdjLZTeamData, M28UnitInfo.refCategoryLandFactory)) then
                         local iEngisInZoneAlready = M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tAdjLZTeamData, M28UnitInfo.refCategoryEngineer)
-                        if iEngisInZoneAlready < 10 and (tAdjLZData[M28Map.subrefTotalSignificantMassReclaim] >= 1500 + 750 * iEngisInZoneAlready or M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer, tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) then
+                        if iEngisInZoneAlready < 10 and (tAdjLZData[M28Map.subrefTotalSignificantMassReclaim] >= 1500 + 750 * iEngisInZoneAlready or ((tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer, tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) then
                             bHaveHighReclaimSafeZoneNearby = true
                             break
                         end
@@ -4675,7 +4665,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
         if not(bGetDFUnits) then
             local iTankLC = M28Conditions.GetFactoryLifetimeCount(oFactory, M28UnitInfo.refCategoryMobileDFLand)
             if iTankLC == 0 then bGetDFUnits = true
-            elseif M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false and (iFactoryTechLevel == 1 or iTankLC >= 3) then
+            elseif ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) and (iFactoryTechLevel == 1 or iTankLC >= 3) then
                 for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                     local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
                     if (tAdjLZTeamData[M28Map.subrefLZThreatEnemyStructureDFByRange] or 0) > 0 then
@@ -4719,7 +4709,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
         if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftActiveGameEnderTemplates]) == false and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoLZUnitsWantingMobileShield]) == false and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFixedShield, tLZTeamData[M28Map.reftoLZUnitsWantingMobileShield])) == false then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want mobile shield to help protect from enemy teleport') end
             if ConsiderBuildingCategory(M28UnitInfo.refCategoryMobileLandShield) then return sBPIDToBuild end
-        elseif M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+        elseif ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
             for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                 local tAdjLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ]
                 local tAdjLZTeamData = tAdjLZData[M28Map.subrefLZTeamData][iTeam]
@@ -4785,14 +4775,14 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
     --T1 factory that has built loads of units or is in a location for fortifying (with access to T2 tech already) - consider upgrading
     iCurrentConditionToTry = iCurrentConditionToTry + 1
     local bActiveLandHQUpgradeInZone = false
-    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) == false then
+    if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) then
         bActiveLandHQUpgradeInZone = M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryLandHQ, tLZTeamData[M28Map.subreftoActiveUpgrades])) == false
     end
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if want to upgrade T1 factory to T2 due to having built lots of units, enemies in this zone empty='..tostring( M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]))..'; Tech level='..iFactoryTechLevel..'; M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]))..'; bActiveLandHQUpgradeInZone='..tostring(bActiveLandHQUpgradeInZone)..'; Lifetime count='..M28Conditions.GetFactoryLifetimeCount(oFactory, nil, true)) end
-    if iFactoryTechLevel == 1 and not(bActiveLandHQUpgradeInZone) and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) and
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if want to upgrade T1 factory to T2 due to having built lots of units, enemies in this zone empty='..tostring( ((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; Tech level='..iFactoryTechLevel..'; M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) empty='..tostring(((tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil))..'; bActiveLandHQUpgradeInZone='..tostring(bActiveLandHQUpgradeInZone)..'; Lifetime count='..M28Conditions.GetFactoryLifetimeCount(oFactory, nil, true)) end
+    if iFactoryTechLevel == 1 and not(bActiveLandHQUpgradeInZone) and ((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil) and
             --Either dont want low power, or want enough gross E that we shoud really be thinking of getting T2 for t2 pgen even if we have low power (to avoid being stuck at t1 for ages building t1 pgens)
             (not(M28Conditions.HaveLowPower(iTeam)) or
-                    (aiBrain[M28Economy.refiGrossEnergyBaseIncome] > 100 * aiBrain[M28Economy.refiBrainResourceMultiplier] and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] == 1 and oFactory[refiTotalBuildCount] >= 15 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 6 and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]))) then
+                    (aiBrain[M28Economy.refiGrossEnergyBaseIncome] > 100 * aiBrain[M28Economy.refiBrainResourceMultiplier] and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] == 1 and oFactory[refiTotalBuildCount] >= 15 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 6 and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil))) then
         local iLifetimeCountWanted = 35
         if not(bHaveLowMass) then
             iLifetimeCountWanted = iLifetimeCountWanted - 8
@@ -4878,7 +4868,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
             LOG(sFunctionRef .. ': Emergency indirect builder: iApproachingACU threat=' .. iApproachingACU .. '; Dist to it=' .. M28Utilities.GetDistanceBetweenPositions((tNearestEnemyACU or oFactory:GetPosition()), oFactory:GetPosition()) .. '; Cur indirect=' .. aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryIndirect) .. '; Lifetime indirect=' .. M28Conditions.GetFactoryLifetimeCount(oFactory, M28UnitInfo.refCategoryIndirect) .. '; Is table of nearby enemy dangerous buildings empty=' .. tostring(M28Utilities.IsTableEmpty(aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[60] or _m28InitCat and _m28InitCat()[60] or (M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryT2PlusPD + M28UnitInfo.refCategoryFixedShield + M28UnitInfo.refCategoryTMD)), oFactory:GetPosition(), 175, 'Enemy'))))
         end
         local bWantIndirectSubjectToNumbers = false
-        if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == false then bWantIndirectSubjectToNumbers = true
+        if ((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil) then bWantIndirectSubjectToNumbers = true
         elseif iApproachingACU <= 400 and tNearestEnemyACU and M28Utilities.GetDistanceBetweenPositions(tNearestEnemyACU, oFactory:GetPosition()) <= 175 then
             --Does enemy have any T2+ buildings?
             local tNearbyEnemyT2Plus = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[60] or _m28InitCat and _m28InitCat()[60] or (M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryT2PlusPD + M28UnitInfo.refCategoryFixedShield + M28UnitInfo.refCategoryTMD)), oFactory:GetPosition(), 175, 'Enemy')
@@ -4916,7 +4906,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
             local iTechCategory = M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)
             local iCurIndirectFire = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryIndirect * iTechCategory)
             local bConsiderShieldsInstead = false
-            if bConsiderMobileShields and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoLZUnitsWantingMobileShield]) == false and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == false and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFixedT2Arti, tLZTeamData[M28Map.reftoLZUnitsWantingMobileShield])) == false then
+            if bConsiderMobileShields and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoLZUnitsWantingMobileShield]) == false and ((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil) and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFixedT2Arti, tLZTeamData[M28Map.reftoLZUnitsWantingMobileShield])) == false then
                 local iCurMobileShields = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryMobileLandShield)
                 if iCurMobileShields <= 3 * iCurIndirectFire then
                     bConsiderShieldsInstead = true
@@ -4956,7 +4946,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                     end
                     local iEngisAlreadyTraveling = 0
                     --Want at least 3 enginers traveling of the desired tech level
-                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEngineersTravelingHere]) == false then
+                    if ((tLZTeamData[M28Map.subrefTEngineersTravelingHere]) ~= nil and next(tLZTeamData[M28Map.subrefTEngineersTravelingHere]) ~= nil) then
                         for iEngi, oEngi in  tLZTeamData[M28Map.subrefTEngineersTravelingHere] do
                             if M28UnitInfo.IsUnitValid(oEngi) and EntityCategoryContains(iEngiCatWanted, oEngi.UnitId) then
                                 iEngisAlreadyTraveling = iEngisAlreadyTraveling + 1
@@ -4999,12 +4989,12 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
     --Indirect fire if T2+ with nearby enemy firebase (slightly lower priority than before) or enemy with units on adj plateau, and no enemies in this zone itself, and are a core base
     iCurrentConditionToTry = iCurrentConditionToTry + 1
-    if iFactoryTechLevel >= 2 and tLZTeamData[M28Map.subrefLZbCoreBase] and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) then
+    if iFactoryTechLevel >= 2 and tLZTeamData[M28Map.subrefLZbCoreBase] and ((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil) then
         --if more than 40% mass stored then consider engineer instead
         if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] < 0.4 or M28Conditions.GetNumberOfUnitsCurrentlyBeingBuiltOfCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryEngineer) >= 2 then
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if enemy has nearby T2 arti or enemies in nearby plateau, Is table of t2 arti empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]))..'; Does enemy have enemies in nearby plateau='..tostring(tLZTeamData[M28Map.refbEnemiesInNearbyPlateau])..'; Our IF threat='..(tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] or 0)..'; tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat]='..tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat]) end
-            if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == false then
-                if (M28Team.tTeamData[iTeam][M28Team.refiHighestEnemyDFRangeByPlateau][iPlateau] or 0) <= 55 or (iFactoryTechLevel >= 3 and (M28Team.tTeamData[iTeam][M28Team.refiHighestEnemyDFRangeByPlateau][iPlateau] or 0) <= 90) or (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == false and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryIndirect * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)) <= 10) then
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if enemy has nearby T2 arti or enemies in nearby plateau, Is table of t2 arti empty='..tostring(((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil or next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil))..'; Does enemy have enemies in nearby plateau='..tostring(tLZTeamData[M28Map.refbEnemiesInNearbyPlateau])..'; Our IF threat='..(tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] or 0)..'; tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat]='..tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat]) end
+            if ((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil) then
+                if (M28Team.tTeamData[iTeam][M28Team.refiHighestEnemyDFRangeByPlateau][iPlateau] or 0) <= 55 or (iFactoryTechLevel >= 3 and (M28Team.tTeamData[iTeam][M28Team.refiHighestEnemyDFRangeByPlateau][iPlateau] or 0) <= 90) or (((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) ~= nil) and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryIndirect * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)) <= 10) then
                     if ConsiderBuildingCategory(M28UnitInfo.refCategoryIndirect) then return sBPIDToBuild end
                 end
             end
@@ -5022,7 +5012,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                     elseif aiBrain[M28Economy.refiGrossMassBaseIncome] >= 4 and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) then --redundancy for niche cases such as e.g. a map that has ravagers near the start
                         --If we have no units upgrading in this zone, then upgrade if we either have t3 land or no active t3 land upgrade for this brain
                         local bUpgradingOtherFactoryInZone = false
-                        if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) == false then
+                        if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) then
                             for iUpgrade, oUpgrade in tLZTeamData[M28Map.subreftoActiveUpgrades] do
                                 if not(oUpgrade.Dead) and EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oUpgrade.UnitId) and (iFactoryTechLevel == 1 or EntityCategoryContains(categories.TECH2, oUpgrade.UnitId)) then
                                     bUpgradingOtherFactoryInZone = true
@@ -5059,11 +5049,11 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
     --Priority upgrade to T3 if have lots of T3 mexes, and no enemies in this zone (even if have enemies nearby), provided we have other factores in the zone that can build units
     iCurrentConditionToTry = iCurrentConditionToTry + 1
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Priority factory upgrade, iFactoryTechLevel='..iFactoryTechLevel..'; Our highest factory tech='..(aiBrain[M28Economy.refiOurHighestLandFactoryTech] or 'nil')..'; T3 mexes='..(tLZTeamData[M28Map.subrefMexCountByTech][3] or 'nil')..'; Is table of enemy units empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]))..'; Gross mass income='..aiBrain[M28Economy.refiGrossMassBaseIncome]..'; Team has low power='..tostring(M28Conditions.HaveLowPower(iTeam))..'; Gross energy='..aiBrain[M28Economy.refiGrossEnergyBaseIncome]) end
-    if iFactoryTechLevel == 2 and aiBrain[M28Economy.refiOurHighestLandFactoryTech] == 2 and (tLZTeamData[M28Map.subrefMexCountByTech][3] >= 2 or (tLZTeamData[M28Map.subrefMexCountByTech][3] >= 1 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 14) or (tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 18)) and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) and (aiBrain[M28Economy.refiGrossMassBaseIncome] >= 10 or tLZTeamData[M28Map.subrefMexCountByTech][3] >= 4) and FactoryEcoAllowsHighTechProduction(tFactoryEco) then
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Priority factory upgrade, iFactoryTechLevel='..iFactoryTechLevel..'; Our highest factory tech='..(aiBrain[M28Economy.refiOurHighestLandFactoryTech] or 'nil')..'; T3 mexes='..(tLZTeamData[M28Map.subrefMexCountByTech][3] or 'nil')..'; Is table of enemy units empty='..tostring(((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; Gross mass income='..aiBrain[M28Economy.refiGrossMassBaseIncome]..'; Team has low power='..tostring(M28Conditions.HaveLowPower(iTeam))..'; Gross energy='..aiBrain[M28Economy.refiGrossEnergyBaseIncome]) end
+    if iFactoryTechLevel == 2 and aiBrain[M28Economy.refiOurHighestLandFactoryTech] == 2 and (tLZTeamData[M28Map.subrefMexCountByTech][3] >= 2 or (tLZTeamData[M28Map.subrefMexCountByTech][3] >= 1 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 14) or (tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 18)) and ((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil) and (aiBrain[M28Economy.refiGrossMassBaseIncome] >= 10 or tLZTeamData[M28Map.subrefMexCountByTech][3] >= 4) and FactoryEcoAllowsHighTechProduction(tFactoryEco) then
         local bAlreadyUpgradingT2HQ = false
         --Check we arent already upgrading a T2 factory of any kind
-        if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) == false then
+        if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) then
             for iUpgrade, oUpgrade in tLZTeamData[M28Map.subreftoActiveUpgrades] do
                 if EntityCategoryContains((_m28Cat and _m28Cat[64] or _m28InitCat and _m28InitCat()[64] or (categories.TECH2 * M28UnitInfo.refCategoryAllHQFactories)), oUpgrade.UnitId) then
                     bAlreadyUpgradingT2HQ = true
@@ -5120,7 +5110,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
     --Near unit cap - dont build anything at land fac if low mass and not highest tech level
     if aiBrain[M28Overseer.refbCloseToUnitCap] and (iFactoryTechLevel < math.min(3, M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech]) or (bHaveLowMass and not(tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]))) then
         --Try and get an upgrade if dont have low mass
-        if not(bHaveLowMass) and (iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestLandFactoryTech] or (iFactoryTechLevel < 3 and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]))) then
+        if not(bHaveLowMass) and (iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestLandFactoryTech] or (iFactoryTechLevel < 3 and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil))) then
             if ConsiderUpgrading() then return sBPIDToBuild end
         end
     else
@@ -5174,7 +5164,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
         --Consider upgrading t1 to t2 support fac if we are overflowing mass, have built at least 3 units, and dont have enemies in this zone
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if iFactoryTechLevel <= 2 and aiBrain:GetEconomyStoredRatio('MASS') >= 0.7 and FactoryEcoAllowsHighTechProduction(tFactoryEco) and aiBrain[M28Economy.refiOurHighestLandFactoryTech] > iFactoryTechLevel and oFactory[refiTotalBuildCount] >= 3 and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) and tLZTeamData[M28Map.subrefLZbCoreBase] then
+        if iFactoryTechLevel <= 2 and aiBrain:GetEconomyStoredRatio('MASS') >= 0.7 and FactoryEcoAllowsHighTechProduction(tFactoryEco) and aiBrain[M28Economy.refiOurHighestLandFactoryTech] > iFactoryTechLevel and oFactory[refiTotalBuildCount] >= 3 and ((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil) and tLZTeamData[M28Map.subrefLZbCoreBase] then
             --Check that, excluding this factory, we have at least 3 factories able to build of this tech level or higher
             local iExistingFactoriesAbleToBuildInZone = 0
             local tLandFacInZone = EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
@@ -5196,8 +5186,8 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
         --More enineers if we have quite a lot of mass, active HQ upgrade (or lots of land facs), and no factories building engineers (e.g. want to cover scenario where have lots of t2 land facs and too few engineers to assist an HQ upgrade)
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Any tech engi builder if not low mass and not building many engis, bHaveLowMass='..tostring(bHaveLowMass)..'; iLandFactoriesInLZ='..iLandFactoriesInLZ..'; subrefLZbCoreBase='..tostring(tLZTeamData[M28Map.subrefLZbCoreBase] or false)..'; refiModDistancePercent='..tLZTeamData[M28Map.refiModDistancePercent]..'; refiTotalBuildCount='..oFactory[refiTotalBuildCount]..'; is subreftoActiveUpgrades empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]))) end
-        if not(ShouldDelayGenericHighTechEngineer()) and not(bHaveLowMass) and iLandFactoriesInLZ >= 2 and (tLZTeamData[M28Map.subrefLZbCoreBase] or (tLZTeamData[M28Map.refiModDistancePercent] < 0.1 and iLandFactoriesInLZ >= 5)) and oFactory[refiTotalBuildCount] >= 5 and (iFactoryTechLevel < 3 or oFactory[refiTotalBuildCount] >= 15) and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) == false and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryLandHQ, tLZTeamData[M28Map.subreftoActiveUpgrades])) == false and (iFactoryTechLevel >= 2 or aiBrain[M28Economy.refiOurHighestLandFactoryTech] <= 2) then
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Any tech engi builder if not low mass and not building many engis, bHaveLowMass='..tostring(bHaveLowMass)..'; iLandFactoriesInLZ='..iLandFactoriesInLZ..'; subrefLZbCoreBase='..tostring(tLZTeamData[M28Map.subrefLZbCoreBase] or false)..'; refiModDistancePercent='..tLZTeamData[M28Map.refiModDistancePercent]..'; refiTotalBuildCount='..oFactory[refiTotalBuildCount]..'; is subreftoActiveUpgrades empty='..tostring(((tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil))) end
+        if not(ShouldDelayGenericHighTechEngineer()) and not(bHaveLowMass) and iLandFactoriesInLZ >= 2 and (tLZTeamData[M28Map.subrefLZbCoreBase] or (tLZTeamData[M28Map.refiModDistancePercent] < 0.1 and iLandFactoriesInLZ >= 5)) and oFactory[refiTotalBuildCount] >= 5 and (iFactoryTechLevel < 3 or oFactory[refiTotalBuildCount] >= 15) and ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryLandHQ, tLZTeamData[M28Map.subreftoActiveUpgrades])) == false and (iFactoryTechLevel >= 2 or aiBrain[M28Economy.refiOurHighestLandFactoryTech] <= 2) then
             local iCurT1T2BPWanted = tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][1]
             if iFactoryTechLevel > 1 then iCurT1T2BPWanted = iCurT1T2BPWanted + tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][2] end
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont have low mass, in core base, have upgrading HQ, iCurT1T2BPWanted='..iCurT1T2BPWanted..'; iLandFactoriesInLZ='..iLandFactoriesInLZ..'; subrefTbWantBP='..tostring(tLZTeamData[M28Map.subrefTbWantBP])) end
@@ -5243,18 +5233,18 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considered support category wanted for this LZ, is iCategoryToGet nil='..tostring(iCategoryToGet==nil)) end
 
                 --About to overflow mass and enemy is in adj zone but not this zone, or are in a 'safe' zone
-                if not(iCategoryToGet) and tLZTeamData[M28Map.subrefLZbCoreBase] and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) and tLZTeamData[M28Map.subrefTbWantBP] then
+                if not(iCategoryToGet) and tLZTeamData[M28Map.subrefLZbCoreBase] and ((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil) and tLZTeamData[M28Map.subrefTbWantBP] then
                     if not(bHaveLowMass) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.25 and (tLZTeamData[M28Map.refbBaseInSafePosition] or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.45 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] > 0.025 * M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] > 0.95 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.8 and (aiBrain:GetEconomyIncome('MASS') > 0 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] > 0))))) then
                         iCategoryToGet = M28UnitInfo.refCategoryEngineer
                     end
                 end
 
                 local bDontGetCombat = false
-                if not (iCategoryToGet) and M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                if not (iCategoryToGet) and ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                     --If dont have highest factory tech level vs enemy ground, and have either very low mass or stalling E power, and on same island as core base, then dont build afterall
                     if bDebugMessages == true then
-                        LOG(sFunctionRef..': Considering if want to ignore adjacent zone threat due to not being critical and this being lower than our main factory tech, iFactoryTechLevel='..iFactoryTechLevel..'; subrefiHighestEnemyGroundTech='..M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyGroundTech]..'; refiOurHighestLandFactoryTech='..aiBrain[M28Economy.refiOurHighestLandFactoryTech]..'; Mass %='..aiBrain:GetEconomyStoredRatio('MASS')..'; Land facs in zone='..M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryLandFactory)..'; Land combat under construction='..M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tLZTeamData, M28UnitInfo.refCategoryLandCombat)..'; Cond L1='..tostring(iFactoryTechLevel < 3 and (iFactoryTechLevel < M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyGroundTech] or (iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestLandFactoryTech] and tLZTeamData[M28Map.subrefLZbCoreBase])))..'; Cond L2='..tostring(((bHaveLowPower and M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) or (bHaveLowMass and aiBrain:GetEconomyStoredRatio('MASS') <= 0.04 and (aiBrain:GetEconomyStoredRatio('MASS') <= 0.01 or M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tLZTeamData, M28UnitInfo.refCategoryLandCombat) >= 0.5 * M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryLandFactory)))))..'; Cond L3='..tostring((tLZTeamData[M28Map.subrefLZbCoreBase] or tLZData[M28Map.subrefLZIslandRef] == NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZTeamData[M28Map.reftClosestFriendlyBase])))..'; Alt cond L2-3 (i.e. L4)='..tostring(tLZTeamData[M28Map.subrefLZbCoreBase] and iFactoryTechLevel <= 2 and aiBrain[M28Economy.refiOurHighestLandFactoryTech] >= 3 and (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (categories.TECH3 * categories.MOBILE * (categories.LAND + categories.AIR)))) >= 10 * math.min(2.5, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) and (oFactory[refiTotalBuildCount] >= 8 or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades])))..'; Cond L5='..tostring((M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoNearestDFEnemies]) or not(M28Conditions.CloseToEnemyUnit(oFactory:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], 80, iTeam, true, nil, nil, nil, nil, nil)))))
-                        if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoNearestDFEnemies]) == false then
+                        LOG(sFunctionRef..': Considering if want to ignore adjacent zone threat due to not being critical and this being lower than our main factory tech, iFactoryTechLevel='..iFactoryTechLevel..'; subrefiHighestEnemyGroundTech='..M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyGroundTech]..'; refiOurHighestLandFactoryTech='..aiBrain[M28Economy.refiOurHighestLandFactoryTech]..'; Mass %='..aiBrain:GetEconomyStoredRatio('MASS')..'; Land facs in zone='..M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryLandFactory)..'; Land combat under construction='..M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tLZTeamData, M28UnitInfo.refCategoryLandCombat)..'; Cond L1='..tostring(iFactoryTechLevel < 3 and (iFactoryTechLevel < M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyGroundTech] or (iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestLandFactoryTech] and tLZTeamData[M28Map.subrefLZbCoreBase])))..'; Cond L2='..tostring(((bHaveLowPower and M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) or (bHaveLowMass and aiBrain:GetEconomyStoredRatio('MASS') <= 0.04 and (aiBrain:GetEconomyStoredRatio('MASS') <= 0.01 or M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tLZTeamData, M28UnitInfo.refCategoryLandCombat) >= 0.5 * M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryLandFactory)))))..'; Cond L3='..tostring((tLZTeamData[M28Map.subrefLZbCoreBase] or tLZData[M28Map.subrefLZIslandRef] == NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZTeamData[M28Map.reftClosestFriendlyBase])))..'; Alt cond L2-3 (i.e. L4)='..tostring(tLZTeamData[M28Map.subrefLZbCoreBase] and iFactoryTechLevel <= 2 and aiBrain[M28Economy.refiOurHighestLandFactoryTech] >= 3 and (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (categories.TECH3 * categories.MOBILE * (categories.LAND + categories.AIR)))) >= 10 * math.min(2.5, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) and (oFactory[refiTotalBuildCount] >= 8 or ((tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil)))..'; Cond L5='..tostring((((tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil or next(tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil) or not(M28Conditions.CloseToEnemyUnit(oFactory:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], 80, iTeam, true, nil, nil, nil, nil, nil)))))
+                        if ((tLZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil and next(tLZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil) then
                             local oClosestDF = M28Utilities.GetNearestUnit(tLZTeamData[M28Map.reftoNearestDFEnemies], oFactory:GetPosition())
                             if M28UnitInfo.IsUnitValid(oClosestDF) then
                                 LOG(sFunctionRef..': oClosestDF='..oClosestDF.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestDF)..'; Dist to factory='..M28Utilities.GetDistanceBetweenPositions(oFactory:GetPosition(), oClosestDF:GetPosition())..'; DF range='..(oClosestDF[M28UnitInfo.refiDFRange] or 'nil'))
@@ -5267,8 +5257,8 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                             and
                             ((((bHaveLowPower and M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) or (bHaveLowMass and aiBrain:GetEconomyStoredRatio('MASS') <= 0.04 and (aiBrain:GetEconomyStoredRatio('MASS') <= 0.01 or M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tLZTeamData, M28UnitInfo.refCategoryLandCombat) >= math.min(3, 0.5 * M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryLandFactory)))))
                                     and (tLZTeamData[M28Map.subrefLZbCoreBase] or tLZData[M28Map.subrefLZIslandRef] == NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZTeamData[M28Map.reftClosestFriendlyBase])))
-                                    or tLZTeamData[M28Map.subrefLZbCoreBase] and iFactoryTechLevel <= 2 and aiBrain[M28Economy.refiOurHighestLandFactoryTech] >= 3 and (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (categories.TECH3 * categories.MOBILE * (categories.LAND + categories.AIR)))) >= 10 * math.min(2.5, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) and (oFactory[refiTotalBuildCount] >= 8 or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades])))
-                            and (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoNearestDFEnemies]) or not(M28Conditions.CloseToEnemyUnit(oFactory:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], 80, iTeam, true, nil, nil, nil, nil, nil))) then
+                                    or tLZTeamData[M28Map.subrefLZbCoreBase] and iFactoryTechLevel <= 2 and aiBrain[M28Economy.refiOurHighestLandFactoryTech] >= 3 and (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (categories.TECH3 * categories.MOBILE * (categories.LAND + categories.AIR)))) >= 10 * math.min(2.5, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) and (oFactory[refiTotalBuildCount] >= 8 or ((tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil)))
+                            and (((tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil or next(tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil) or not(M28Conditions.CloseToEnemyUnit(oFactory:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], 80, iTeam, true, nil, nil, nil, nil, nil))) then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont have enough resources to want to consider building to deal with adjacent zone threats with combat units, or have built enough higher tech units that we should just upgrade instead') end
                         bDontGetCombat = true
                     end
@@ -5336,7 +5326,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                                 local bGetEngineersInstead = false
                                 if iTankLC >= 4 and not (bHaveLowMass) and not (tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.95 and tLZTeamData[M28Map.subrefTbWantBP] then
 
-                                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoNearestDFEnemies]) then
+                                    if ((tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil or next(tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil) then
                                         bGetEngineersInstead = true
                                     else
                                         local oNearestDFEnemy
@@ -5357,7 +5347,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                                     local iDFTotalThreat = tLZTeamData[M28Map.subrefLZThreatAllyMobileDFTotal]
                                     local iIndirectTotalThreat = tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal]
                                     local iEnemyAirToGroundThreat = tLZTeamData[M28Map.refiEnemyAirToGroundThreat]
-                                    if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                                    if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                                         for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                                             iDFTotalThreat = iDFTotalThreat + M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam][M28Map.subrefLZThreatAllyMobileDFTotal]
                                             iIndirectTotalThreat = iIndirectTotalThreat + M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam][M28Map.subrefLZThreatAllyMobileIndirectTotal]
@@ -5443,7 +5433,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 if not(tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and iFactoryTechLevel == 1 and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryEngineer) < 6 and not(M28Map.bIsLowMexMap) and GetGameTimeSeconds() <= 300 then
                     --Are there no mobile enemies in adj zone (e.g. might be a civilian PD)
                     local bNearbyMobileThreat = false
-                    if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                    if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                         for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                             local tAdjLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ]
                             local tAdjLZTeamData = tAdjLZData[M28Map.subrefLZTeamData][iTeam]
@@ -5511,7 +5501,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                     local tAdjacentZone = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ]
                     local tAdjacentTeam = tAdjacentZone[M28Map.subrefLZTeamData][iTeam]
                     if not(tAdjacentTeam[M28Map.subrefbEnemiesInThisOrAdjacentLZ]) then
-                        if not(M28Utilities.IsTableEmpty(tAdjacentZone[M28Map.subrefMexUnbuiltLocations])) and M28Utilities.IsTableEmpty(tAdjacentTeam[M28Map.subrefTEngineersTravelingHere]) and tAdjacentTeam[M28Map.subrefTbWantBP] then
+                        if ((tAdjacentZone[M28Map.subrefMexUnbuiltLocations]) ~= nil and next(tAdjacentZone[M28Map.subrefMexUnbuiltLocations]) ~= nil) and ((tAdjacentTeam[M28Map.subrefTEngineersTravelingHere]) == nil or next(tAdjacentTeam[M28Map.subrefTEngineersTravelingHere]) == nil) and tAdjacentTeam[M28Map.subrefTbWantBP] then
                             if ConsiderBuildingCategory(M28UnitInfo.refCategoryEngineer) then
                                 return sBPIDToBuild
                             end
@@ -5544,7 +5534,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                             if tPathingData[M28Map.subrefIslandClosestLZRef] then
                                 local tIslandLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][tPathingData[M28Map.subrefIslandClosestLZRef]]
                                 local tIslandLZTeamData = tIslandLZData[M28Map.subrefLZTeamData][iTeam]
-                                if not (tIslandLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]) and M28Utilities.IsTableEmpty(tIslandLZData[M28Map.subrefMexUnbuiltLocations]) == false and tIslandLZData[M28Map.subrefTbWantBP] then
+                                if not (tIslandLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]) and ((tIslandLZData[M28Map.subrefMexUnbuiltLocations]) ~= nil and next(tIslandLZData[M28Map.subrefMexUnbuiltLocations]) ~= nil) and tIslandLZData[M28Map.subrefTbWantBP] then
                                     if ConsiderBuildingCategory((_m28Cat and _m28Cat[72] or _m28InitCat and _m28InitCat()[72] or (M28UnitInfo.refCategoryEngineer - categories.FIELDENGINEER))) then
                                         return sBPIDToBuild
                                     end
@@ -5680,7 +5670,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
             if iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestLandFactoryTech] then
                 iUnitCountToUpgrade = iUnitCountToUpgrade - 10
                 local iUpgradingCount = 0
-                if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == false then
+                if ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil) then
                     for iUpgrade, oUpgrade in M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs] do
                         if M28UnitInfo.IsUnitValid(oUpgrade) and EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oUpgrade.UnitId) then
                             iUpgradingCount = iUpgradingCount + 1
@@ -5697,9 +5687,9 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 end
                 --If have active HQ upgrades for this brain then make it much less likely we will upgrade
                 local bHaveActiveHQUpgrade = true
-                if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryAllHQFactories, tLZTeamData[M28Map.subreftoActiveUpgrades])) then
+                if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryAllHQFactories, tLZTeamData[M28Map.subreftoActiveUpgrades])) then
                     --Check all active upgrades of this tech level and below for this brain
-                    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) then
+                    if ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil) then
                         bHaveActiveHQUpgrade = false
                     else
                         bHaveActiveHQUpgrade = false
@@ -5722,10 +5712,10 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
             --(iFactoryTechLevel < M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] and (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) then iUnitCountToUpgrade = iUnitCountToUpgrade - 10 end
             if bHaveLowMass then iUnitCountToUpgrade = iUnitCountToUpgrade + 15 end
             if tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ] then iUnitCountToUpgrade = iUnitCountToUpgrade + 15 end
-            if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.4 and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) then
+            if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.4 and ((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil) then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No enemy units in this zone and at least 40% mass stored so reducing unit count to upgrade by 25% from '..iUnitCountToUpgrade) end
                 iUnitCountToUpgrade = iUnitCountToUpgrade * 0.75
-                if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.8 or (M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) and GetGameTimeSeconds() - (oFactory[refiTimeSinceLastFailedToGetOrder] or -100) <= 5 and tLZTeamData[M28Map.subrefLZbCoreBase]) then
+                if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.8 or (((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil) and GetGameTimeSeconds() - (oFactory[refiTimeSinceLastFailedToGetOrder] or -100) <= 5 and tLZTeamData[M28Map.subrefLZbCoreBase]) then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Either have at least 80% mass stored or it has been a while since we had nothing to build so reducing unit count to upgrade by 50% from '..iUnitCountToUpgrade) end
                     iUnitCountToUpgrade = iUnitCountToUpgrade * 0.5
                 end
@@ -5734,7 +5724,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Not had anythign to build recently and we either have our highest tech or are not at a core base, so doubling unit count required') end
                 iUnitCountToUpgrade = iUnitCountToUpgrade * 2
             end
-            if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) then
+            if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil) then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No active upgrades in this zone so reducing the unit count to upgrade by 25% from '..iUnitCountToUpgrade) end
                 iUnitCountToUpgrade = iUnitCountToUpgrade * 0.75
             end
@@ -5752,8 +5742,8 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 if math.min(2, (tLZData[M28Map.subrefLZOrWZMexCount] or 0) * 0.75) > tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] * 2 then iUnitCountToUpgrade = math.max(15, iUnitCountToUpgrade) + iUnitCountToUpgrade end
                 if tLZData[M28Map.subrefLZOrWZMexCount] > 0 and tLZTeamData[M28Map.subrefMexCountByTech][iFactoryTechLevel] == 0 then iUnitCountToUpgrade = iUnitCountToUpgrade + 10 end
                 --Overflowing mass - upgrade T1 support factory in core base to t2 support fac evne if normal unit count would be much higher
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will massively reduce unit count if t1 fac and want to upgrade to support fac, iUnitCountToUpgrade='..iUnitCountToUpgrade..'; Low mass='..tostring(bHaveLowMass)..'; Core base='..tostring(tLZTeamData[M28Map.subrefLZbCoreBase])..'; Our highest tech='..aiBrain[M28Economy.refiOurHighestLandFactoryTech]..'; Is table of enemy units empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]))..'; Energy stored%='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored]..'; Mass%='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored]..'; Net mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass]..'; Gross mass='..aiBrain[M28Economy.refiGrossMassBaseIncome]..'; Brain mass income='..aiBrain:GetEconomyIncome('MASS')) end
-                if iUnitCountToUpgrade >= 3 and not(bHaveLowMass) and tLZTeamData[M28Map.subrefLZbCoreBase] and iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestLandFactoryTech]  and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.99 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 150) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) then
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will massively reduce unit count if t1 fac and want to upgrade to support fac, iUnitCountToUpgrade='..iUnitCountToUpgrade..'; Low mass='..tostring(bHaveLowMass)..'; Core base='..tostring(tLZTeamData[M28Map.subrefLZbCoreBase])..'; Our highest tech='..aiBrain[M28Economy.refiOurHighestLandFactoryTech]..'; Is table of enemy units empty='..tostring(((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; Energy stored%='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored]..'; Mass%='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored]..'; Net mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass]..'; Gross mass='..aiBrain[M28Economy.refiGrossMassBaseIncome]..'; Brain mass income='..aiBrain:GetEconomyIncome('MASS')) end
+                if iUnitCountToUpgrade >= 3 and not(bHaveLowMass) and tLZTeamData[M28Map.subrefLZbCoreBase] and iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestLandFactoryTech]  and ((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.99 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 150) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) then
                     local bAppliedLowerCount = false
                     if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.5 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] >= 1 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.8 and (aiBrain:GetEconomyIncome('MASS') > 0 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] > 0 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.95)) and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 8) then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Cur engineers='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer)..'; Engis in zone='..GetEngiCountInZone()) end
@@ -5802,7 +5792,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                     if tLZTeamData[M28Map.subrefLZbCoreBase] and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) and ((iFactoryTechLevel == 1 and M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[55] or _m28InitCat and _m28InitCat()[55] or (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryMML - categories.TECH1))) >= 5) or (iFactoryTechLevel == 2 and M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[76] or _m28InitCat and _m28InitCat()[76] or (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryMML - categories.TECH1 - categories.TECH2))) >= 5)) then
                         iUnitCountToUpgrade = iUnitCountToUpgrade * 0.25
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': T1 fac in core base so will reduce unit count to being just 25%') end
-                    elseif (iFactoryTechLevel == 1 or (tLZTeamData[M28Map.subrefLZbCoreBase] and iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestLandFactoryTech])) and aiBrain:GetEconomyStored('MASS') >= 1000 and (aiBrain:GetEconomyStored('MASS') >= 2000 or  aiBrain[M28Economy.refiNetMassBaseIncome] > 0) and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.99 or aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 150) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) and tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] >= 3 then
+                    elseif (iFactoryTechLevel == 1 or (tLZTeamData[M28Map.subrefLZbCoreBase] and iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestLandFactoryTech])) and aiBrain:GetEconomyStored('MASS') >= 1000 and (aiBrain:GetEconomyStored('MASS') >= 2000 or  aiBrain[M28Economy.refiNetMassBaseIncome] > 0) and ((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.99 or aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 150) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) and tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] >= 3 then
                         iUnitCountToUpgrade = math.max(iUnitCountToUpgrade * 0.5, iUnitCountToUpgrade - (aiBrain:GetEconomyStored('MASS') - 500) / 100)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iUnitCountToUpgrade after reducing slightly for having enough mass for a support fac='..iUnitCountToUpgrade) end
                     end
@@ -5826,7 +5816,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
             end
 
             --Lower build count wanted if enemy land is higher tech than any factory we have
-            if tLZTeamData[M28Map.subrefLZbCoreBase] and aiBrain[M28Economy.refiOurHighestFactoryTechLevel] < M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyGroundTech] and iFactoryTechLevel >= aiBrain[M28Economy.refiOurHighestFactoryTechLevel] and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] and iUnitCountToUpgrade > 10 and (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel), tLZTeamData[M28Map.subreftoActiveUpgrades]))) then
+            if tLZTeamData[M28Map.subrefLZbCoreBase] and aiBrain[M28Economy.refiOurHighestFactoryTechLevel] < M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyGroundTech] and iFactoryTechLevel >= aiBrain[M28Economy.refiOurHighestFactoryTechLevel] and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] and iUnitCountToUpgrade > 10 and (((tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel), tLZTeamData[M28Map.subreftoActiveUpgrades]))) then
                 if tLZTeamData[M28Map.subrefMexCountByTech][iFactoryTechLevel + 1] > 0 or (iFactoryTechLevel == 1 and tLZTeamData[M28Map.subrefMexCountByTech][3] > 0) then
                     iUnitCountToUpgrade = math.max(10, iUnitCountToUpgrade * 0.5)
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy outtechs us so want to upgrade sooner') end
@@ -5840,7 +5830,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
 
             iCurrentConditionToTry = iCurrentConditionToTry + 1
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if we want to upgrade factory, iFactoryTechLevel='..(iFactoryTechLevel or 'nil')..'; Highest friendly tech='..(M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] or 'nil')..'; Time since last had no order='..(GetGameTimeSeconds() - (oFactory[refiTimeSinceLastFailedToGetOrder] or -100))..'; Is table of active upgrades empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]))..'; iUnitCountToUpgrade='..iUnitCountToUpgrade..'; Factory lifetime build count='..M28Conditions.GetFactoryLifetimeCount(oFactory, nil, true)..'; bHaveLowMass='..tostring(bHaveLowMass)..'; tLZData[M28Map.subrefLZOrWZMexCount]='..tLZData[M28Map.subrefLZOrWZMexCount]..'; tLZTeamData[M28Map.subrefMexCountByTech]='..repru(tLZTeamData[M28Map.subrefMexCountByTech])) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if we want to upgrade factory, iFactoryTechLevel='..(iFactoryTechLevel or 'nil')..'; Highest friendly tech='..(M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] or 'nil')..'; Time since last had no order='..(GetGameTimeSeconds() - (oFactory[refiTimeSinceLastFailedToGetOrder] or -100))..'; Is table of active upgrades empty='..tostring(((tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil))..'; iUnitCountToUpgrade='..iUnitCountToUpgrade..'; Factory lifetime build count='..M28Conditions.GetFactoryLifetimeCount(oFactory, nil, true)..'; bHaveLowMass='..tostring(bHaveLowMass)..'; tLZData[M28Map.subrefLZOrWZMexCount]='..tLZData[M28Map.subrefLZOrWZMexCount]..'; tLZTeamData[M28Map.subrefMexCountByTech]='..repru(tLZTeamData[M28Map.subrefMexCountByTech])) end
             if M28Conditions.GetFactoryLifetimeCount(oFactory, nil, true) >= iUnitCountToUpgrade then
                 --Exception - we have access to higher tech than this factory already, and have low mass, and still have mexes in the zone at the same tech levle as this factory
                 if (not(bHaveLowMass) and (not(aiBrain[M28Overseer.refbPrioritiseLowTech]) or aiBrain[M28Economy.refiOurHighestLandFactoryTech] > iFactoryTechLevel)) or M28Conditions.GetFactoryLifetimeCount(oFactory, nil, true) >= math.max(20, iUnitCountToUpgrade * 3) or (not(aiBrain[M28Overseer.refbPrioritiseLowTech]) and tLZTeamData[M28Map.subrefMexCountByTech][iFactoryTechLevel] == 0 and (iFactoryTechLevel == 1 or tLZTeamData[M28Map.subrefMexCountByTech][1] == 0)) then
@@ -5849,7 +5839,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 else
                     local iHighestOtherLandOrAirTech = 0
 
-                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                    if ((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
                         local tOtherFactoriesInZone = EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory,  tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                         if M28Utilities.IsTableEmpty(tOtherFactoriesInZone) == false then
                             for iOtherFactory, oOtherFactory in tOtherFactoriesInZone do
@@ -5961,10 +5951,10 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 elseif ConsiderBuildingCategory(M28UnitInfo.refCategoryEngineer) then return sBPIDToBuild end
             elseif GetEngiCountInZone() < 10 then
                 local bAdjacentLandZoneWantsEngineers = tLZTeamData[M28Map.refbAdjZonesWantEngiForUnbuiltMex]
-                if not(bAdjacentLandZoneWantsEngineers) and M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                if not(bAdjacentLandZoneWantsEngineers) and ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                     for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                         local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
-                        if tAdjLZTeamData[M28Map.refbAdjZonesWantEngiForUnbuiltMex] and not(tAdjLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and tAdjLZTeamData[M28Map.refiModDistancePercent] <= 0.5 and M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subrefTEngineersTravelingHere]) then
+                        if tAdjLZTeamData[M28Map.refbAdjZonesWantEngiForUnbuiltMex] and not(tAdjLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and tAdjLZTeamData[M28Map.refiModDistancePercent] <= 0.5 and ((tAdjLZTeamData[M28Map.subrefTEngineersTravelingHere]) == nil or next(tAdjLZTeamData[M28Map.subrefTEngineersTravelingHere]) == nil) then
                             bAdjacentLandZoneWantsEngineers = true
                             break
                         end
@@ -5986,7 +5976,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
             local bNearbyEnemyCombatThreat = false
             local bNearbyEnemyAirToGroundThreat = false
             if tLZTeamData[M28Map.refiEnemyAirToGroundThreat] > 0 then bNearbyEnemyAirToGroundThreat = true end
-            if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+            if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                 for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                     local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
                     if not(bNearbyEnemyCombatThreat) and tAdjLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ] then bNearbyEnemyCombatThreat = true end
@@ -6059,10 +6049,10 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
             then
                 --Dont upgrade to T2 if we have T1 mexes in the LZ, no upgrading mexes, and less than 35 gross mass per tick
-                if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 3.5 or tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] * 3 >= 3 or tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) == false then
+                if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 3.5 or tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] * 3 >= 3 or tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 or ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) then
 
                     local bUpgradingLandFactory = false
-                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) == false then
+                    if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) then
                         for iUnit, oUnit in tLZTeamData[M28Map.subreftoActiveUpgrades] do
                             if EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oUnit.UnitId) then
                                 if bDebugMessages == true then
@@ -6113,7 +6103,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                         return sBPIDToBuild
                     elseif iDirectFireOfThisTech > iIndirectFireOfThisTech * 7 and iDirectFireOfThisTech >= 6 and (iFactoryTechLevel < 3 or iDirectFireOfThisTech > iIndirectFireOfThisTech * 10) then
                         if ConsiderBuildingCategory(M28UnitInfo.refCategoryIndirect * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)) then return sBPIDToBuild end
-                    elseif iIndirectFireOfThisTech > 4 * iDirectFireOfThisTech and iIndirectFireOfThisTech >= 50 and (iIndirectFireOfThisTech > 6 * iDirectFireOfThisTech or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits])) then
+                    elseif iIndirectFireOfThisTech > 4 * iDirectFireOfThisTech and iIndirectFireOfThisTech >= 50 and (iIndirectFireOfThisTech > 6 * iDirectFireOfThisTech or ((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil or next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil)) then
                         if ConsiderBuildingCategory(M28UnitInfo.refCategoryLandCombat * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)) then return sBPIDToBuild end
                     end
                 end
@@ -6236,7 +6226,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                         if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.5 then
                             iDistToEnemyBaseToConsider = M28Map.GetTravelDistanceBetweenLandZones(iPlateau, iLandZone, iEnemyLandZone, true)
                             --Campaign specific - if no active upgrades then increase the dist further (as we may be tech capped/unable to build experimentals)
-                            if (M28Map.bIsCampaignMap or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.8) and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) and not(M28Conditions.HaveLowPower(iTeam)) then
+                            if (M28Map.bIsCampaignMap or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.8) and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil) and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil) and not(M28Conditions.HaveLowPower(iTeam)) then
                                 iDistToEnemyBaseToConsider = math.max(500, iDistToEnemyBaseToConsider)
                             end
                         else
@@ -6321,7 +6311,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
             --Do we have adjacent water with friendly units that wants MAA?
             iCurrentConditionToTry = iCurrentConditionToTry + 1
-            if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefAdjacentWaterZones]) == false and not (bDontConsiderBuildingMAA) then
+            if ((tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil) and not (bDontConsiderBuildingMAA) then
                 local iAdjWZ, iPond
                 local iCategoryWanted = (_m28Cat and _m28Cat[82] or _m28InitCat and _m28InitCat()[82] or ((categories.NAVAL + M28UnitInfo.refCategoryAmphibious + categories.HOVER) * M28UnitInfo.refCategoryMAA))
                 for iEntry, tSubtable in tLZData[M28Map.subrefAdjacentWaterZones] do
@@ -6397,7 +6387,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 --Do we want ot upgrade a support factory? Check first if are upgrading anything here
                 local bUpgradingLandFactory = false
 
-                if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) == false then
+                if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) then
                     for iUnit, oUnit in tLZTeamData[M28Map.subreftoActiveUpgrades] do
                         if EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oUnit.UnitId) then
                             if bDebugMessages == true then
@@ -6560,7 +6550,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if we have a base level of threat around this land factory, iThreatFactor='..iThreatFactor..'; iNearbyDFThreat='..iNearbyDFThreat..'; iFriendlyDFThreatWanted='..iFriendlyDFThreatWanted..'; iThreatFactor='..iThreatFactor) end
 
             if iNearbyDFThreat < iFriendlyDFThreatWanted or iNearbyIFThreat < iFriendlyIFThreatWanted or iNearbyGroundAAThreat < iFriendlyAAThreatWanted then
-                if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                     for iEntry, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                         local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
                         iNearbyDFThreat = iNearbyDFThreat + tAdjLZTeamData[M28Map.subrefLZThreatAllyMobileDFTotal]
@@ -6651,7 +6641,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
             --Is there a relatively nearby enemy?
             local bEnemiesRelativelyNear = tLZData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]
             local bEnemyLongerRangedPDNearby = false
-            if (not (bEnemiesRelativelyNear) or iFactoryTechLevel == 1) and M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+            if (not (bEnemiesRelativelyNear) or iFactoryTechLevel == 1) and ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                 for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                     local tAltLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
                     if tAltLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] and (tAltLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ] or iFactoryTechLevel >= 2 or aiBrain:GetEconomyStoredRatio('MASS') >= 0.3 or oFactory[refiTotalBuildCount] <= 3 or not(tLZData[M28Map.subrefLZIslandRef] == NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZTeamData[M28Map.reftClosestFriendlyBase]))) then
@@ -6691,7 +6681,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': T1 fac in a T3 world so will upgrade') end
                     if ConsiderUpgrading() then return sBPIDToBuild end
                     --Core base - still consider upgrading if enemy not in this zone yet and we have at least 2 factories of a higher tech level
-                elseif tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] < 50 and M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryLandFactory - M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)) >= 2 and aiBrain[M28Economy.refiOurHighestLandFactoryTech] > iFactoryTechLevel and (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory, tLZTeamData[M28Map.subreftoActiveUpgrades])) or table.getn(EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory, tLZTeamData[M28Map.subreftoActiveUpgrades])) < 3) then
+                elseif tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] < 50 and M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryLandFactory - M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)) >= 2 and aiBrain[M28Economy.refiOurHighestLandFactoryTech] > iFactoryTechLevel and (((tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory, tLZTeamData[M28Map.subreftoActiveUpgrades])) or table.getn(EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory, tLZTeamData[M28Map.subreftoActiveUpgrades])) < 3) then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Core base so want to upgrade factory') end
                     if ConsiderUpgrading() then return sBPIDToBuild end
                 else
@@ -6712,7 +6702,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                         end
                         --Upgrade to T2 if we have no active land fac upgrades instead
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consider upgrading if we have no active land fac upgrades in this zone') end
-                        if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory, tLZTeamData[M28Map.subreftoActiveUpgrades])) or (iFactoryTechLevel <3 and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0 and tLZTeamData[M28Map.subrefLZbCoreBase] and table.getn(tLZTeamData[M28Map.subreftoActiveUpgrades]) < 3) then
+                        if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory, tLZTeamData[M28Map.subreftoActiveUpgrades])) or (iFactoryTechLevel <3 and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0 and tLZTeamData[M28Map.subrefLZbCoreBase] and table.getn(tLZTeamData[M28Map.subreftoActiveUpgrades]) < 3) then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try and upgrade') end
                             if ConsiderUpgrading() then return sBPIDToBuild end
                         end
@@ -6726,7 +6716,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
         --Upgrade T1 to T2 if we have multiple mex upgrades and T1 land facs in this land zone, and already have T2 land, even if have low mass
         iCurrentConditionToTry = iCurrentConditionToTry + 1
         if iFactoryTechLevel == 1 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] >= 2 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 20 and GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastMassStall] or -5) >= 3 then
-            if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) == false and table.getn(tLZTeamData[M28Map.subreftoActiveUpgrades]) >= 3 then
+            if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) and table.getn(tLZTeamData[M28Map.subreftoActiveUpgrades]) >= 3 then
                 if (tLZTeamData[M28Map.subrefLZbCoreBase] or (tLZTeamData[M28Map.subrefLZCoreExpansion] and (not (bHaveLowMass) or (not(aiBrain[M28Overseer.refbPrioritiseAir] or aiBrain[M28Overseer.refbPrioritiseLowTech]) or M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZData[M28Map.subrefMidpoint])] >= 7)))) then
                     local iCurMexUpgrades = 0
                     local iCurT1FactoryUpgrades = 0
@@ -6752,7 +6742,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
         --Build more engineers if we have multiple upgrades and need more engineers for the current LZ, even if relatively low mass
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if tLZTeamData[M28Map.subrefTbWantBP] and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) == false and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 50 and GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastMassStall] or -5) >= 5 and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == false then
+        if tLZTeamData[M28Map.subrefTbWantBP] and ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 50 and GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastMassStall] or -5) >= 5 and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil) then
             if table.getn(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) / M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] >= 3 then
                 --Build engineers as we have lots of upgrades
                 if not(M28Utilities.bLoudModActive) or not(bHaveLowMass) or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 200 and GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastMassStall] or -5) >= 15) then
@@ -6980,7 +6970,7 @@ function MovePotentialBlockingUnitsFromFactory(oFactory)
 
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try and move potential blocking unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)) end
                         M28Orders.IssueTrackedMove(oUnit, oFactory[reftFactoryRallyPoint], 0, false, 'FacBlock', true)
-                        M28Micro.TrackTemporaryUnitMicro(oUnit, 2)
+                        import('/mods/M28AI/lua/AI/M28Micro.lua').TrackTemporaryUnitMicro(oUnit, 2)
                         oUnit[refiTimeOfLastFacBlockOrder] = GetGameTimeSeconds()
                     end
                 end
@@ -9646,11 +9636,11 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
         --Emergency gunship builder if have no gunships and nearby enemies (or enemy has teleport), even if low power
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.7 and (iFactoryTechLevel >= 2 or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) == false or (aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 30 and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] == 0 and M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or (M28UnitInfo.refCategoryBomber + M28UnitInfo.refCategoryGunship))) <= 3)) and tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] then
+        if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.7 and (iFactoryTechLevel >= 2 or ((tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) or (aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 30 and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] == 0 and M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or (M28UnitInfo.refCategoryBomber + M28UnitInfo.refCategoryGunship))) <= 3)) and tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] then
             local iOurGunshipThreat = 0
             local iOurBomberThreat = 0
             local tiSubteamsConsidered = {}
-            if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+            if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
                 for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
                     if not (tiSubteamsConsidered[oBrain.M28AirSubteam]) then
                         tiSubteamsConsidered[oBrain.M28AirSubteam] = true
@@ -9782,7 +9772,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Low power t2 or t3 upgrade if in safe zone, tLZTeamData[M28Map.refbBaseInSafePosition]='..tostring(tLZTeamData[M28Map.refbBaseInSafePosition] or false)..'; Enemies in this zone='..tostring(tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ] or false)..'; Zone wants t1 spam='..tostring(M28Conditions.ZoneWantsT1Spam(tLZTeamData, iTeam) or false)..'; Brain gross energy income='..aiBrain[M28Economy.refiGrossEnergyBaseIncome]..'; Energy stored='..aiBrain:GetEconomyStored('ENERGY')..'; Team gross energy='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy]) end
         if iFactoryTechLevel < 3 and not(aiBrain[M28Overseer.refbPrioritiseLand]) and not(aiBrain[M28Overseer.refbPrioritiseNavy]) and tLZTeamData[M28Map.refbBaseInSafePosition] and not(tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and not(M28Conditions.ZoneWantsT1Spam(tLZTeamData, iTeam)) and aiBrain:GetEconomyStored('ENERGY') >= 4950 and (aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 50 or (aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 44 and aiBrain:GetEconomyStored('ENERGY') >= 5000 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 36*M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) then
             local bActiveHQUpgrade = false
-            if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) == false then
+            if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) then
                 local tUpgradingAir
                 if iFactoryTechLevel == 1 then tUpgradingAir = EntityCategoryFilterDown(M28UnitInfo.refCategoryAirFactory, tLZTeamData[M28Map.subreftoActiveUpgrades])
                 else tUpgradingAir = EntityCategoryFilterDown((_m28Cat and _m28Cat[116] or _m28InitCat and _m28InitCat()[116] or (M28UnitInfo.refCategoryAirFactory - categories.TECH1)), tLZTeamData[M28Map.subreftoActiveUpgrades])
@@ -9889,8 +9879,8 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
         --Priority low power defensive bomber for naval fac (basic defence eg for early game)
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Low power defensive naval builder, is subrefAdjacentWaterZones empty='..tostring(M28Utilities.IsTableEmpty(tLZData[M28Map.subrefAdjacentWaterZones]))..'; refiOurHighestNavalFactoryTech='..(aiBrain[M28Economy.refiOurHighestNavalFactoryTech] or 0)..'; subrefbDangerousEnemiesInAdjacentWZ='..tostring(tLZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ] or false)) end
-        if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefAdjacentWaterZones]) == false and iFactoryTechLevel < 3 and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] + M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] < 500 and tLZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ] and M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyNavyTech] < 2 and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] <= M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] then
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Low power defensive naval builder, is subrefAdjacentWaterZones empty='..tostring(((tLZData[M28Map.subrefAdjacentWaterZones]) == nil or next(tLZData[M28Map.subrefAdjacentWaterZones]) == nil))..'; refiOurHighestNavalFactoryTech='..(aiBrain[M28Economy.refiOurHighestNavalFactoryTech] or 0)..'; subrefbDangerousEnemiesInAdjacentWZ='..tostring(tLZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ] or false)) end
+        if ((tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil) and iFactoryTechLevel < 3 and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] + M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] < 500 and tLZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ] and M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyNavyTech] < 2 and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] <= M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] then
             local iAdjWZ
             for iEntry, tSubtable in tLZData[M28Map.subrefAdjacentWaterZones] do
                 iAdjWZ = tSubtable[M28Map.subrefAWZRef]
@@ -10012,7 +10002,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
         --Approaching enemy experimental - build gunships or bombers even if have low power, provided we have more than a base level
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 250 and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == false and aiBrain[M28Map.refbCanPathToEnemyBaseWithAmphibious] then
+        if aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 250 and ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil) and aiBrain[M28Map.refbCanPathToEnemyBaseWithAmphibious] then
             local iClosestLandExp = 650 --Ignore land exp further away than this
             local oClosestLandExp, iCurDist
             for iUnit, oUnit in M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals] do
@@ -10216,7 +10206,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
         --Nearby enemy air to ground threat
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+        if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
             for iEntry, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                 local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
                 if tAdjLZTeamData[M28Map.refiEnemyAirToGroundThreat] > 0 then
@@ -10364,7 +10354,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
         if aiBrain[M28Overseer.refbCloseToUnitCap] and iFactoryTechLevel < math.min(3, M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech]) then
             --Try and get an upgrade if dont have low mass
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Close to unit cap and factory isnt highest tech level so will only build if dont have low mass, bHaveLowMass='..tostring(bHaveLowMass)) end
-            if not(bHaveLowMass) and (iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestAirFactoryTech] or (iFactoryTechLevel < 3 and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]))) then
+            if not(bHaveLowMass) and (iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestAirFactoryTech] or (iFactoryTechLevel < 3 and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil))) then
                 if not(M28Conditions.ZoneWantsT1Spam(tLZTeamData, iTeam)) and (not(aiBrain[M28Overseer.refbPrioritiseLowTech] or aiBrain[M28Overseer.refbPrioritiseLand]) or (aiBrain:GetEconomyStoredRatio('MASS') >= 0.5 and not(bHaveLowPower))) and (tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 or aiBrain[M28Economy.refiGrossMassBaseIncome] >= 5 or aiBrain[M28Economy.refiOurHighestLandFactoryTech] > 1 or aiBrain[M28Economy.refiOurHighestAirFactoryTech] > 1 or oFactory[refiTotalBuildCount] >= 25) then
                     if ConsiderUpgrading() then return sBPIDToBuild end
                 end
@@ -10385,11 +10375,11 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                     and (iFactoryTechLevel >= 3 or M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] < 3) and ConsiderBuildingCategory(M28UnitInfo.refCategoryAirAA) then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We dont have air control so want to prioritise asfs over bombers/gunships until we have most of our mass invested in airaa') end
                 return sBPIDToBuild
-            elseif M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+            elseif ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                 for iEntry, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                     local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Considering adjacent land zone ' .. iAdjLZ .. '; Is table of enemy air untis empty=' .. tostring(M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.reftLZEnemyAirUnits])) .. '; tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]=' .. tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]..'; Mod dist%='..tAdjLZTeamData[M28Map.refiModDistancePercent]..'; Have air control='..tostring(M28Conditions.TeamHasAirControl(iTeam))) end
-                    if M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.reftLZEnemyAirUnits]) == false and not (M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl]) then
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Considering adjacent land zone ' .. iAdjLZ .. '; Is table of enemy air untis empty=' .. tostring(((tAdjLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tAdjLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil)) .. '; tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]=' .. tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]..'; Mod dist%='..tAdjLZTeamData[M28Map.refiModDistancePercent]..'; Have air control='..tostring(M28Conditions.TeamHasAirControl(iTeam))) end
+                    if ((tAdjLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tAdjLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil) and not (M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl]) then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get more airaa unless we arent t3 and want to only get asfs') end
                         if iFactoryTechLevel >= 3 or not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbOnlyGetASFs]) then
                             if ConsiderBuildingCategory(M28UnitInfo.refCategoryAirAA) then return sBPIDToBuild end
@@ -10660,10 +10650,10 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                     --Upgrade factory if this LZ is lagging behind tech wise
                     iCurrentConditionToTry = iCurrentConditionToTry + 1
                     if bDebugMessages == true then
-                        LOG(sFunctionRef .. ': is table of active upgrades for this LZ empty=' .. tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades])))
+                        LOG(sFunctionRef .. ': is table of active upgrades for this LZ empty=' .. tostring(((tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil)))
                     end
                     local bUpgradingAirFactory = false
-                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) == false then
+                    if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) then
                         for iUnit, oUnit in tLZTeamData[M28Map.subreftoActiveUpgrades] do
                             if EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oUnit.UnitId) and M28UnitInfo.GetUnitTechLevel(oUnit) >= iFactoryTechLevel then
                                 if bDebugMessages == true then
@@ -10705,8 +10695,8 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
                 --Emergency bomber production if have approaching experimental
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if have approaching experimental, iCurGunships='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryGunship)..'; Is table of enemy land exp empty='..tostring( M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]))..'; Can path to base with amphibious='..tostring(aiBrain[M28Map.refbCanPathToEnemyBaseWithAmphibious])..'; (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0)='..(M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0)) end
-                if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == false and aiBrain[M28Map.refbCanPathToEnemyBaseWithAmphibious] and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] or 0) + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] or 0) <= 15000 and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0) <= 50000 then
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if have approaching experimental, iCurGunships='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryGunship)..'; Is table of enemy land exp empty='..tostring( ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil or next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil))..'; Can path to base with amphibious='..tostring(aiBrain[M28Map.refbCanPathToEnemyBaseWithAmphibious])..'; (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0)='..(M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0)) end
+                if ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil) and aiBrain[M28Map.refbCanPathToEnemyBaseWithAmphibious] and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] or 0) + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] or 0) <= 15000 and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0) <= 50000 then
                     local iClosestLandExp = 350 --Ignore land exp further away than this
                     local oClosestLandExp, iCurDist
                     for iUnit, oUnit in M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals] do
@@ -10756,7 +10746,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Safe zone air fac upgrade, are we in safe position='..tostring(tLZTeamData[M28Map.refbBaseInSafePosition] or false)..'; Enemies in this zone='..tostring(tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ] or false)..'; Zone wants t1 spam='..tostring(M28Conditions.ZoneWantsT1Spam(tLZTeamData, iTeam) or false)) end
                 if iFactoryTechLevel < 3 and tLZTeamData[M28Map.refbBaseInSafePosition] and not(tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and not(M28Conditions.ZoneWantsT1Spam(tLZTeamData, iTeam)) then
                     local bActiveHQUpgrade = false
-                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) == false then
+                    if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) then
                         local tUpgradingAir
                         if iFactoryTechLevel == 1 then tUpgradingAir = EntityCategoryFilterDown(M28UnitInfo.refCategoryAirFactory, tLZTeamData[M28Map.subreftoActiveUpgrades])
                         else tUpgradingAir = EntityCategoryFilterDown((_m28Cat and _m28Cat[116] or _m28InitCat and _m28InitCat()[116] or (M28UnitInfo.refCategoryAirFactory - categories.TECH1)), tLZTeamData[M28Map.subreftoActiveUpgrades])
@@ -10815,7 +10805,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
                 --Adjacent water zone with enemy surface combat threats
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
-                if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefAdjacentWaterZones]) == false and tLZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ] then
+                if ((tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil) and tLZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ] then
                     local iAdjWZ
                     for iEntry, tSubtable in tLZData[M28Map.subrefAdjacentWaterZones] do
                         iAdjWZ = tSubtable[M28Map.subrefAWZRef]
@@ -10862,8 +10852,8 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
                 --Torpedo bombers if nearby navy
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Torp bomber for nearby enemy navy: iFactoryTechLevel=' .. iFactoryTechLevel .. '; Is table of adjacent WZ empty=' .. tostring(M28Utilities.IsTableEmpty(tLZData[M28Map.subrefAdjacentWaterZones]))) end
-                if iFactoryTechLevel >= 2 and M28Utilities.IsTableEmpty(tLZData[M28Map.subrefAdjacentWaterZones]) == false and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyNavyTech] or 0) >= 1 then
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Torp bomber for nearby enemy navy: iFactoryTechLevel=' .. iFactoryTechLevel .. '; Is table of adjacent WZ empty=' .. tostring(((tLZData[M28Map.subrefAdjacentWaterZones]) == nil or next(tLZData[M28Map.subrefAdjacentWaterZones]) == nil))) end
+                if iFactoryTechLevel >= 2 and ((tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil) and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyNavyTech] or 0) >= 1 then
                     local iNearbyEnemyNavalThreat = 0
                     local iAdjWZ
                     for iEntry, tSubtable in tLZData[M28Map.subrefAdjacentWaterZones] do
@@ -10909,7 +10899,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
                 if M28Utilities.bQuietModActive and iFactoryTechLevel == 2 and not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir]) then
                     -- Does enemy have T2+ ground tech or land experimentals?
-                    local bEnemyHasGroundTargets = (M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyGroundTech] >= 2) or (M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == false)
+                    local bEnemyHasGroundTargets = (M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyGroundTech] >= 2) or (((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil))
 
                     if bEnemyHasGroundTargets then
                         local iCurT2Bombers = aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[130] or _m28InitCat and _m28InitCat()[130] or (M28UnitInfo.refCategoryBomber * categories.TECH2)))
@@ -10992,7 +10982,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                     local iCurBPWanted = tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][1] + tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][2] + tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][3]
                     if iCurBPWanted > 30 and (iEngineersUnderConstruction <= 3 or iPercentOfFactoriesBuildingEngineers < math.max(0.25, M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored])) then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iEngineersUnderConstruction='..iEngineersUnderConstruction..'; bHaveLowMass='..tostring(bHaveLowMass)..'; iCurBPWanted='..iCurBPWanted) end
-                        if ((iEngineersUnderConstruction <= 2 and (iEngineersUnderConstruction == 0 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.03 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] > 0 or M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]))) or (not(bHaveLowMass) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.1 or iEngineersUnderConstruction <= math.max(2, M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] * 0.02)))) and iEngineersUnderConstruction * M28Engineer.tiBPByTech[3] < iCurBPWanted then
+                        if ((iEngineersUnderConstruction <= 2 and (iEngineersUnderConstruction == 0 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.03 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] > 0 or ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil or next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil))) or (not(bHaveLowMass) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.1 or iEngineersUnderConstruction <= math.max(2, M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] * 0.02)))) and iEngineersUnderConstruction * M28Engineer.tiBPByTech[3] < iCurBPWanted then
                             --If we have <1% mass stored, and aren't defending against arti, and enemy has experimental threat, then dont get more engis
                             if M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti] or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.03 or M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals] or M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] + M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0) > 10000) then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try building more engineers') end
@@ -11049,11 +11039,11 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                 if iFactoryTechLevel <= 2 and iFactoryTechLevel <= aiBrain[M28Economy.refiOurHighestAirFactoryTech] and (not(bHaveLowMass) or (oFactory[refiTotalBuildCount] >= 15 and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]))) then
                     --Consider upgrading if dont have active air fac upgrade in this LZ
                     if bDebugMessages == true then
-                        LOG(sFunctionRef .. ': is table of active upgrades for this LZ empty=' .. tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades])))
+                        LOG(sFunctionRef .. ': is table of active upgrades for this LZ empty=' .. tostring(((tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tLZTeamData[M28Map.subreftoActiveUpgrades]) == nil)))
                     end
                     local iUpgradingAirFactoriesOfThisTechOrBetter = 0
                     local iNonUpgradingAirFactories
-                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoActiveUpgrades]) == false then
+                    if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) then
                         for iUnit, oUnit in tLZTeamData[M28Map.subreftoActiveUpgrades] do
                             if EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oUnit.UnitId) and M28UnitInfo.GetUnitTechLevel(oUnit) >= iFactoryTechLevel then
                                 iUpgradingAirFactoriesOfThisTechOrBetter = iUpgradingAirFactoriesOfThisTechOrBetter + 1
@@ -11073,7 +11063,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                 if M28Team.tAirSubteamData[iAirSubteam][M28Team.refbNoAvailableTorpsForEnemies] and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurTorpBomberThreat] == 0 and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0) + M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurTorpBomberThreat] + M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] <= 1000 then
                     --Do we have an adjacent water zone that has enemies
                     local bNearbyNavalThreat = false
-                    if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefAdjacentWaterZones]) == false then
+                    if ((tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil) then
                         for iEntry, tSubtable in tLZData[M28Map.subrefAdjacentWaterZones] do
                             local iAdjWZ = tSubtable[M28Map.subrefAWZRef]
                             local tAdjWZTeamData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iAdjWZ]][M28Map.subrefPondWaterZones][iAdjWZ][M28Map.subrefWZTeamData][iTeam]
@@ -11129,8 +11119,8 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
                 --Gunships or bombers if have approaching enemy land experimental
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if have approaching experimental, iCurGunships='..iCurGunships..'; Is table of enemy land exp empty='..tostring( M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]))..'; Can path to base with amphibious='..tostring(aiBrain[M28Map.refbCanPathToEnemyBaseWithAmphibious])) end
-                if iCurGunships < 20 and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == false and aiBrain[M28Map.refbCanPathToEnemyBaseWithAmphibious] then
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if have approaching experimental, iCurGunships='..iCurGunships..'; Is table of enemy land exp empty='..tostring( ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil or next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil))..'; Can path to base with amphibious='..tostring(aiBrain[M28Map.refbCanPathToEnemyBaseWithAmphibious])) end
+                if iCurGunships < 20 and ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil) and aiBrain[M28Map.refbCanPathToEnemyBaseWithAmphibious] then
                     local iClosestLandExp = 650 --Ignore land exp further away than this
                     local oClosestLandExp, iCurDist
                     for iUnit, oUnit in M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals] do
@@ -11276,7 +11266,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
                 --Bombers if have enemies in adjacent water zone and no enemy air units in cur zone, or AirAA if enemy air units are there, up to a distance of 250
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
-                if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) then
+                if ((tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil) then
                     M28Air.RecordOtherLandAndWaterZonesByDistance(tLZData)
                     if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefOtherLandAndWaterZonesByDistance]) == false then
                         for iEntry, tSubtable in tLZData[M28Map.subrefOtherLandAndWaterZonesByDistance] do
@@ -11292,7 +11282,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                                 tLZOrWZData = M28Map.tAllPlateaus[tSubtable[M28Map.subrefiPlateauOrPond]][M28Map.subrefPlateauLandZones][tSubtable[M28Map.subrefiLandOrWaterZoneRef]]
                                 tLZOrWZTeamData = tLZOrWZData[M28Map.subrefLZTeamData][iTeam]
                             end
-                            if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                            if ((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                                 if M28Team.tAirSubteamData[iAirSubteam][M28Team.refbNoAvailableTorpsForEnemies] then
                                     if ConsiderBuildingCategory(M28UnitInfo.refCategoryTorpBomber) then return sBPIDToBuild end
                                 end
@@ -11320,8 +11310,8 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
                 --Gunship if we dont have low mass (or are in a campaign with at least 500 mass stored and no active upgrades) and have air control
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Low priority gunship builder, iFactoryTechLevel='..iFactoryTechLevel..'; Lowest air fac tech='..M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyAirFactoryTech]..'; have air control='..tostring(M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbHaveAirControl])..'; Have low mass='..tostring(bHaveLowMass)..'; CampaignMap='..tostring(M28Map.bIsCampaignMap)..'; team mass stored='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored]..'; Is table of upgrading HQs empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]))..'; Is table of upgrading mexes empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]))) end
-                if (not(bAirToGroundIsIneffective) or M28Map.bIsCampaignMap) and iCurGunships <= 200 and iFactoryTechLevel >= M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyAirFactoryTech] and M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbHaveAirControl] and (not(bHaveLowMass) or (M28Map.bIsCampaignMap and iFactoryTechLevel >= 2 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 500 and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]))) then
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Low priority gunship builder, iFactoryTechLevel='..iFactoryTechLevel..'; Lowest air fac tech='..M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyAirFactoryTech]..'; have air control='..tostring(M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbHaveAirControl])..'; Have low mass='..tostring(bHaveLowMass)..'; CampaignMap='..tostring(M28Map.bIsCampaignMap)..'; team mass stored='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored]..'; Is table of upgrading HQs empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil))..'; Is table of upgrading mexes empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil))) end
+                if (not(bAirToGroundIsIneffective) or M28Map.bIsCampaignMap) and iCurGunships <= 200 and iFactoryTechLevel >= M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyAirFactoryTech] and M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbHaveAirControl] and (not(bHaveLowMass) or (M28Map.bIsCampaignMap and iFactoryTechLevel >= 2 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 500 and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil) and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil))) then
                     --Either build gunships or AirAA dpeending on which we have less of
                     if not(bHaveClearAirControl) and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] < 3 * M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] + M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] + M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont have clear air control so will get more airaa') end
@@ -11479,7 +11469,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering upgrading, do we want to delay to get more engineers or snipe units='..tostring(M28Conditions.CheckIfNeedMoreEngineersOrSnipeUnitsBeforeUpgrading(oFactory))) end
         if not(M28Conditions.CheckIfNeedMoreEngineersOrSnipeUnitsBeforeUpgrading(oFactory)) then
             --Dont upgrade T1 naval fac if it's our highest naval tech and we already have an active naval fac upgrade of this faction or are about to overflow mass
-            if iFactoryTechLevel == aiBrain[M28Economy.refiOurHighestNavalFactoryTech] and aiBrain:GetEconomyStoredRatio('MASS') < 0.85 and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == false then
+            if iFactoryTechLevel == aiBrain[M28Economy.refiOurHighestNavalFactoryTech] and aiBrain:GetEconomyStoredRatio('MASS') < 0.85 and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) ~= nil) then
                 local iFactionWanted = M28UnitInfo.GetUnitFaction(oFactory)
                 local tUpgradingNavalHQs = EntityCategoryFilterDown(M28UnitInfo.refCategoryNavalFactory, M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs])
                 if M28Utilities.IsTableEmpty(tUpgradingNavalHQs) == false then
@@ -11523,7 +11513,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
                 --Check no nearby hover
                 local bNearbyHover = tWZTeamData[M28Map.subrefbWZOnlyHoverEnemies]
 
-                if M28Utilities.IsTableEmpty(tWZData[M28Map.subrefWZAdjacentWaterZones]) == false then
+                if ((tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
                     for _, iAdjWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
                         local tAdjWZTeamData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iAdjWZ]][M28Map.subrefPondWaterZones][iAdjWZ][M28Map.subrefWZTeamData][iTeam]
                         if tAdjWZTeamData[M28Map.subrefbWZOnlyHoverEnemies] then
@@ -11742,13 +11732,13 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
             iMinBuildCountForEnemyT2ResponseAlt = 8
         end
     end
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': iCurrentConditionToTry=' .. iCurrentConditionToTry .. '; About ot check if want to upgrade factory, iFactoryTechLevel=' .. iFactoryTechLevel .. '; Is table of active upgrades for WZ empty=' .. tostring(M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoActiveUpgrades]))..'; Are we stalling mass='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass])..'; Does this brain have active naval upgrade='..tostring(M28Team.DoesBrainHaveActiveHQUpgradesOfCategory(aiBrain, M28UnitInfo.refCategoryNavalFactory))..'; Highest enemy naval tech='..M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyNavyTech]..'; Build count='..oFactory[refiTotalBuildCount]..'; Brain gross mass='..aiBrain[M28Economy.refiGrossMassBaseIncome]..'; Is this primary factory='..tostring((oFactory[refbPrimaryFactoryForIslandOrPond] or false))..'; iMinBuildCountForUpgrade='..iMinBuildCountForUpgrade) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': iCurrentConditionToTry=' .. iCurrentConditionToTry .. '; About ot check if want to upgrade factory, iFactoryTechLevel=' .. iFactoryTechLevel .. '; Is table of active upgrades for WZ empty=' .. tostring(((tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil))..'; Are we stalling mass='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass])..'; Does this brain have active naval upgrade='..tostring(M28Team.DoesBrainHaveActiveHQUpgradesOfCategory(aiBrain, M28UnitInfo.refCategoryNavalFactory))..'; Highest enemy naval tech='..M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyNavyTech]..'; Build count='..oFactory[refiTotalBuildCount]..'; Brain gross mass='..aiBrain[M28Economy.refiGrossMassBaseIncome]..'; Is this primary factory='..tostring((oFactory[refbPrimaryFactoryForIslandOrPond] or false))..'; iMinBuildCountForUpgrade='..iMinBuildCountForUpgrade) end
     if FactoryEcoAllowsHighTechProduction(tFactoryEco) and not(bHaveLowPower) and iFactoryTechLevel < 3 and (oFactory[refiTotalBuildCount] >= iMinBuildCountForUpgrade or iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestNavalFactoryTech] or (GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadBombardmentModeByPond] or -10) <= 4.1) or (iFactoryTechLevel == 1 and M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat] > 0)
             --Primary factory, and enemy is getting t2 navy, and we have o ther factories in this WZ, and we are at t1
-            or (iFactoryTechLevel == 1 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyNavyTech] > 1 and oFactory[refiTotalBuildCount] >= iMinBuildCountForEnemyT2Response and (oFactory[refbPrimaryFactoryForIslandOrPond] or oFactory[refiTotalBuildCount] >= iMinBuildCountForEnemyT2ResponseAlt) and M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoActiveUpgrades]) and aiBrain[M28Economy.refiOurHighestNavalFactoryTech] == 1 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 4.5 and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) and not(M28Team.DoesBrainHaveActiveHQUpgradesOfCategory(aiBrain, M28UnitInfo.refCategoryNavalFactory)))
+            or (iFactoryTechLevel == 1 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyNavyTech] > 1 and oFactory[refiTotalBuildCount] >= iMinBuildCountForEnemyT2Response and (oFactory[refbPrimaryFactoryForIslandOrPond] or oFactory[refiTotalBuildCount] >= iMinBuildCountForEnemyT2ResponseAlt) and ((tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil) and aiBrain[M28Economy.refiOurHighestNavalFactoryTech] == 1 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 4.5 and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) and not(M28Team.DoesBrainHaveActiveHQUpgradesOfCategory(aiBrain, M28UnitInfo.refCategoryNavalFactory)))
     ) then
         local iActiveFactoryUpgrades = 0
-        if M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoActiveUpgrades]) == false then
+        if ((tWZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tWZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) then
             for iUnit, oUnit in tWZTeamData[M28Map.subreftoActiveUpgrades] do
                 if EntityCategoryContains(M28UnitInfo.refCategoryNavalFactory, oUnit.UnitId) then
                     iActiveFactoryUpgrades = iActiveFactoryUpgrades + 1
@@ -11769,7 +11759,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
             end
         end
         if bDebugMessages == true then
-            LOG(sFunctionRef .. ': bConsiderUpgrading=' .. tostring(bConsiderUpgrading) .. '; iActiveFactoryUpgrades=' .. iActiveFactoryUpgrades .. '; Is table of activeu pgrades empty=' .. tostring(M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoActiveUpgrades])))
+            LOG(sFunctionRef .. ': bConsiderUpgrading=' .. tostring(bConsiderUpgrading) .. '; iActiveFactoryUpgrades=' .. iActiveFactoryUpgrades .. '; Is table of activeu pgrades empty=' .. tostring(((tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil)))
         end
         if bConsiderUpgrading then
             local iUpgradeThreatThreshold
@@ -11964,7 +11954,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
                 iEnemyCumulativeCombatThreat = iEnemyCumulativeCombatThreat + (tOtherWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)
                 if not(bEncounteredEnemyAirThreat) and ((tOtherWZTeamData[M28Map.refiEnemyAirAAThreat] or 0) > 0 or (tOtherWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) > 0) then bEncounteredEnemyAirThreat = true end
                 if bDebugMessages == true then
-                    LOG(sFunctionRef .. ': Considering iOtherWZ=' .. (iOtherWZ or 'nil') .. '; Dist of other WZ='..tSubtable[M28Map.subrefWZAWZDistance]..'; Mod dist%='..(tOtherWZTeamData[M28Map.refiModDistancePercent] or 'nil')..'; tOtherWZTeamData[M28Map.subrefbWZWantsSupport]=' .. tostring(tOtherWZTeamData[M28Map.subrefbWZWantsSupport] or false) .. '; tOtherWZTeamData[M28Map.subrefWZThreatEnemyVsSurface]=' .. (tOtherWZTeamData[M28Map.subrefWZThreatEnemyVsSurface] or 'nil') .. '; tOtherWZTeamData[M28Map.subrefWZTThreatAllyCombatTotal]=' .. (tOtherWZTeamData[M28Map.subrefWZTThreatAllyCombatTotal] or 'nil') .. '; tOtherWZTeamData[M28Map.subrefWZMAAThreatWanted]=' .. (tOtherWZTeamData[M28Map.subrefWZMAAThreatWanted] or 'nil') .. '; tOtherWZTeamData[M28Map.refbWZWantsMobileShield]=' .. tostring(tOtherWZTeamData[M28Map.refbWZWantsMobileShield] or false) .. '; tOtherWZTeamData[M28Map.refbWZWantsMobileStealth]=' .. tostring(tOtherWZTeamData[M28Map.refbWZWantsMobileStealth] or false) .. '; tOtherWZTeamData[M28Map.refbWantLandScout]=' .. tostring(tOtherWZTeamData[M28Map.refbWantLandScout] or false) .. '; bUseFrigatesAsScouts=' .. tostring(bUseFrigatesAsScouts or false) .. '; tOtherWZTeamData[M28Map.refiEnemyAirToGroundThreat]=' .. (tOtherWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 'nil') .. '; tOtherWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA]=' .. (tOtherWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 'nil') .. '; iOurCumulativeAAThreat=' .. iOurCumulativeAAThreat .. '; iOurCumulativeCombatThreat=' .. iOurCumulativeCombatThreat..'; tOtherWZTeamData[M28Map.subrefWZThreatEnemySubmersible]='..tOtherWZTeamData[M28Map.subrefWZThreatEnemySubmersible]..'; tOtherWZTeamData[M28Map.subrefWZThreatAlliedAntiNavy]='..tOtherWZTeamData[M28Map.subrefWZThreatAlliedAntiNavy]..'; Is table of enenmy units empty='..tostring(M28Utilities.IsTableEmpty(tOtherWZTeamData[M28Map.subrefTEnemyUnits]))..'; iMinAARatioWanted='..iMinAARatioWanted..'; refiTimeLastRunFromEnemyAir='..(GetGameTimeSeconds() - (tOtherWZTeamData[M28Map.refiTimeLastRunFromEnemyAir] or 0))..'; bHaveWantedAA based on zones laready considered='..tostring(bHaveWantedAA))
+                    LOG(sFunctionRef .. ': Considering iOtherWZ=' .. (iOtherWZ or 'nil') .. '; Dist of other WZ='..tSubtable[M28Map.subrefWZAWZDistance]..'; Mod dist%='..(tOtherWZTeamData[M28Map.refiModDistancePercent] or 'nil')..'; tOtherWZTeamData[M28Map.subrefbWZWantsSupport]=' .. tostring(tOtherWZTeamData[M28Map.subrefbWZWantsSupport] or false) .. '; tOtherWZTeamData[M28Map.subrefWZThreatEnemyVsSurface]=' .. (tOtherWZTeamData[M28Map.subrefWZThreatEnemyVsSurface] or 'nil') .. '; tOtherWZTeamData[M28Map.subrefWZTThreatAllyCombatTotal]=' .. (tOtherWZTeamData[M28Map.subrefWZTThreatAllyCombatTotal] or 'nil') .. '; tOtherWZTeamData[M28Map.subrefWZMAAThreatWanted]=' .. (tOtherWZTeamData[M28Map.subrefWZMAAThreatWanted] or 'nil') .. '; tOtherWZTeamData[M28Map.refbWZWantsMobileShield]=' .. tostring(tOtherWZTeamData[M28Map.refbWZWantsMobileShield] or false) .. '; tOtherWZTeamData[M28Map.refbWZWantsMobileStealth]=' .. tostring(tOtherWZTeamData[M28Map.refbWZWantsMobileStealth] or false) .. '; tOtherWZTeamData[M28Map.refbWantLandScout]=' .. tostring(tOtherWZTeamData[M28Map.refbWantLandScout] or false) .. '; bUseFrigatesAsScouts=' .. tostring(bUseFrigatesAsScouts or false) .. '; tOtherWZTeamData[M28Map.refiEnemyAirToGroundThreat]=' .. (tOtherWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 'nil') .. '; tOtherWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA]=' .. (tOtherWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 'nil') .. '; iOurCumulativeAAThreat=' .. iOurCumulativeAAThreat .. '; iOurCumulativeCombatThreat=' .. iOurCumulativeCombatThreat..'; tOtherWZTeamData[M28Map.subrefWZThreatEnemySubmersible]='..tOtherWZTeamData[M28Map.subrefWZThreatEnemySubmersible]..'; tOtherWZTeamData[M28Map.subrefWZThreatAlliedAntiNavy]='..tOtherWZTeamData[M28Map.subrefWZThreatAlliedAntiNavy]..'; Is table of enenmy units empty='..tostring(((tOtherWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tOtherWZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; iMinAARatioWanted='..iMinAARatioWanted..'; refiTimeLastRunFromEnemyAir='..(GetGameTimeSeconds() - (tOtherWZTeamData[M28Map.refiTimeLastRunFromEnemyAir] or 0))..'; bHaveWantedAA based on zones laready considered='..tostring(bHaveWantedAA))
                 end
 
                 --AA ratio basic value (note we also have a similar AA type test later on, this one is on global values though
@@ -12015,7 +12005,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
                             --T1 factory - upgrade to t2 navy if enemy has torp launchers, or just abort if we already have an active HQ in this zone and have low mass
                             if iFactoryTechLevel == 1 and tOtherWZTeamData[M28Map.subrefWZBestEnemyAntiNavyRange] >= 50 and M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[145] or _m28InitCat and _m28InitCat()[145] or (M28UnitInfo.refCategoryTorpedoLauncher + M28UnitInfo.refCategoryHoverPD)), tOtherWZTeamData[M28Map.subrefTEnemyUnits])) == false then
                                 local iActiveFactoryUpgrades = 0
-                                if M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoActiveUpgrades]) == false then
+                                if ((tWZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tWZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) then
                                     for iUnit, oUnit in tWZTeamData[M28Map.subreftoActiveUpgrades] do
                                         if EntityCategoryContains(M28UnitInfo.refCategoryNavalFactory, oUnit.UnitId) then
                                             iActiveFactoryUpgrades = iActiveFactoryUpgrades + 1
@@ -12226,7 +12216,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
             if ConsiderBuildingCategory(M28UnitInfo.refCategoryFrigate) then
                 return sBPIDToBuild
             end
-        elseif not(bHaveLowPower) and (GetGameTimeSeconds() >= math.max(230, 600 / aiBrain[M28Economy.refiBrainResourceMultiplier]) or not(bHaveLowMass)) and M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoActiveUpgrades]) then
+        elseif not(bHaveLowPower) and (GetGameTimeSeconds() >= math.max(230, 600 / aiBrain[M28Economy.refiBrainResourceMultiplier]) or not(bHaveLowMass)) and ((tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil) then
             if (tWZTeamData[M28Map.subrefWZbCoreBase] or not(bHaveLowMass)) then
                 if not(aiBrain[M28Overseer.refbPrioritiseLand] or aiBrain[M28Overseer.refbPrioritiseAir] or aiBrain[M28Overseer.refbPrioritiseLowTech]) or (not(bHaveLowPower) and aiBrain:GetEconomyStoredRatio('MASS') <= 0.3 or oFactory[refiTotalBuildCount] >= 15) then
                     if not(M28Conditions.DelayNavyWhereLessImportant(aiBrain, tWZData, tWZTeamData, iTeam, true)) or (aiBrain:GetEconomyStoredRatio('MASS') >= 0.8 and not(bHaveLowPower)) then
@@ -12300,10 +12290,6 @@ function UpdateLastOrderedTracker(oFactory, sBlueprint)
     end
 end
 
-function UpdateLastBuiltTracker(oFactory, sBlueprint)
-    --Compatibility wrapper for legacy callers; this now tracks ordered builds, not completed ones.
-    UpdateLastOrderedTracker(oFactory, sBlueprint)
-end
 
 function RegisterCompletedFactoryBuild(oFactory, sBlueprint)
     local sFunctionRef = 'RegisterCompletedFactoryBuild'
@@ -12670,7 +12656,7 @@ function GetBlueprintToBuildForMobileLandFactory(aiBrain, oFactory)
 
         --Build engineer if have unclaimed mexes in zone and no engineers
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] <= 10 and tLZTeamData[M28Map.subrefTbWantBP] and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefMexUnbuiltLocations]) == false and (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) then
+        if tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] <= 10 and tLZTeamData[M28Map.subrefTbWantBP] and ((tLZTeamData[M28Map.subrefMexUnbuiltLocations]) ~= nil and next(tLZTeamData[M28Map.subrefMexUnbuiltLocations]) ~= nil) and (((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unclaimed mexes, will try and get engineer') end
             if ConsiderBuildingCategory(M28UnitInfo.refCategoryEngineer) then return sBPIDToBuild end
         end
@@ -12700,7 +12686,7 @@ function GetBlueprintToBuildForMobileLandFactory(aiBrain, oFactory)
         end
 
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+        if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
             local bHaveZoneWantingMobileShields = tLZTeamData[M28Map.refbLZWantsMobileShield]
             for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                 local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
