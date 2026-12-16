@@ -56,7 +56,7 @@ tbBuildOnLandLayerCaps = {['Land'] = true, ['Air'] = true, ['9'] = true, ['3'] =
 tbBuildOnWaterLayerCaps = {['Water'] = true, ['9'] = true, ['3'] = true, ['11'] = true, ['12'] = true}
 
 bDontConsiderCombinedArmy = true --shares same desc as M28Orders (for easier referencing)
-iBaseACUThreat = 220 --Reduced baseline so land logic stops treating early ACUs like a major tank ball
+iBaseACUThreat = 550 --Baseline (~7 QUIET T1 tanks) so land logic respects ACUs without treating them like a 300-tank army
 iBaseACUExpectedHealth = 11000 --Used so we can adjust iBaseACUThreat to allow for mods that give high health to ACUs (up to 1.5x threat)
 
 --Factions
@@ -761,7 +761,7 @@ function UpdateUnitCombatMassRatingForUpgrades(oUnit)
                         end
                     end
                     if bIsACU then
-                        iTotalMassValue = iTotalMassValue + math.min(120, iCurMassMod * iCurMassValue * 0.2)
+                        iTotalMassValue = iTotalMassValue + math.min(600, iCurMassMod * iCurMassValue * 0.4)
                     else
                         iTotalMassValue = iTotalMassValue + iCurMassMod * iCurMassValue
                     end
@@ -957,7 +957,10 @@ local function GetApproxBlueprintCombatStatThreat(oBP, bIndirectFireThreatOnly, 
     local tThreatDebugLines = bDebugThreat and {} or nil
 
     for _, tWeapon in oBP.Weapon do
-        if (tWeapon.Damage or 0) > 0 and (tWeapon.MaxRadius or 0) > 1 and not(tWeapon.EnabledByEnhancement) then
+        if (tWeapon.Damage or 0) > 0 and (tWeapon.MaxRadius or 0) > 1 and not(tWeapon.EnabledByEnhancement)
+                and not(tWeapon.ManualFire) and not(tWeapon.DummyWeapon) and not(tWeapon.FireOnDeath)
+                and tWeapon.WeaponCategory ~= 'Death' and tWeapon.WeaponCategory ~= 'Kamikaze'
+                and tWeapon.Label ~= 'DeathWeapon' and tWeapon.Label ~= 'OverCharge' and tWeapon.Label ~= 'AutoOverCharge' then
             tCaps = tWeapon.FireTargetLayerCapsTable or {}
             bIsIndirectWeapon = tWeapon.RangeCategory == 'UWRC_IndirectFire'
                 or tWeapon.WeaponCategory == 'Indirect Fire'
@@ -969,7 +972,7 @@ local function GetApproxBlueprintCombatStatThreat(oBP, bIndirectFireThreatOnly, 
                     or ((tCaps.Sub or tCaps.Water) and not(tCaps.Land) and not(tCaps.Air))
                     or (tCaps.Sub and tCaps.Water)
             elseif bIndirectFireThreatOnly then
-                bIsRelevantWeapon = bIsIndirectWeapon or tWeapon.ManualFire
+                bIsRelevantWeapon = bIsIndirectWeapon
             elseif bLongRangeThreatOnly then
                 bIsRelevantWeapon = ((tWeapon.MaxRadius or 0) >= 55) and (bIsIndirectWeapon
                     or tWeapon.RangeCategory == 'UWRC_DirectFire'
@@ -983,7 +986,6 @@ local function GetApproxBlueprintCombatStatThreat(oBP, bIndirectFireThreatOnly, 
                     or tWeapon.WeaponCategory == 'Direct Fire'
                     or tWeapon.WeaponCategory == 'Direct Fire Experimental'
                     or tWeapon.WeaponCategory == 'Indirect Fire'
-                    or tWeapon.ManualFire
                     or LayerCapsContainsValue(tCaps.Land, 'land')
                     or LayerCapsContainsValue(tCaps.Water, 'land')
                     or LayerCapsContainsValue(tCaps.Air, 'land')
@@ -1250,7 +1252,7 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
                 end
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMassCost='..(iMassCost or 'nil')..'; iMassMod='..(iMassMod or 'nil')) end
                 iBaseThreat = iMassCost * iMassMod
-                if iBaseThreat > 0 and not(bJustGetMassValue) then
+                if iBaseThreat > 0 and not(bJustGetMassValue) and not(EntityCategoryContains(categories.COMMAND, oUnit.UnitId)) then
                     local iCombatStatThreat = GetApproxBlueprintCombatStatThreat(oBP, bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly)
                     if iCombatStatThreat > 0 then
                         iBaseThreat = math.max(iBaseThreat * 0.6, iCombatStatThreat)
@@ -1281,11 +1283,11 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
                         if tCmdCache then tCmdCache[sUnitId] = bIsCmd end
                     end
                     if bCanCheckCmd and bIsCmd then
-                        local iEnemyACUThreatMultiplier = 0.35
+                        local iEnemyACUThreatMultiplier = 0.85
                         if GetGameTimeSeconds() <= 420 and (oUnit[refiDFRange] or 0) < 32 then
-                            iEnemyACUThreatMultiplier = 0.18
+                            iEnemyACUThreatMultiplier = 0.75
                         elseif (oUnit[refiDFRange] or 0) >= 36 then
-                            iEnemyACUThreatMultiplier = 0.5
+                            iEnemyACUThreatMultiplier = 1
                         end
                         iBaseThreat = iBaseThreat * iEnemyACUThreatMultiplier
                     end
@@ -1407,11 +1409,11 @@ function GetUnitCombatThreat(oUnit, bEnemyUnits, bJustGetMassValue, bIndirectFir
         if tCmdCache then tCmdCache[sUnitId] = bIsCmd end
     end
     if bEnemyUnits and not(bJustGetMassValue) and not(bAntiNavyOnly) and not(bAddAntiNavy) and not(bSubmersibleOnly) and bIsCmd then
-        local iEnemyACUThreatMultiplier = 0.35
+        local iEnemyACUThreatMultiplier = 0.85
         if GetGameTimeSeconds() <= 420 and (oUnit[refiDFRange] or 0) < 32 then
-            iEnemyACUThreatMultiplier = 0.18
+            iEnemyACUThreatMultiplier = 0.75
         elseif (oUnit[refiDFRange] or 0) >= 36 then
-            iEnemyACUThreatMultiplier = 0.5
+            iEnemyACUThreatMultiplier = 1
         end
         iBaseThreat = (iBaseThreat or 0) * iEnemyACUThreatMultiplier
     end
@@ -3420,7 +3422,14 @@ function GetClampsByType(oTransport)
         else tiUnitClampsByType = tiClampsByType['ura0104']
         end
     end
-    return tiUnitClampsByType
+    -- Return a shallow copy because callers (M28Air.GetTransportEngiCargoAndRemainingCapacity) mutate clamp counts in place.
+    return {
+        [refClampSmall] = tiUnitClampsByType[refClampSmall],
+        [refClampMedium] = tiUnitClampsByType[refClampMedium],
+        [refClampLarge] = tiUnitClampsByType[refClampLarge],
+        [refClampExperimental] = tiUnitClampsByType[refClampExperimental],
+        [refClampStinger] = tiUnitClampsByType[refClampStinger],
+    }
 end
 
 
