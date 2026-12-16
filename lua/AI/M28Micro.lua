@@ -962,6 +962,42 @@ function EnableUnitMicroUntilManuallyTurnOff(oUnit, bLowerPriorityMicro)
     oUnit[M28UnitInfo.refiGameTimeToResetMicroActive] = -1
 end
 
+local tPendingMicroResets = {}
+local bMicroResetWorkerActive = false
+
+local function ProcessPendingMicroResets()
+    while true do
+        local iNow = GetGameTimeSeconds()
+        local bAnyRemaining = false
+        for oUnit, vExtraVar in tPendingMicroResets do
+            if not(M28UnitInfo.IsUnitValid(oUnit)) then
+                tPendingMicroResets[oUnit] = nil
+            else
+                local iResetTime = oUnit[M28UnitInfo.refiGameTimeToResetMicroActive]
+                if not(oUnit[M28UnitInfo.refbSpecialMicroActive]) or (iResetTime and iResetTime >= 0 and iNow + 0.02 > iResetTime) then
+                    tPendingMicroResets[oUnit] = nil
+                    oUnit[refbMicroResetChecker] = nil
+                    oUnit[M28UnitInfo.refbSpecialMicroActive] = false
+                    oUnit[M28UnitInfo.refbLowerPriorityMicroActive] = nil
+                    if type(vExtraVar) == 'string' then
+                        oUnit[vExtraVar] = false
+                    end
+                elseif iResetTime and iResetTime < 0 then
+                    -- EnableUnitMicroUntilManuallyTurnOff took over; stop polling this unit.
+                    tPendingMicroResets[oUnit] = nil
+                else
+                    bAnyRemaining = true
+                end
+            end
+        end
+        if not(bAnyRemaining) then
+            bMicroResetWorkerActive = false
+            return
+        end
+        WaitTicks(1)
+    end
+end
+
 function TrackTemporaryUnitMicro(oUnit, iSecondsActiveFor, sOptionalAdditionalTrackingVar, bLowerPriorityMicro)
     --Where we are doing all actions upfront can call this to enable micro and then turn the flag off after set period of time
     --Note that air logic currently doesnt make use of this
@@ -982,9 +1018,13 @@ function TrackTemporaryUnitMicro(oUnit, iSecondsActiveFor, sOptionalAdditionalTr
     oUnit[M28UnitInfo.refiGameTimeToResetMicroActive] = GetGameTimeSeconds() + iSecondsActiveFor
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Time='..GetGameTimeSeconds()..'; oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; oUnit[M28UnitInfo.refbSpecialMicroActive]='..tostring(oUnit[M28UnitInfo.refbSpecialMicroActive] or false)..'; oUnit[M28UnitInfo.refiGameTimeMicroStarted]='..oUnit[M28UnitInfo.refiGameTimeMicroStarted]..'; oUnit[M28UnitInfo.refiGameTimeToResetMicroActive]='..oUnit[M28UnitInfo.refiGameTimeToResetMicroActive]..'; iSecondsActiveFor='..iSecondsActiveFor) end
     if iSecondsActiveFor == 0 then
-        --Do nothing
+        tPendingMicroResets[oUnit] = nil
     else
-        ForkThread(ForkedResetMicroFlag, oUnit, math.ceil((iSecondsActiveFor - 0.01) * 10), sOptionalAdditionalTrackingVar)
+        tPendingMicroResets[oUnit] = sOptionalAdditionalTrackingVar or true
+        if not(bMicroResetWorkerActive) then
+            bMicroResetWorkerActive = true
+            ForkThread(ProcessPendingMicroResets)
+        end
     end
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
