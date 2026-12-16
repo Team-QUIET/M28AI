@@ -33,6 +33,8 @@ refbTriedAndFailedToGetBuildRateUpgrade = 'M28ACUFailBRU' --for SACUs - true if 
 refiHealthWhenStartedUpgrade = 'M28AHStU'
 reftiUpgradingHealthData = 'M28AHUpL' --bounded samples {time, health, progress}, reset on accepted work
 reftEmergencySupportRequest = 'M28ACUEmergencySupport' --additional threat and absolute contact deadline for existing land defense
+refCatACUAdvanceScreen = categories.LAND * categories.MOBILE * (categories.DIRECTFIRE + categories.INDIRECTFIRE) - categories.COMMAND - categories.ENGINEER - categories.SCOUT
+refCatACUAdvanceEnemy = refCatACUAdvanceScreen + M28UnitInfo.refCategoryPD
 refiBuildTech = 'M28ACUTcL' --Tech level the ACU can build (i.e. 2 for T2 engineering, 3 for T3 engineering, 4 for QUIET experimental engineering)
 refiTimeLastWantedToRun = 'M28ACUTimeLastWantedToRun' --gametimeseconds that last wanted to run
 reftLastRallyPointRanTo = 'M28ACULsRPn' --last rally point Acu ran to
@@ -125,8 +127,8 @@ local function GetBestFriendlyArmyAnchorForACURetreat(oACU, iTeam, iPlateauOrZer
     end
     local function ScoreZoneAsArmyAnchor(tZoneData, tZoneTeamData, iTravelDist)
         -- A regional total (which includes commanders) cannot stand in for an actual screen.
-        local tCombatUnits = EntityCategoryFilterDown(categories.LAND * categories.MOBILE * (categories.DIRECTFIRE + categories.INDIRECTFIRE)
-                - categories.COMMAND - categories.ENGINEER - categories.SCOUT, tZoneTeamData[M28Map.subreftoLZOrWZAlliedUnits] or {})
+        local tCombatUnits = EntityCategoryFilterDown(refCatACUAdvanceScreen or (categories.LAND * categories.MOBILE * (categories.DIRECTFIRE + categories.INDIRECTFIRE)
+                - categories.COMMAND - categories.ENGINEER - categories.SCOUT), tZoneTeamData[M28Map.subreftoLZOrWZAlliedUnits] or {})
         local oAnchorUnit, iNearest = nil, 1e9
         for _, oUnit in tCombatUnits do
             if M28UnitInfo.IsUnitValid(oUnit) and oUnit:GetFractionComplete() == 1 and not(oUnit:IsUnitState('Attached')) then
@@ -4468,12 +4470,12 @@ function GetACUAdvanceSupport(oACU, oTarget, iPlateau, tLZData, tLZTeamData, tOp
     local iStep = math.min(20, math.max(0, iDistance - (oACU[M28UnitInfo.refiDFRange] or 24) + 2))
     local iScale = iStep / math.max(1, iDistance)
     local tApproach = {tPosition[1] + (tTarget[1] - tPosition[1]) * iScale, tPosition[2], tPosition[3] + (tTarget[3] - tPosition[3]) * iScale}
-    local iCategory = categories.LAND * categories.MOBILE * (categories.DIRECTFIRE + categories.INDIRECTFIRE) - categories.COMMAND - categories.ENGINEER - categories.SCOUT
+    local iCategory = refCatACUAdvanceScreen or (categories.LAND * categories.MOBILE * (categories.DIRECTFIRE + categories.INDIRECTFIRE) - categories.COMMAND - categories.ENGINEER - categories.SCOUT)
     if tOptionalPosition then tApproach = tOptionalPosition end
     local iFriendly = GetACUPhysicalScreenThreat(oACU, tApproach, 40, not(tOptionalPosition) and tPosition or nil)
     local tEnemies, tSeen = {}, {}
     local iRememberedThreat = 0
-    local iEnemyCategory = iCategory + M28UnitInfo.refCategoryPD
+    local iEnemyCategory = refCatACUAdvanceEnemy or (iCategory + M28UnitInfo.refCategoryPD)
     local function AddKnownEnemies(tZoneTeamData)
         for _, oEnemy in tZoneTeamData[M28Map.subrefTEnemyUnits] or {} do
             if not(tSeen[oEnemy]) and M28UnitInfo.IsUnitValid(oEnemy) and EntityCategoryContains(iEnemyCategory, oEnemy.UnitId) then

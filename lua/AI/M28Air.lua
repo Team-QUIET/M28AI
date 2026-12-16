@@ -3757,37 +3757,85 @@ function UpdateAirRallyAndSupportPoints(iTeam, iAirSubteam)
     end
 
 function GetStrikeRouteGroundAAThreat(oAircraft, tStart, tEnd, iMargin, bAllowEscape, tCountedAA)
-    local tMidpoint = {(tStart[1] + tEnd[1]) * 0.5, 0, (tStart[3] + tEnd[3]) * 0.5}
-    local iDX, iDZ = tEnd[1] - tStart[1], tEnd[3] - tStart[3]
+    local sx, sz = tStart[1], tStart[3]
+    local ex, ez = tEnd[1], tEnd[3]
+    local tMidpoint = {(sx + ex) * 0.5, 0, (sz + ez) * 0.5}
+    local iDX, iDZ = ex - sx, ez - sz
     local iLengthSquared = iDX * iDX + iDZ * iDZ
+    local iSegMinX = sx < ex and sx or ex
+    local iSegMaxX = sx > ex and sx or ex
+    local iSegMinZ = sz < ez and sz or ez
+    local iSegMaxZ = sz > ez and sz or ez
+    local iMarginVal = iMargin or 10
+    local iMaxAAQueryPad = 160 + iMarginVal
     local iThreat = 0
     local aiBrain = oAircraft:GetAIBrain()
-    local tCandidates, tAdded = {}, {}
+    local tCandidates, tAdded, tKnownVisible = {}, {}, {}
     local function AddCandidate(oAA)
-        if M28UnitInfo.IsUnitValid(oAA) and not(tAdded[oAA]) then
+        if not(tAdded[oAA]) and not(tCountedAA and tCountedAA[oAA]) and M28UnitInfo.IsUnitValid(oAA) and oAA:GetFractionComplete() >= 0.8 then
             tAdded[oAA] = true
             table.insert(tCandidates, oAA)
+            return true
+        end
+        return false
+    end
+    -- Scan tick-cached known ground AA first so GetUnitsAroundPoint skips already-known
+    -- AA units before calling CanSeeUnit, and pre-filter distant live AA by segment AABB.
+    for _, oAA in M28Intel.GetKnownGroundAA(aiBrain) do AddCandidate(oAA) end
+    for _, oAA in aiBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryGroundAA, tMidpoint, math.sqrt(iLengthSquared) * 0.5 + 160, 'Enemy') do
+        if not(tAdded[oAA]) and not(tCountedAA and tCountedAA[oAA]) and M28UnitInfo.IsUnitValid(oAA) and oAA:GetFractionComplete() >= 0.8 then
+            local tLivePos = oAA.GetPosition and oAA:GetPosition()
+            if not(tLivePos) or (tLivePos[1] >= iSegMinX - iMaxAAQueryPad and tLivePos[1] <= iSegMaxX + iMaxAAQueryPad
+                    and tLivePos[3] >= iSegMinZ - iMaxAAQueryPad and tLivePos[3] <= iSegMaxZ + iMaxAAQueryPad) then
+                if M28UnitInfo.CanSeeUnit(aiBrain, oAA) then
+                    tAdded[oAA] = true
+                    tKnownVisible[oAA] = tLivePos or oAA:GetPosition()
+                    table.insert(tCandidates, oAA)
+                end
+            end
         end
     end
-    for _, oAA in aiBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryGroundAA, tMidpoint, math.sqrt(iLengthSquared) * 0.5 + 160, 'Enemy') do
-        if M28UnitInfo.CanSeeUnit(aiBrain, oAA) then AddCandidate(oAA) end
-    end
-    for _, oAA in M28Intel.GetKnownGroundAA(aiBrain) do AddCandidate(oAA) end
+    if table.getn(tCandidates) == 0 then return 0 end
     table.sort(tCandidates, function(a,b) return a.EntityId < b.EntityId end)
+    local iTeam = aiBrain.M28Team
+    local iNow = GetGameTimeSeconds()
     for _, oAA in tCandidates do
-        local tAA, _, iContactAge = M28Intel.GetKnownThreatPosition(aiBrain, oAA, 45)
-        if tAA and oAA:GetFractionComplete() >= 0.8 then
+        local tAA, iContactAge
+        local tVisPos = tKnownVisible[oAA]
+        if tVisPos then
+            local tTimes = oAA[M28UnitInfo.reftLastContactTimeByTeam]
+            if not(tTimes and tTimes[iTeam] == iNow) and type(M28Team.UpdateUnitLastKnownPosition) == 'function' then
+                M28Team.UpdateUnitLastKnownPosition(aiBrain, oAA, true)
+            end
+            tAA, iContactAge = tVisPos, 0
+        else
+            local _
+            tAA, _, iContactAge = M28Intel.GetKnownThreatPosition(aiBrain, oAA, 45)
+        end
+        if tAA then
             if not(oAA[M28UnitInfo.refiAARange]) then M28UnitInfo.RecordUnitRange(oAA) end
-            local iProjection = iLengthSquared > 0 and math.max(0, math.min(1, ((tAA[1] - tStart[1]) * iDX + (tAA[3] - tStart[3]) * iDZ) / iLengthSquared)) or 0
-            local iX, iZ = tAA[1] - tStart[1] - iProjection * iDX, tAA[3] - tStart[3] - iProjection * iDZ
-            local iRange = (oAA[M28UnitInfo.refiAARange] or 0) + (iMargin or 10)
+            local iRange = (oAA[M28UnitInfo.refiAARange] or 0) + iMarginVal
             if not(EntityCategoryContains(categories.STRUCTURE, oAA.UnitId)) then iRange = iRange + math.min(20, iContactAge * 2) end
-            local iAwayX, iAwayZ = tStart[1]-tAA[1], tStart[3]-tAA[3]
-            local bEscaping = bAllowEscape and iAwayX*iDX+iAwayZ*iDZ >= 0
-                and M28Utilities.GetDistanceBetweenPositions(tEnd,tAA) > iRange
-            if not(bEscaping) and iX * iX + iZ * iZ <= iRange * iRange and not(tCountedAA and tCountedAA[oAA]) then
-                iThreat = iThreat + GetAirUnitAdjustedGroundAAThreatForUnit(oAircraft, oAA)
-                if tCountedAA then tCountedAA[oAA] = true end
+            local ax, az = tAA[1], tAA[3]
+            if ax >= iSegMinX - iRange and ax <= iSegMaxX + iRange
+                    and az >= iSegMinZ - iRange and az <= iSegMaxZ + iRange then
+                local iProjection = 0
+                if iLengthSquared > 0 then
+                    iProjection = ((ax - sx) * iDX + (az - sz) * iDZ) / iLengthSquared
+                    if iProjection < 0 then iProjection = 0 elseif iProjection > 1 then iProjection = 1 end
+                end
+                local iX, iZ = ax - sx - iProjection * iDX, az - sz - iProjection * iDZ
+                local iRangeSq = iRange * iRange
+                if iX * iX + iZ * iZ <= iRangeSq then
+                    local iAwayX, iAwayZ = sx - ax, sz - az
+                    local edx, edz = ex - ax, ez - az
+                    local bEscaping = bAllowEscape and iAwayX * iDX + iAwayZ * iDZ >= 0
+                        and (edx * edx + edz * edz) > iRangeSq
+                    if not(bEscaping) then
+                        iThreat = iThreat + GetAirUnitAdjustedGroundAAThreatForUnit(oAircraft, oAA)
+                        if tCountedAA then tCountedAA[oAA] = true end
+                    end
+                end
             end
         end
     end

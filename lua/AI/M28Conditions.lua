@@ -1235,31 +1235,25 @@ function GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tLZTe
     --Returns the number of factories that are building a unit meeting iCategoryWanted
     --if bAllConstructionNotFactory then instead returns number of part-complete units of iCategoryWanted
     local iAlreadyBuilding = 0
-    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+    local tAlliedUnits = tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]
+    if M28Utilities.IsTableEmpty(tAlliedUnits) == false then
         if bAllConstructionNotFactory then
-            local tUnitsOfCategory = EntityCategoryFilterDown(iCategoryWanted, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
-            if M28Utilities.IsTableEmpty(tUnitsOfCategory) == false then
-                for iUnit, oUnit in tUnitsOfCategory do
-                    if M28UnitInfo.IsUnitValid(oUnit) and oUnit:GetFractionComplete() < 1 then
-                        if bReturnMassValueInstead then iAlreadyBuilding = iAlreadyBuilding + (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit))
-                        else
-                            iAlreadyBuilding = iAlreadyBuilding + 1
-                        end
+            for _, oUnit in EntityCategoryFilterDown(iCategoryWanted, tAlliedUnits) do
+                if M28UnitInfo.IsUnitValid(oUnit) and oUnit:GetFractionComplete() < 1 then
+                    if bReturnMassValueInstead then iAlreadyBuilding = iAlreadyBuilding + (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit))
+                    else
+                        iAlreadyBuilding = iAlreadyBuilding + 1
                     end
                 end
             end
         else
-            local tLZFactories = EntityCategoryFilterDown(categories.FACTORY, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
-            if M28Utilities.IsTableEmpty(tLZFactories) == false then
-                local oCurUnitBuilding
-                for iFactory, oFactory in tLZFactories do
-                    oCurUnitBuilding = oFactory:GetFocusUnit()
-                    if oCurUnitBuilding and EntityCategoryContains(iCategoryWanted, oCurUnitBuilding) then
-                        --LOG('Temp to check we have a factory building the category wanted - we do, oFactory='..oFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFactory)..'; Unit building='..oCurUnitBuilding.UnitId)
-                        if bReturnMassValueInstead then iAlreadyBuilding = iAlreadyBuilding + (oCurUnitBuilding[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oCurUnitBuilding))
-                        else
-                            iAlreadyBuilding = iAlreadyBuilding + 1
-                        end
+            local oCurUnitBuilding
+            for _, oFactory in EntityCategoryFilterDown(categories.FACTORY, tAlliedUnits) do
+                oCurUnitBuilding = oFactory:GetFocusUnit()
+                if oCurUnitBuilding and EntityCategoryContains(iCategoryWanted, oCurUnitBuilding) then
+                    if bReturnMassValueInstead then iAlreadyBuilding = iAlreadyBuilding + (oCurUnitBuilding[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oCurUnitBuilding))
+                    else
+                        iAlreadyBuilding = iAlreadyBuilding + 1
                     end
                 end
             end
