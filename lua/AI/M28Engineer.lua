@@ -5166,37 +5166,50 @@ function GetEngineerWorkThreat(oEngineer, tStart, tFinish, tZoneTeamData, bWater
     local iSegMaxZ = sz > fz and sz or fz
     local bCheckAntiNavy = bWater and not(EntityCategoryContains(categories.HOVER, oEngineer.UnitId))
 
+    local refDFRange = M28UnitInfo.refiDFRange
+    local refIFRange = M28UnitInfo.refiIndirectRange
+    local refANRange = M28UnitInfo.refiAntiNavyRange
+    local refLastPos = M28UnitInfo.reftLastKnownPositionByTeam
+    local fnCanSee = M28UnitInfo.CanSeeUnit
     local function ScanUnitList(tUnitList)
         if not(tUnitList) then return end
         for _, oEnemy in tUnitList do
-            if not(tSeen[oEnemy]) and M28UnitInfo.IsUnitValid(oEnemy) then
+            if not(tSeen[oEnemy]) and oEnemy and not(oEnemy.Dead) and oEnemy.UnitId ~= nil and oEnemy.GetAIBrain ~= nil then
                 tSeen[oEnemy] = true
-                local iRange = math.max(oEnemy[M28UnitInfo.refiDFRange] or 0, oEnemy[M28UnitInfo.refiIndirectRange] or 0)
-                if bCheckAntiNavy then iRange = math.max(iRange, oEnemy[M28UnitInfo.refiAntiNavyRange] or 0) end
-                if iRange > 0 and not(oEnemy:IsUnitState('Attached')) and oEnemy:GetFractionComplete() == 1
-                        and IsEnemy(iArmyIndex, oEnemy:GetAIBrain():GetArmyIndex()) then
-                    local tKnown = oEnemy[M28UnitInfo.reftLastKnownPositionByTeam]
-                    local tPosition = tKnown and tKnown[iTeam]
-                    if M28UnitInfo.CanSeeUnit(aiBrain, oEnemy, false) then tPosition = oEnemy:GetPosition() end
-                    if tPosition then
-                        local ex, ez = tPosition[1], tPosition[3]
-                        local iThresh = iRange + 8
-                        if ex >= iSegMinX - iThresh and ex <= iSegMaxX + iThresh
-                                and ez >= iSegMinZ - iThresh and ez <= iSegMaxZ + iThresh then
-                            local iAlong = 0
-                            if iLengthSquared > 0 then
-                                iAlong = ((ex - sx) * dx + (ez - sz) * dz) / iLengthSquared
-                                if iAlong < 0 then iAlong = 0 elseif iAlong > 1 then iAlong = 1 end
-                            end
-                            local bMovingAway = bEscape and iLengthSquared > 0 and iAlong == 0
-                            if not(bMovingAway) then
-                                local x, z = sx + iAlong * dx - ex, sz + iAlong * dz - ez
-                                local iDistSq = x * x + z * z
-                                if iDistSq < iThresh * iThresh then
-                                    local iClearance = math.sqrt(iDistSq) - iRange
-                                    table.insert(tThreats, oEnemy)
-                                    if not(EntityCategoryContains(categories.MOBILE, oEnemy.UnitId)) then bStaticThreat = true end
-                                    if iClearance < iClosest then oClosest, tClosestPosition, iClosest = oEnemy, tPosition, iClearance end
+                local iDFR = oEnemy[refDFRange] or 0
+                local iIFR = oEnemy[refIFRange] or 0
+                local iRange = iDFR > iIFR and iDFR or iIFR
+                if bCheckAntiNavy then
+                    local iANR = oEnemy[refANRange] or 0
+                    if iANR > iRange then iRange = iANR end
+                end
+                if iRange > 0 then
+                    local oEnemyBrain = oEnemy:GetAIBrain()
+                    local iEnemyArmyIdx = oEnemyBrain.M28ArmyIndex or oEnemyBrain:GetArmyIndex()
+                    if IsEnemy(iArmyIndex, iEnemyArmyIdx) and oEnemy:GetFractionComplete() == 1 and not(oEnemy:IsUnitState('Attached')) then
+                        local tKnown = oEnemy[refLastPos]
+                        local tPosition = tKnown and tKnown[iTeam]
+                        if fnCanSee(aiBrain, oEnemy, false) then tPosition = oEnemy:GetPosition() end
+                        if tPosition then
+                            local ex, ez = tPosition[1], tPosition[3]
+                            local iThresh = iRange + 8
+                            if ex >= iSegMinX - iThresh and ex <= iSegMaxX + iThresh
+                                    and ez >= iSegMinZ - iThresh and ez <= iSegMaxZ + iThresh then
+                                local iAlong = 0
+                                if iLengthSquared > 0 then
+                                    iAlong = ((ex - sx) * dx + (ez - sz) * dz) / iLengthSquared
+                                    if iAlong < 0 then iAlong = 0 elseif iAlong > 1 then iAlong = 1 end
+                                end
+                                local bMovingAway = bEscape and iLengthSquared > 0 and iAlong == 0
+                                if not(bMovingAway) then
+                                    local x, z = sx + iAlong * dx - ex, sz + iAlong * dz - ez
+                                    local iDistSq = x * x + z * z
+                                    if iDistSq < iThresh * iThresh then
+                                        local iClearance = math.sqrt(iDistSq) - iRange
+                                        table.insert(tThreats, oEnemy)
+                                        if not(EntityCategoryContains(categories.MOBILE, oEnemy.UnitId)) then bStaticThreat = true end
+                                        if iClearance < iClosest then oClosest, tClosestPosition, iClosest = oEnemy, tPosition, iClearance end
+                                    end
                                 end
                             end
                         end
@@ -7540,7 +7553,7 @@ function QueueReclaimPath(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlatea
     local rSearchRect = M28Utilities.GetRectAroundLocation(tEngiPos, iSearchRadius)
     local tAllReclaim = M28Map.GetReclaimInRectangle(4, rSearchRect)
 
-    if M28Utilities.IsTableEmpty(tAllReclaim) then
+    if tAllReclaim == nil or tAllReclaim[1] == nil then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No reclaim found in search area') end
         return false
     end
@@ -7555,25 +7568,31 @@ function QueueReclaimPath(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlatea
     local iRemainingCount = 0
     local iEngiPlateau = NavUtils.GetTerrainLabel(M28Map.refPathingTypeHover, tEngiPos)
     local bHasMeaningfulMass = false
-    for _, oReclaim in tAllReclaim do
+    local tAssigned = tTeamAssignedReclaim[iTeam]
+    for iRec = 1, table.getn(tAllReclaim) do
+        local oReclaim = tAllReclaim[iRec]
         local tRecPos = oReclaim.CachePosition
-        if tRecPos and not(oReclaim:BeenDestroyed()) then
-            --Check if we can add another engineer to this reclaim
-            local iCurrentEngineers = GetReclaimEngineerCount(iTeam, oReclaim)
-            local iMaxEngineers = GetMaxEngineersForReclaim(oReclaim)
-
-            if iCurrentEngineers < iMaxEngineers then
+        if tRecPos then
+            -- GetReclaimInRectangle(4, ...) already verified not BeenDestroyed().
+            -- Inline assigned count; if 0, max engineers is always >= 1 so skip GetMaxEngineersForReclaim.
+            local iCurrentEngineers = tAssigned and tAssigned[oReclaim] or 0
+            local iMass = oReclaim.MaxMassReclaim or 0
+            local bCanAdd = iCurrentEngineers == 0
+            if not(bCanAdd) then
+                local iMaxEngineers = iMass >= 1000 and 4 or (iMass >= 500 and 3 or (iMass >= 250 and 2 or 1))
+                bCanAdd = iCurrentEngineers < iMaxEngineers
+            end
+            if bCanAdd then
                 iRemainingCount = iRemainingCount + 1
                 tRemainingReclaim[iRemainingCount] = oReclaim
                 tRemainingX[iRemainingCount] = tRecPos[1]
                 tRemainingZ[iRemainingCount] = tRecPos[3]
-                local iMass = oReclaim.MaxMassReclaim or 0
                 tRemainingMass[iRemainingCount] = iMass
                 if not(bHasMeaningfulMass) and iMass >= iMeaningfulMassThreshold then
                     bHasMeaningfulMass = true
                 end
             elseif bDebugMessages == true then
-                LOG(sFunctionRef..': Reclaim at max engineers ('..iCurrentEngineers..'/'..iMaxEngineers..')')
+                LOG(sFunctionRef..': Reclaim at max engineers ('..iCurrentEngineers..')')
             end
         end
     end
