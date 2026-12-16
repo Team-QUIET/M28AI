@@ -20,6 +20,8 @@
 --** SOFTWARE.
 --******************************************************************************************************
 
+local MathFloor = math.floor
+
 ---@class Stack
 ---@field Size number
 Stack = ClassSimple {
@@ -154,7 +156,7 @@ NavHeap = ClassSimple {
         local heap = self.Heap
         local index = self.HeapSize
 
-        local parent = math.floor(index / 2)
+        local parent = MathFloor(index / 2)
         while parent >= 1 do
 
             -- if parent value is smaller than index value it means we restored correct order of the elements
@@ -170,7 +172,7 @@ NavHeap = ClassSimple {
             -- and update index and parent indexes
             index = parent
 
-            parent = math.floor(parent / 2)
+            parent = MathFloor(parent / 2)
         end
     end,
 

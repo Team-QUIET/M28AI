@@ -56,6 +56,7 @@ local TableGetn = table.getn
 local MathFloor = math.floor
 local MathMax = math.max
 local MathAbs = math.abs
+local Type = type
 
 local HashCache = {}
 
@@ -308,7 +309,8 @@ NavGrid = ClassNavGrid {
 
             local bx = MathFloor(x / size)
             local bz = MathFloor(z / size)
-            local labelTree = trees[bz][bx]
+            local row = trees[bz]
+            local labelTree = row and row[bx]
             if labelTree then
                 -- Traverse here to avoid a second method dispatch for every
                 -- grid lookup. Keep the tree method's bounds and arithmetic so
@@ -316,11 +318,10 @@ NavGrid = ClassNavGrid {
                 bx = bx * size
                 bz = bz * size
                 if x < bx or bx + size < x or z < bz or bz + size < z then return nil end
-                local type = type
                 local iox, ioz, hc = 0, 0, size
                 local lx, lz = x - bx, z - bz
                 local instance = labelTree[1]
-                while type(instance) ~= 'table' do
+                while Type(instance) ~= 'table' do
                     hc = 0.5 * hc
                     local hx, hz = iox + hc, ioz + hc
                     if lz < hz then

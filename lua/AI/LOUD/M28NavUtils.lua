@@ -35,8 +35,13 @@ local MathSqrt = math.sqrt
 --#region Debugging functionality
 
 local Debug = false
+local DebugPathRenderThread
+local DebugPathRender
 function EnableDebugging()
     Debug = true
+    if not DebugPathRenderThread and DebugPathRender then
+        DebugPathRenderThread = ForkThread(DebugPathRender)
+    end
 end
 
 function DisableDebugging()
@@ -67,7 +72,7 @@ local function DebugRegisterPath(type, path, origin, destination)
     end
 end
 
-local function DebugPathRender()
+DebugPathRender = function()
     local DrawCircle = DrawCircle
     local DrawLinePop = DrawLinePop
     local GetGameTick = GetGameTick
@@ -121,7 +126,7 @@ local function DebugPathRender()
     end
 end
 
-local DebugPathRenderThread = ForkThread(DebugPathRender)
+-- DebugPathRenderThread starts lazily inside EnableDebugging()
 
 --- Called by the module manager when this module is dirty due to a disk change
 function __moduleinfo.OnDirty()
@@ -700,30 +705,51 @@ end
 ---@return Vector[]?            # List of positions
 ---@return ('SystemError' | 'NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'OriginOutsideMap' | 'OriginUnpathable' | 'DestinationOutsideMap' | 'DestinationUnpathable' | 'Unpathable') | number   # Error message, or the number of positions
 ---@return number?              # Length of path
+local function ResolvePathLeaves(layer, origin, destination)
+    if not NavGenerator.IsGenerated() then
+        return nil, 'NotGenerated'
+    end
+    local grid = FindGrid(layer)
+    if not grid then
+        return nil, 'InvalidLayer'
+    end
+    local originLeaf = FindLeaf(grid, origin)
+    if not originLeaf then
+        return nil, 'OriginOutsideMap'
+    end
+    if originLeaf.Label == -1 then
+        return nil, 'OriginUnpathable'
+    end
+    if originLeaf.Label == 0 then
+        return nil, 'SystemError'
+    end
+    local destinationLeaf = FindLeaf(grid, destination)
+    if not destinationLeaf then
+        return nil, 'DestinationOutsideMap'
+    end
+    if destinationLeaf.Label == -1 then
+        return nil, 'DestinationUnpathable'
+    end
+    if destinationLeaf.Label == 0 then
+        return nil, 'SystemError'
+    end
+    if originLeaf.Label ~= destinationLeaf.Label then
+        return nil, 'Unpathable'
+    end
+    return grid, originLeaf, destinationLeaf
+end
+
 function DetailedPathTo(layer, origin, destination, thresholdLeafSize, multiplierLeafSize)
 
     thresholdLeafSize = thresholdLeafSize or 4
     multiplierLeafSize = multiplierLeafSize or 1
 
-    -- check if generated
-    if not NavGenerator.IsGenerated() then
-        return nil, 'NotGenerated', nil
+    local grid, originLeaf, destinationLeaf = ResolvePathLeaves(layer, origin, destination)
+    if not grid then
+        return nil, originLeaf, nil
     end
-
-    -- check if we can path
-    local ok, msg = CanPathTo(layer, origin, destination)
-    if not ok then
-        return nil, msg
-    end
-
-    -- local scope for performance
     local NavLeaves = NavGenerator.NavLeaves
-
-    -- setup pathing
     local seenIdentifier = PathToGetUniqueIdentifier()
-    local grid = FindGrid(layer)                             --[[@as NavGrid]]
-    local originLeaf = FindLeaf(grid, origin)                --[[@as NavLeaf]]
-    local destinationLeaf = FindLeaf(grid, destination)      --[[@as NavLeaf]]
 
     --A shared leaf already connects both positions and has no predecessor.
     if originLeaf == destinationLeaf then
@@ -791,25 +817,14 @@ end
 ---@return ('SystemError' | 'NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'OriginOutsideMap' | 'OriginUnpathable' | 'DestinationOutsideMap' | 'DestinationUnpathable' | 'Unpathable') | number   # Error message, or the number of positions
 ---@return number?              # Length of path
 function PathTo(layer, origin, destination)
-    -- check if generated
-    if not NavGenerator.IsGenerated() then
-        return nil, 'NotGenerated'
+    local grid, originLeaf, destinationLeaf = ResolvePathLeaves(layer, origin, destination)
+    if not grid then
+        return nil, originLeaf
     end
-
-    -- check if we can path
-    local ok, msg = CanPathTo(layer, origin, destination)
-    if not ok then
-        return nil, msg
-    end
-
-    -- local scope for performance
     local NavSections = NavGenerator.NavSections
-
-    -- setup pathing
     local seenIdentifier = PathToGetUniqueIdentifier()
-    local grid = FindGrid(layer)                                --[[@as NavGrid]]
-    local originSection = FindSection(grid, origin)             --[[@as NavSection]]
-    local destinationSection = FindSection(grid, destination)   --[[@as NavSection]]
+    local originSection = NavSections[originLeaf.Section]
+    local destinationSection = NavSections[destinationLeaf.Section]
 
     --Do not reset the origin's search marker when both positions share a section.
     if originSection == destinationSection then
@@ -887,25 +902,14 @@ ThreatFunctions = Shared.ThreatFunctions
 ---@return BrainPositionThreat[]? # all locations with their threat that is at least the threat threshold
 ---@return number? # number of threat found
 function PathToWithThreatThreshold(layer, origin, destination, aibrain, threatFunc, threatThreshold, threatRadius)
-    -- check if generated
-    if not NavGenerator.IsGenerated() then
-        return nil, 'NotGenerated', nil, nil, nil
+    local grid, originLeaf, destinationLeaf = ResolvePathLeaves(layer, origin, destination)
+    if not grid then
+        return nil, originLeaf, nil, nil, nil
     end
-
-    -- check if we can path
-    local ok, msg = CanPathTo(layer, origin, destination)
-    if not ok then
-        return nil, msg, nil, nil, nil
-    end
-
-    -- local scope for performance
     local NavSections = NavGenerator.NavSections
-
-    -- setup pathing
     local seenIdentifier = PathToGetUniqueIdentifier()
-    local grid = FindGrid(layer)                                --[[@as NavGrid]]
-    local originSection = FindSection(grid, origin)             --[[@as NavSection]]
-    local destinationSection = FindSection(grid, destination)   --[[@as NavSection]]
+    local originSection = NavSections[originLeaf.Section]
+    local destinationSection = NavSections[destinationLeaf.Section]
 
     --No section transition needs a predecessor or a threat check.
     if originSection == destinationSection then
@@ -947,8 +951,8 @@ function PathToWithThreatThreshold(layer, origin, destination, aibrain, threatFu
         -- continue state
         for k = 1, TableGetn(neighbors) do
             local neighbor = NavSections[neighbors[k]]
-            local threat = threatFunc(aibrain, neighbor.Center, threatRadius)
             if neighbor.Label > 0 and neighbor.HeapIdentifier != seenIdentifier then
+                local threat = threatFunc(aibrain, neighbor.Center, threatRadius)
         if threat > threatThreshold then
         neighbor.HeapIdentifier = seenIdentifier
 
