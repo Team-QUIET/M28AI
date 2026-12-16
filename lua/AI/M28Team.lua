@@ -1507,20 +1507,40 @@ function AddUnitToWaterZoneForBrain(aiBrain, oUnit, iWaterZone, bIsEnemyAirUnit)
 end
 
 function UpdateUnitLastKnownPosition(aiBrain, oUnit, bDontCheckIfCanSeeUnit, bInWaterZone)
-    if not(M28UnitInfo.IsUnitValid(oUnit)) then return end
+    if not(oUnit) or oUnit.Dead or oUnit.UnitId == nil or oUnit.GetAIBrain == nil then return end
+    local iTeam = aiBrain.M28Team
+    local iNow = GetGameTimeSeconds()
+    local tTimes = oUnit[M28UnitInfo.reftLastContactTimeByTeam]
+    if tTimes and tTimes[iTeam] == iNow then return end
     local oUnitBrain = oUnit:GetAIBrain()
-    if oUnitBrain == aiBrain or IsAlly(aiBrain:GetArmyIndex(), oUnitBrain:GetArmyIndex()) then return end
+    if oUnitBrain == aiBrain then return end
+    local iBrainIdx = aiBrain.M28ArmyIndex
+    if not(iBrainIdx) then
+        iBrainIdx = aiBrain:GetArmyIndex()
+        if aiBrain.M28AI then aiBrain.M28ArmyIndex = iBrainIdx end
+    end
+    local iUnitArmyIdx = oUnitBrain.M28ArmyIndex or oUnitBrain:GetArmyIndex()
+    if IsAlly(iBrainIdx, iUnitArmyIdx) then return end
     if bDontCheckIfCanSeeUnit or M28UnitInfo.CanSeeUnit(aiBrain, oUnit, EntityCategoryContains(M28UnitInfo.refCategoryMobileSMD, oUnit.UnitId)) then
-        local iTeam = aiBrain.M28Team
         local tPosition = oUnit:GetPosition()
-        oUnit[M28UnitInfo.reftLastKnownPositionByTeam] = oUnit[M28UnitInfo.reftLastKnownPositionByTeam] or {}
-        oUnit[M28UnitInfo.reftLastContactTimeByTeam] = oUnit[M28UnitInfo.reftLastContactTimeByTeam] or {}
+        local tPositions = oUnit[M28UnitInfo.reftLastKnownPositionByTeam]
+        if not(tPositions) then
+            tPositions = {}
+            oUnit[M28UnitInfo.reftLastKnownPositionByTeam] = tPositions
+        end
+        if not(tTimes) then
+            tTimes = {}
+            oUnit[M28UnitInfo.reftLastContactTimeByTeam] = tTimes
+        end
         -- A unit's tech and AA role never change, so register them on first contact only.
-        local bFirstContact = not(oUnit[M28UnitInfo.reftLastContactTimeByTeam][iTeam])
-        oUnit[M28UnitInfo.reftLastKnownPositionByTeam][iTeam] = {tPosition[1], tPosition[2], tPosition[3]}
-        oUnit[M28UnitInfo.reftLastContactTimeByTeam][iTeam] = GetGameTimeSeconds()
+        local bFirstContact = not(tTimes[iTeam])
+        local tPrev = tPositions[iTeam]
+        if not(tPrev) or tPrev[1] ~= tPosition[1] or tPrev[3] ~= tPosition[3] then
+            tPositions[iTeam] = {tPosition[1], tPosition[2], tPosition[3]}
+        end
+        tTimes[iTeam] = iNow
         if bFirstContact then
-            if aiBrain.M28AI and IsEnemy(aiBrain:GetArmyIndex(), oUnitBrain:GetArmyIndex()) then
+            if aiBrain.M28AI and IsEnemy(iBrainIdx, iUnitArmyIdx) then
                 UpdateEnemyTechTracking(iTeam, oUnit)
             end
             if EntityCategoryContains(M28UnitInfo.refCategoryGroundAA, oUnit.UnitId) then

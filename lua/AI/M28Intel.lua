@@ -67,12 +67,24 @@ function GetKnownThreatPosition(aiBrain, oUnit, iMaxAge)
     local tPosition = tPositions and tPositions[iTeam]
     local iSeen = tTimes and tTimes[iTeam]
     if not(tPosition) or type(tPosition[1]) ~= 'number' or type(tPosition[3]) ~= 'number' or not(iSeen) then return nil, 0, 0 end
-    local iAge = math.max(0, iNow - iSeen)
-    if EntityCategoryContains(categories.STRUCTURE, oUnit.UnitId) then return tPosition, 1, iAge end
+    local iAge = iNow - iSeen
+    if iAge < 0 then iAge = 0 end
+    local bIsStruct
+    if rawget(_G, 'GetGameTick') ~= nil then
+        bIsStruct = oUnit._m28IsStruct
+        if bIsStruct == nil then
+            bIsStruct = EntityCategoryContains(categories.STRUCTURE, oUnit.UnitId) and true or false
+            oUnit._m28IsStruct = bIsStruct
+        end
+    else
+        bIsStruct = EntityCategoryContains(categories.STRUCTURE, oUnit.UnitId)
+    end
+    if bIsStruct then return tPosition, 1, iAge end
     iMaxAge = iMaxAge or 60
     if iAge >= iMaxAge then return nil, 0, iAge end
     -- Keep a recent army dangerous while its possible position becomes less precise.
-    local iConfidence = math.max(0, math.min(1, (iMaxAge-iAge) / (iMaxAge*0.6)))
+    local iConfidence = (iMaxAge - iAge) / (iMaxAge * 0.6)
+    if iConfidence > 1 then iConfidence = 1 elseif iConfidence < 0 then iConfidence = 0 end
     return tPosition, iConfidence, iAge
 end
 

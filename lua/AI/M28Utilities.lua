@@ -214,7 +214,7 @@ local RawGet = rawget
 local function IsTableEmptyRecursive(tTable, bEmptyIfNonTableWithValue, iOptionalCycleCount)
     --bEmptyIfNonTableWithValue - Optional, defaults to true
     --E.g. if passed oUnit to a function that was expecting a table, then setting bEmptyIfNonTableWithValue = false means it will register the table isn't nil
-
+    if tTable == nil then return true end
     if (TableValueType(tTable) == "table") then
         -- Fast-path non-empty arrays and Moho unit/entity tables so hot unit-list checks
         -- do not open an iterator or recurse into 100-field Unit objects.
