@@ -1517,8 +1517,12 @@ local function WaterSegmentDistance(tPosition, tStart, tEnd)
     local iLengthSquared = x*x + z*z
     local f = 0
     if iLengthSquared > 0 then f = math.max(0, math.min(1, ((tPosition[1]-tStart[1])*x + (tPosition[3]-tStart[3])*z) / iLengthSquared)) end
-    return M28Utilities.GetDistanceBetweenPositions(tPosition, {tStart[1]+f*x, 0, tStart[3]+f*z})
+    local dx = tPosition[1] - (tStart[1] + f * x)
+    local dz = tPosition[3] - (tStart[3] + f * z)
+    return math.sqrt(dx * dx + dz * dz)
 end
+
+local refCatWaterTransitAllies = M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryAntiNavy
 
 function GetWaterTransitContext(tWZData, tWZTeamData, iPond, iTeam)
     local tContext = {candidates = {}, enemies = {}, allies = {}, team = iTeam, water = tWZTeamData}
@@ -1532,7 +1536,7 @@ function GetWaterTransitContext(tWZData, tWZTeamData, iPond, iTeam)
         end
         for _, oAlly in tData[M28Map.subreftoLZOrWZAlliedUnits] or {} do
             if M28UnitInfo.IsUnitValid(oAlly) and oAlly:GetFractionComplete() == 1 and not(tSeenAllies[oAlly.EntityId])
-                    and EntityCategoryContains(M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryAntiNavy, oAlly.UnitId) then
+                    and EntityCategoryContains(refCatWaterTransitAllies, oAlly.UnitId) then
                 tSeenAllies[oAlly.EntityId] = true
                 table.insert(tContext.allies, oAlly)
             end
@@ -1575,39 +1579,91 @@ end
 function IsWaterTransitRouteSafe(tContext, tUnits, sLayer, tPath, bRegroup)
     if table.getn(tContext.enemies) == 0 then return true end
     local tGroundEnemies, tNavalEnemies, tNearbyAllies, tSeen = {}, {}, {}, {}
-    local tStart, tEnd = tPath[1], tPath[table.getn(tPath)]
+    local iPathCount = table.getn(tPath)
+    local tStart, tEnd = tPath[1], tPath[iPathCount]
     local aiBrain = tUnits[1]:GetAIBrain()
     local bFixedDefence = false
+    local bHoverLayer = (sLayer == M28Map.refPathingTypeHover)
+    local bAmphibLayer = (sLayer == M28Map.refPathingTypeAmphibious)
+    -- Precompute path bounding box and per-segment wet/dry flags once outside the enemy loop.
+    local iPathMinX, iPathMaxX = tStart[1], tStart[1]
+    local iPathMinZ, iPathMaxZ = tStart[3], tStart[3]
+    local tbNodeDry = {}
+    for i = 1, iPathCount do
+        local p = tPath[i]
+        local px, pz = p[1], p[3]
+        if px < iPathMinX then iPathMinX = px end
+        if px > iPathMaxX then iPathMaxX = px end
+        if pz < iPathMinZ then iPathMinZ = pz end
+        if pz > iPathMaxZ then iPathMaxZ = pz end
+        tbNodeDry[i] = GetTerrainHeight(px, pz) >= GetSurfaceHeight(px, pz) - 1
+    end
+    local tSegAx, tSegAz, tSegDx, tSegDz, tSegLenSq, tbSegDry, tbSegWet = {}, {}, {}, {}, {}, {}, {}
+    local iSegCount = iPathCount - 1
+    for i = 1, iSegCount do
+        local a, b = tPath[i], tPath[i + 1]
+        local dx, dz = b[1] - a[1], b[3] - a[3]
+        tSegAx[i] = a[1]
+        tSegAz[i] = a[3]
+        tSegDx[i] = dx
+        tSegDz[i] = dz
+        tSegLenSq[i] = dx * dx + dz * dz
+        tbSegDry[i] = tbNodeDry[i] or tbNodeDry[i + 1]
+        tbSegWet[i] = (not tbNodeDry[i]) or (not tbNodeDry[i + 1])
+    end
     for _, oEnemy in tContext.enemies do
-        local tPosition
-        if M28UnitInfo.CanSeeUnit(aiBrain, oEnemy) then tPosition = oEnemy:GetPosition()
-        else tPosition = (oEnemy[M28UnitInfo.reftLastKnownPositionByTeam] or {})[tContext.team] end
-        if tPosition then
-            local bGround, bNavy = false, false
-            local iClosestOnPath = 100000
-            for i = 2, table.getn(tPath) do
-                local a, b = tPath[i-1], tPath[i]
-                local iDistance = WaterSegmentDistance(tPosition, a, b)
-                iClosestOnPath = math.min(iClosestOnPath,iDistance)
-                local bDry = GetTerrainHeight(a[1],a[3]) >= GetSurfaceHeight(a[1],a[3])-1
-                    or GetTerrainHeight(b[1],b[3]) >= GetSurfaceHeight(b[1],b[3])-1
-                local bWet = GetTerrainHeight(a[1],a[3]) < GetSurfaceHeight(a[1],a[3])-1
-                    or GetTerrainHeight(b[1],b[3]) < GetSurfaceHeight(b[1],b[3])-1
-                if (sLayer == M28Map.refPathingTypeHover or bDry) and (oEnemy[M28UnitInfo.refiDFRange] or 0) > 0
-                        and iDistance <= oEnemy[M28UnitInfo.refiDFRange] + 18 then bGround = true end
-                if sLayer == M28Map.refPathingTypeAmphibious and bWet and (oEnemy[M28UnitInfo.refiAntiNavyRange] or 0) > 0
-                        and iDistance <= oEnemy[M28UnitInfo.refiAntiNavyRange] + 12 then bNavy = true end
+        local iDFRange = oEnemy[M28UnitInfo.refiDFRange] or 0
+        local iAntiNavyRange = bAmphibLayer and (oEnemy[M28UnitInfo.refiAntiNavyRange] or 0) or 0
+        local iRange = math.max(iDFRange, iAntiNavyRange)
+        if iRange > 0 then
+            local tPosition
+            if M28UnitInfo.CanSeeUnit(aiBrain, oEnemy) then tPosition = oEnemy:GetPosition()
+            else tPosition = (oEnemy[M28UnitInfo.reftLastKnownPositionByTeam] or {})[tContext.team] end
+            if tPosition then
+                local ex, ez = tPosition[1], tPosition[3]
+                local iMaxReach = iRange + 18
+                if ex >= iPathMinX - iMaxReach and ex <= iPathMaxX + iMaxReach
+                        and ez >= iPathMinZ - iMaxReach and ez <= iPathMaxZ + iMaxReach then
+                    local bGround, bNavy = false, false
+                    local iClosestOnPathSq = 10000000000
+                    local iGroundThreshSq = (iDFRange + 18) * (iDFRange + 18)
+                    local iNavyThreshSq = (iAntiNavyRange + 12) * (iAntiNavyRange + 12)
+                    for i = 1, iSegCount do
+                        local ax, az = tSegAx[i], tSegAz[i]
+                        local dx, dz = tSegDx[i], tSegDz[i]
+                        local iLenSq = tSegLenSq[i]
+                        local f = 0
+                        if iLenSq > 0 then
+                            f = ((ex - ax) * dx + (ez - az) * dz) / iLenSq
+                            if f < 0 then f = 0 elseif f > 1 then f = 1 end
+                        end
+                        local px = ex - (ax + f * dx)
+                        local pz = ez - (az + f * dz)
+                        local iDistSq = px * px + pz * pz
+                        if iDistSq < iClosestOnPathSq then iClosestOnPathSq = iDistSq end
+                        if not(bGround) and (bHoverLayer or tbSegDry[i]) and iDFRange > 0 and iDistSq <= iGroundThreshSq then
+                            bGround = true
+                        end
+                        if not(bNavy) and bAmphibLayer and tbSegWet[i] and iAntiNavyRange > 0 and iDistSq <= iNavyThreshSq then
+                            bNavy = true
+                        end
+                    end
+                    if bGround or bNavy then
+                        local edx, edz = ex - tEnd[1], ez - tEnd[3]
+                        local sdx, sdz = ex - tStart[1], ez - tStart[3]
+                        local iEndThresh = iRange + 20
+                        if edx * edx + edz * edz > iEndThresh * iEndThresh
+                                and math.sqrt(iClosestOnPathSq) >= math.sqrt(sdx * sdx + sdz * sdz) - 4 then
+                            bGround = false; bNavy = false
+                        end
+                        if bGround then
+                            table.insert(tGroundEnemies, oEnemy)
+                            if EntityCategoryContains(categories.STRUCTURE, oEnemy.UnitId) then bFixedDefence = true end
+                        end
+                        if bNavy then table.insert(tNavalEnemies, oEnemy) end
+                    end
+                end
             end
-            local iRange = math.max(oEnemy[M28UnitInfo.refiDFRange] or 0, sLayer == M28Map.refPathingTypeAmphibious and (oEnemy[M28UnitInfo.refiAntiNavyRange] or 0) or 0)
-            if M28Utilities.GetDistanceBetweenPositions(tPosition,tEnd) > iRange+20
-                    and iClosestOnPath >= M28Utilities.GetDistanceBetweenPositions(tPosition,tStart)-4 then
-                bGround=false; bNavy=false
-            end
-            if bGround then
-                table.insert(tGroundEnemies, oEnemy)
-                if EntityCategoryContains(categories.STRUCTURE, oEnemy.UnitId) then bFixedDefence = true end
-            end
-            if bNavy then table.insert(tNavalEnemies, oEnemy) end
         end
     end
     local iEnemyGround = M28UnitInfo.GetCombatThreatRating(tGroundEnemies, true)
@@ -2561,6 +2617,66 @@ function GetNavalRouteEnemies(iPond, iTeam)
     return tEnemies
 end
 
+local iNavalEnemyCellSize = 64
+local tNavalEnemyIndexCache = setmetatable({}, {__mode = 'k'})
+
+local function GetNavalEnemyIndex(tEnemies)
+    local tIndex = tNavalEnemyIndexCache[tEnemies]
+    if tIndex ~= nil then return tIndex end
+    local iCount = table.getn(tEnemies)
+    if iCount == 0 then
+        tIndex = false
+        tNavalEnemyIndexCache[tEnemies] = tIndex
+        return tIndex
+    end
+    local tColumns = {}
+    local tCells = {}
+    local iAllMinX, iAllMaxX, iAllMinZ, iAllMaxZ
+    for i = 1, iCount do
+        local tEnemy = tEnemies[i]
+        local tPos = tEnemy.position
+        local ex, ez = tPos[1], tPos[3]
+        local iReach = tEnemy.range + tEnemy.response + 12
+        local iProx = tEnemy.range + 20
+        local iBound = iReach > iProx and iReach or iProx
+        local iMinX, iMaxX = ex - iBound, ex + iBound
+        local iMinZ, iMaxZ = ez - iBound, ez + iBound
+        if not(iAllMinX) then
+            iAllMinX, iAllMaxX, iAllMinZ, iAllMaxZ = iMinX, iMaxX, iMinZ, iMaxZ
+        else
+            if iMinX < iAllMinX then iAllMinX = iMinX end
+            if iMaxX > iAllMaxX then iAllMaxX = iMaxX end
+            if iMinZ < iAllMinZ then iAllMinZ = iMinZ end
+            if iMaxZ > iAllMaxZ then iAllMaxZ = iMaxZ end
+        end
+        local iCellX = math.floor(ex / iNavalEnemyCellSize)
+        local iCellZ = math.floor(ez / iNavalEnemyCellSize)
+        local tColumn = tColumns[iCellX]
+        if not(tColumn) then tColumn = {}; tColumns[iCellX] = tColumn end
+        local tCell = tColumn[iCellZ]
+        if not(tCell) then
+            tCell = {items = {}, minX = iMinX, maxX = iMaxX, minZ = iMinZ, maxZ = iMaxZ}
+            tColumn[iCellZ] = tCell
+            table.insert(tCells, tCell)
+        else
+            if iMinX < tCell.minX then tCell.minX = iMinX end
+            if iMaxX > tCell.maxX then tCell.maxX = iMaxX end
+            if iMinZ < tCell.minZ then tCell.minZ = iMinZ end
+            if iMaxZ > tCell.maxZ then tCell.maxZ = iMaxZ end
+        end
+        table.insert(tCell.items, {
+            enemy = tEnemy,
+            px = ex,
+            pz = ez,
+            reachSq = iReach * iReach,
+            proxSq = iProx * iProx,
+        })
+    end
+    tIndex = {cells = tCells, minX = iAllMinX, maxX = iAllMaxX, minZ = iAllMinZ, maxZ = iAllMaxZ}
+    tNavalEnemyIndexCache[tEnemies] = tIndex
+    return tIndex
+end
+
 function GetNavalSegmentDistance(tPosition, tStart, tEnd)
     local x, z = tEnd[1] - tStart[1], tEnd[3] - tStart[3]
     local iLengthSquared = x * x + z * z
@@ -2581,24 +2697,32 @@ function EvaluateNavalOpportunityPath(tStart, tEnd, iPond, iTeam, tEnemies, tPat
     if M28Utilities.GetDistanceBetweenPositions(tPath[table.getn(tPath)], tEnd) > 8 then return nil end
     local tRoute = {path = tPath, length = 0, surface = 0, anti = 0, aa = 0, unknown = 0}
     local tPrevious, tSeenZones, tSeenEnemies = tStart, {}, {}
+    local tPondZones = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones]
+    local tEnemyIndex = GetNavalEnemyIndex(tEnemies)
+    local tSample = {0, 0, 0}
     for _, tPosition in tPath do
-        local iDistance = M28Utilities.GetDistanceBetweenPositions(tPrevious, tPosition)
+        local ax, az = tPrevious[1], tPrevious[3]
+        local bx, bz = tPosition[1], tPosition[3]
+        local dx, dz = bx - ax, bz - az
+        local iLengthSquared = dx * dx + dz * dz
+        local iDistance = math.sqrt(iLengthSquared)
         tRoute.length = tRoute.length + iDistance
         -- Sample long path segments as well as nodes; a choke may lie between nodes.
         local iSteps = math.max(1, math.ceil(iDistance / 20))
         for iStep = 0, iSteps do
             local iFraction = iStep / iSteps
-            local tSample = {tPrevious[1] + (tPosition[1] - tPrevious[1]) * iFraction, 0, tPrevious[3] + (tPosition[3] - tPrevious[3]) * iFraction}
+            tSample[1] = ax + dx * iFraction
+            tSample[3] = az + dz * iFraction
             local iZone = M28Map.GetWaterZoneFromPosition(tSample)
             if not(iZone) or M28Map.tiPondByWaterZone[iZone] ~= iPond then return nil end
-            local tZone = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iZone]
+            local tZone = tPondZones[iZone]
             if tZone[M28Map.subrefbPacifistArea] or not(M28Conditions.IsLocationInPlayableArea(tSample)) then return nil end
             if not(tSeenZones[iZone]) then
                 tSeenZones[iZone] = true
                 local tData = tZone[M28Map.subrefWZTeamData][iTeam]
                 tRoute.aa = math.max(tRoute.aa, (tData[M28Map.refiEnemyAirToGroundThreat] or 0) * 0.8)
                 for _, iAdjacent in tZone[M28Map.subrefWZAdjacentWaterZones] or {} do
-                    local tAdjacent = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjacent][M28Map.subrefWZTeamData][iTeam]
+                    local tAdjacent = tPondZones[iAdjacent][M28Map.subrefWZTeamData][iTeam]
                     tRoute.aa = math.max(tRoute.aa, (tAdjacent[M28Map.refiEnemyAirToGroundThreat] or 0) * 0.4)
                 end
                 local iConfidence = M28Intel.GetZoneIntelConfidence(tData, iTeam, 5)
@@ -2608,11 +2732,36 @@ function EvaluateNavalOpportunityPath(tStart, tEnd, iPond, iTeam, tEnemies, tPat
                 end
             end
         end
-        for _, tEnemy in tEnemies do
-            if not(tSeenEnemies[tEnemy]) and GetNavalSegmentDistance(tEnemy.position, tPrevious, tPosition) <= tEnemy.range + tEnemy.response + 12 then
-                tSeenEnemies[tEnemy] = true
-                tRoute.surface = tRoute.surface + tEnemy.surface * 1.35
-                tRoute.anti = tRoute.anti + tEnemy.sub * 1.35
+        if tEnemyIndex then
+            local sMinX = ax < bx and ax or bx
+            local sMaxX = ax > bx and ax or bx
+            local sMinZ = az < bz and az or bz
+            local sMaxZ = az > bz and az or bz
+            if sMinX <= tEnemyIndex.maxX and sMaxX >= tEnemyIndex.minX
+                    and sMinZ <= tEnemyIndex.maxZ and sMaxZ >= tEnemyIndex.minZ then
+                for _, tCell in tEnemyIndex.cells do
+                    if sMinX <= tCell.maxX and sMaxX >= tCell.minX
+                            and sMinZ <= tCell.maxZ and sMaxZ >= tCell.minZ then
+                        for _, tItem in tCell.items do
+                            local tEnemy = tItem.enemy
+                            if not(tSeenEnemies[tEnemy]) then
+                                local ex, ez = tItem.px, tItem.pz
+                                local iFrac = 0
+                                if iLengthSquared > 0 then
+                                    iFrac = ((ex - ax) * dx + (ez - az) * dz) / iLengthSquared
+                                    if iFrac < 0 then iFrac = 0 elseif iFrac > 1 then iFrac = 1 end
+                                end
+                                local rx = ex - ax - dx * iFrac
+                                local rz = ez - az - dz * iFrac
+                                if rx * rx + rz * rz <= tItem.reachSq then
+                                    tSeenEnemies[tEnemy] = true
+                                    tRoute.surface = tRoute.surface + tEnemy.surface * 1.35
+                                    tRoute.anti = tRoute.anti + tEnemy.sub * 1.35
+                                end
+                            end
+                        end
+                    end
+                end
             end
         end
         tPrevious = tPosition
@@ -2789,6 +2938,7 @@ function AssignNavalOpportunities(tWZData, iPond, iWaterZone, iTeam, tCombat, tS
     local tEnemies, tEdgeCache = tTickCache.enemies, tTickCache.edges
     local tStart = tWZData[M28Map.subrefMidpoint]
     local iNow = GetGameTimeSeconds()
+    local tEnemyIndex = GetNavalEnemyIndex(tEnemies)
     for _, tUnits in {tCombat or {}, tSubs or {}, tMissiles or {}, tAA or {}} do
         for _, oUnit in tUnits do
             local bAvailable = not(tSeen[oUnit]) and M28UnitInfo.IsUnitValid(oUnit) and oUnit:GetFractionComplete() == 1
@@ -2796,9 +2946,23 @@ function AssignNavalOpportunities(tWZData, iPond, iWaterZone, iTeam, tCombat, tS
                     and not(oUnit[M28UnitInfo.refiSACUWaterZoneTarget]) and oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam] == iWaterZone
                     and iNow - (oUnit[M28UnitInfo.refiTimeLastTriedRetreating] or -100) > 8
                     and iNow - (oUnit[refiTimeLastLRScreening] or -100) > 5 and iNow - (oUnit[refiTimeLastFrigateScreening] or -100) > 5
-            if bAvailable then
-                for _, tEnemy in tEnemies do
-                    if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tEnemy.position) <= tEnemy.range + 20 then bAvailable = false; break end
+            if bAvailable and tEnemyIndex then
+                local tUnitPos = oUnit:GetPosition()
+                local ux, uz = tUnitPos[1], tUnitPos[3]
+                if ux >= tEnemyIndex.minX and ux <= tEnemyIndex.maxX
+                        and uz >= tEnemyIndex.minZ and uz <= tEnemyIndex.maxZ then
+                    for _, tCell in tEnemyIndex.cells do
+                        if ux >= tCell.minX and ux <= tCell.maxX and uz >= tCell.minZ and uz <= tCell.maxZ then
+                            for _, tItem in tCell.items do
+                                local dx, dz = ux - tItem.px, uz - tItem.pz
+                                if dx * dx + dz * dz <= tItem.proxSq then
+                                    bAvailable = false
+                                    break
+                                end
+                            end
+                            if not(bAvailable) then break end
+                        end
+                    end
                 end
             end
             if bAvailable then table.insert(tPool, oUnit) elseif not(tSeen[oUnit]) then ReleaseNavalObjective(oUnit) end
@@ -2819,7 +2983,6 @@ function AssignNavalOpportunities(tWZData, iPond, iWaterZone, iTeam, tCombat, tS
         local tData = tZone[M28Map.subrefWZTeamData][iTeam]
         for _, oUnit in tData[M28Map.subreftoLZOrWZAlliedUnits] or {} do
             if not(tSeen[oUnit]) and M28UnitInfo.IsUnitValid(oUnit) then
-                local tForce = GetNavalOpportunityForce({oUnit})
                 local tCommit = oUnit.M28NavalObjective
                 local iSurfaceTarget, iSubTarget
                 if tCommit and iNow - tCommit.updated < 10 then
@@ -2834,13 +2997,16 @@ function AssignNavalOpportunities(tWZData, iPond, iWaterZone, iTeam, tCombat, tS
                     if iSurfaceTarget == iZone then iSurfaceTarget = nil end
                     if iSubTarget == iZone then iSubTarget = nil end
                 end
-                if iSurfaceTarget then
-                    if not(tIncoming[iSurfaceTarget]) then tIncoming[iSurfaceTarget] = {surface = 0, anti = 0} end
-                    tIncoming[iSurfaceTarget].surface = tIncoming[iSurfaceTarget].surface + tForce.surface
-                end
-                if iSubTarget then
-                    if not(tIncoming[iSubTarget]) then tIncoming[iSubTarget] = {surface = 0, anti = 0} end
-                    tIncoming[iSubTarget].anti = tIncoming[iSubTarget].anti + tForce.anti
+                if iSurfaceTarget or iSubTarget then
+                    local tForce = GetNavalOpportunityForce({oUnit})
+                    if iSurfaceTarget then
+                        if not(tIncoming[iSurfaceTarget]) then tIncoming[iSurfaceTarget] = {surface = 0, anti = 0} end
+                        tIncoming[iSurfaceTarget].surface = tIncoming[iSurfaceTarget].surface + tForce.surface
+                    end
+                    if iSubTarget then
+                        if not(tIncoming[iSubTarget]) then tIncoming[iSubTarget] = {surface = 0, anti = 0} end
+                        tIncoming[iSubTarget].anti = tIncoming[iSubTarget].anti + tForce.anti
+                    end
                 end
             end
         end
