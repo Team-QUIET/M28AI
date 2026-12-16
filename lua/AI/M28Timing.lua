@@ -43,25 +43,26 @@ local function Elapsed(state,frame)
 end
 
 local function RowFor(info)
-    local cached = metadata[info.func]
+    local fn = info and info.func
+    local cached = fn and metadata[fn]
     if cached then return cached end
-    local source = string.lower(string.gsub(info.source or '', '\\', '/'))
+    local source = string.lower(string.gsub((info and info.source) or '', '\\', '/'))
     local offset = string.find(source, '/m28ai/', 1, true)
     local row = false
     local internal = offset and string.find(source, '/m28timing.lua', 1, true)
     if offset and not(internal) then
         source = string.sub(source, offset+7)
-        local key = source..':'..(info.linedefined or 0)..':'..(info.name or '<anonymous>')
+        local key = source..':'..((info and info.linedefined) or 0)..':'..((info and info.name) or '<anonymous>')
         row = rows[key]
         if not(row) then
-            row = {key=key, source=source, line=info.linedefined or 0,
-                name=info.name or '<anonymous>', calls=0, returns=0, open=0,
+            row = {key=key, source=source, line=(info and info.linedefined) or 0,
+                name=(info and info.name) or '<anonymous>', calls=0, returns=0, open=0,
                 exclusive_ms=0, exclusive_error=0, inclusive_ms=0, inclusive_error=0, max_ms=0}
             rows[key] = row
         end
     end
-    cached = {row=row, internal=internal, wait=waitFunctions[info.func] or false}
-    metadata[info.func] = cached
+    cached = {row=row, internal=internal, wait=(fn and waitFunctions[fn]) or false}
+    if fn then metadata[fn] = cached end
     return cached
 end
 

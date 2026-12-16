@@ -1695,8 +1695,8 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
                                     if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) == false then
                                         local bInclude
                                         for _, iAdjacentLZ in tLZOrWZData[M28Map.subrefLZAdjacentLandZones] do
-                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Double checking that all adjacent LZs have recorded this LR unit, iAdjacentLZ='..iAdjacentLZ..'; Already considered='..tostring(tbZonesByPlateauAdded[iPlateauOrZero][iAdjacentLZ] or false)) end
-                                            if not(tbZonesByPlateauAdded[iPlateauOrZero][iAdjacentLZ]) then
+                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Double checking that all adjacent LZs have recorded this LR unit, iAdjacentLZ='..iAdjacentLZ..'; Already considered='..tostring((tbZonesByPlateauAdded[iPlateauOrZero] and tbZonesByPlateauAdded[iPlateauOrZero][iAdjacentLZ]) or false)) end
+                                            if not(tbZonesByPlateauAdded[iPlateauOrZero] and tbZonesByPlateauAdded[iPlateauOrZero][iAdjacentLZ]) then
                                                 bInclude = true
                                                 local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iAdjacentLZ][M28Map.subrefLZTeamData][iTeam]
                                                 if not(tAdjLZTeamData[sLZTeamDataLRUnitsTableRef]) then
@@ -1724,8 +1724,8 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
                                         for _, tSubtable in tLZOrWZData[M28Map.subrefAdjacentLandZones] do
                                             iAdjacentPlateau = tSubtable[M28Map.subrefWPlatAndLZNumber][1]
                                             iAdjacentLZ = tSubtable[M28Map.subrefWPlatAndLZNumber][2]
-                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Double checking that all adjacent LZs have recorded this LR unit, iAdjacentLZ='..iAdjacentLZ..'; Already considered='..tostring(tbZonesByPlateauAdded[iAdjacentLZ] or false)) end
-                                            if not(tbZonesByPlateauAdded[iAdjacentPlateau][iAdjacentLZ]) then
+                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Double checking that all adjacent LZs have recorded this LR unit, iAdjacentLZ='..iAdjacentLZ..'; Already considered='..tostring((tbZonesByPlateauAdded[iAdjacentPlateau] and tbZonesByPlateauAdded[iAdjacentPlateau][iAdjacentLZ]) or false)) end
+                                            if not(tbZonesByPlateauAdded[iAdjacentPlateau] and tbZonesByPlateauAdded[iAdjacentPlateau][iAdjacentLZ]) then
                                                 bInclude = true
                                                 local tAdjLZTeamData = M28Map.tAllPlateaus[iAdjacentPlateau][M28Map.subrefPlateauLandZones][iAdjacentLZ][M28Map.subrefLZTeamData][iTeam]
                                                 if not(tAdjLZTeamData[sLZTeamDataLRUnitsTableRef]) then
