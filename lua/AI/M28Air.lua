@@ -16,7 +16,6 @@ local NavUtils = M28Utilities.NavUtils
 local M28Navy = import('/mods/M28AI/lua/AI/M28Navy.lua')
 local M28Logic = import('/mods/M28AI/lua/AI/M28Logic.lua')
 local M28Conditions = import('/mods/M28AI/lua/AI/M28Conditions.lua')
-local M28Chat = import('/mods/M28AI/lua/AI/M28Chat.lua')
 local M28Engineer = import('/mods/M28AI/lua/AI/M28Engineer.lua')
 local M28Economy = import('/mods/M28AI/lua/AI/M28Economy.lua')
 local M28Building = import('/mods/M28AI/lua/AI/M28Building.lua')
@@ -308,10 +307,10 @@ function RecordNewAirUnitForTeam(iTeam, oUnit)
 
 
 
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iTeam='..iTeam..'; oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Unit team='..oUnit:GetAIBrain().M28Team..'; table of active M28 brains for this team is empty?='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]))) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iTeam='..iTeam..'; oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Unit team='..oUnit:GetAIBrain().M28Team..'; table of active M28 brains for this team is empty?='..tostring(((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil))) end
     local sTeamTableRef
     --Is this an enemy unit?
-    if not(oUnit:GetAIBrain().M28Team == iTeam) and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+    if not(oUnit:GetAIBrain().M28Team == iTeam) and ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
         if EntityCategoryContains(M28UnitInfo.refCategoryAirToGround, oUnit.UnitId) then
             sTeamTableRef = M28Team.reftoEnemyAirToGround
         elseif EntityCategoryContains(M28UnitInfo.refCategoryAirAA, oUnit.UnitId) then
@@ -347,29 +346,6 @@ function RecordNewAirUnitForTeam(iTeam, oUnit)
                 end
             end
         end
-        --[[local iPlateau, iLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(oUnit:GetPosition(), false, nil)
-        if (iLandZone or 0) == 0 then
-            --Does it have a water zone?
-            local iSegmentX, iSegmentZ = M28Map.GetPathingSegmentFromPosition(oUnit:GetPosition())
-            local iWaterZone = M28Map.tWaterZoneBySegment[iSegmentX][iSegmentZ]
-            if iWaterZone > 0 then
-                local aiBrain
-                for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
-                    aiBrain = oBrain
-                    break
-                end
-                M28Team.AddUnitToWaterZoneForBrain(aiBrain, oUnit, iWaterZone, true)
-            else
-                RecordEnemyAirUnitWithNoZone(iTeam, oUnit)
-            end
-        else
-            local aiBrain
-            for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
-                aiBrain = oBrain
-                break
-            end
-            M28Team.AddUnitToLandZoneForBrain(aiBrain, oUnit, iPlateau, iLandZone, true)
-        end--]]
     else
         --Friendly unit
         local aiBrain = M28Team.GetFirstActiveM28Brain(iTeam)
@@ -410,7 +386,7 @@ end
 function RefreshZonelessAir(iTeam)
     local sFunctionRef = 'RefreshZonelessAir'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelAir, sFunctionRef)
-    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoEnemyUnitsWithNoLZ]) == false and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
+    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoEnemyUnitsWithNoLZ]) == false and ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
         local aiBrain = M28Team.GetFirstActiveM28Brain(iTeam)
 
         if aiBrain then
@@ -440,8 +416,8 @@ function UpdateEnemyAirThreats(iTeam)
     PruneInvalidAirUnits(tTeam[M28Team.reftoEnemyAirOther])
     --Calculate threat ratings
     if bDebugMessages == true then
-        LOG(sFunctionRef..': Start of code, gametime='..GetGameTimeSeconds()..'; Is table of enemy air to ground threat empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround])))
-        if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]) == false then
+        LOG(sFunctionRef..': Start of code, gametime='..GetGameTimeSeconds()..'; Is table of enemy air to ground threat empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]) == nil or next(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]) == nil)))
+        if ((M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]) ~= nil) then
             for iUnit, oUnit in M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround] do
                 LOG(sFunctionRef..': unit '..iUnit..' in enemy air to ground, ref='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' has an air to ground threat of '..M28UnitInfo.GetAirThreatLevel({ oUnit }, true, false, false, true, false, false))
             end
@@ -454,7 +430,7 @@ function UpdateEnemyAirThreats(iTeam)
     M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat] = M28UnitInfo.GetAirThreatLevel(M28Team.tTeamData[iTeam][M28Team.reftoEnemyTorpBombers], true, false,              false,              false,                  false,              true,              nil,                true)
     M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat] = M28UnitInfo.GetAirThreatLevel(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirOther], true,       true,               false,              true,                   true,               true,              nil,                true)
     --Calculate penetrator T3 fighter threat
-    if M28Utilities.bQuietModActive and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirAA]) == false then
+    if M28Utilities.bQuietModActive and ((M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirAA]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirAA]) ~= nil) then
         local iPenetratorThreat = 0
         for iUnit, oUnit in M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirAA] do
             if M28UnitInfo.IsUnitValid(oUnit) then
@@ -503,7 +479,7 @@ function AirTeamOverseer(iTeam)
             while ScenarioInfo.OpEnded do
                 WaitSeconds(1)
             end
-            if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) then break end
+            if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil) then break end
         end
 
         ForkThread(RefreshZonelessAir, iTeam)
@@ -665,13 +641,13 @@ function RecordTorpedoBomberPriorityLocations(iTeam, iAirSubteam)
             M28Team.tTeamData[iTeam][M28Team.subrefiRallyPointWaterZonesByPond][iPond] = {}
             for iWaterZone, tWZData in tPondSubtable[M28Map.subrefPondWaterZones] do
                 local tWZTeamData = tWZData[M28Map.subrefWZTeamData][iTeam]
-                if tWZTeamData[M28Map.subrefWZbContainsNavalBuildLocation] or (M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryNavalFactory, tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])) == false) then
+                if tWZTeamData[M28Map.subrefWZbContainsNavalBuildLocation] or (((tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryNavalFactory, tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])) == false) then
                     iCurAdjacencyLevel = 0
                     if not(tbAddedZones[iWaterZone]) or tiMinZoneLevelRecorded[iWaterZone] > iCurAdjacencyLevel then
                         AddWaterZoneToTorpedoDefenceZones(iWaterZone, iCurAdjacencyLevel)
 
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Added WZ '..iWaterZone..'; is table of adj WZ empty='..tostring(M28Utilities.IsTableEmpty(tWZData[M28Map.subrefWZAdjacentWaterZones]))) end
-                        if M28Utilities.IsTableEmpty(tWZData[M28Map.subrefWZAdjacentWaterZones]) == false and (tWZTeamData[M28Map.subrefWZbContainsNavalBuildLocation] or iMaxAdjacencySearchLevel > 1) then
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Added WZ '..iWaterZone..'; is table of adj WZ empty='..tostring(((tWZData[M28Map.subrefWZAdjacentWaterZones]) == nil or next(tWZData[M28Map.subrefWZAdjacentWaterZones]) == nil))) end
+                        if ((tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) and (tWZTeamData[M28Map.subrefWZbContainsNavalBuildLocation] or iMaxAdjacencySearchLevel > 1) then
                             for _, iAdjWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
                                 iCurAdjacencyLevel = 1
                                 if not(tbAddedZones[iAdjWZ]) or tiMinZoneLevelRecorded[iAdjWZ] > iCurAdjacencyLevel then
@@ -748,7 +724,7 @@ function AirSubteamOverseer(iTeam, iAirSubteam)
             while ScenarioInfo.OpEnded do
                 WaitSeconds(1)
             end
-            if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) then break end
+            if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil) then break end
         end
 
         --Comprehensive air cycle debug logging with cooldown (every 60 seconds per air subteam)
@@ -963,7 +939,7 @@ function IsAirUnitInCombat(oUnit, iTeam, tTargetOverride)
                                 else
                                     --Check if enemy air in land zone
                                     local tLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone][M28Map.subrefLZTeamData][iTeam]
-                                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == false then
+                                    if ((tLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil) then
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': enemy has air units in the LZ that we are in, so returning true') end
                                         return true
                                     end
@@ -1107,7 +1083,7 @@ end
 function GetAirUnitAdjustedGroundAAThreatInZone(oAirUnit, tLZOrWZTeamData)
     if not(tLZOrWZTeamData) then
         return 0
-    elseif not(DoesAirUnitUseAdjustedGroundAAScoring(oAirUnit)) or M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) then
+    elseif not(DoesAirUnitUseAdjustedGroundAAScoring(oAirUnit)) or ((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil) then
         return tLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0
     end
 
@@ -1515,13 +1491,13 @@ function GetRallyPointValueOfLandZone(iTeam, tLZData, tLZTeamData, iPlateau)
     if tLZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ] or tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] then iCurFactor = 0.5 end
     iCurAAValue = (tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0) * iCurFactor - (tLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) * 4 - (tLZTeamData[M28Map.refiEnemyAirAAThreat] or 0)
     --Factor in adjacent threat
-    if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+    if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
         for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
             local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
             iCurAAValue = iCurAAValue - (tAdjLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) * 2
         end
     end
-    if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefAdjacentWaterZones]) == false then
+    if ((tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil) then
         local iAdjPond, iAdjWaterZone
         for iEntry, tSubtable in tLZData[M28Map.subrefAdjacentWaterZones] do
             iAdjWaterZone = tSubtable[M28Map.subrefAWZRef]
@@ -1542,13 +1518,13 @@ function GetRallyPointValueOfWaterZone(iTeam, tWZData, tWZTeamData)
     if tWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentWZ] then iCurFactor = 0.5 end
     iCurAAValue = (tWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0) * iCurFactor - (tWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) * 10 - (tWZTeamData[M28Map.refiEnemyAirAAThreat] or 0) * 6
     --Factor in adjacent threat
-    if M28Utilities.IsTableEmpty(tWZData[M28Map.subrefAdjacentLandZones]) == false then
+    if ((tWZData[M28Map.subrefAdjacentLandZones]) ~= nil and next(tWZData[M28Map.subrefAdjacentLandZones]) ~= nil) then
         for iEntry, tSubtable in tWZData[M28Map.subrefAdjacentLandZones] do
             local tAdjLZTeamData = M28Map.tAllPlateaus[tSubtable[M28Map.subrefWPlatAndLZNumber][1]][M28Map.subrefPlateauLandZones][tSubtable[M28Map.subrefWPlatAndLZNumber][2]][M28Map.subrefLZTeamData][iTeam]
             iCurAAValue = iCurAAValue - (tAdjLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) * 5 - (tWZTeamData[M28Map.refiEnemyAirAAThreat] or 0) * 3
         end
     end
-    if M28Utilities.IsTableEmpty(tWZData[M28Map.subrefWZAdjacentWaterZones]) == false then
+    if ((tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
         local iAdjPond
         for iEntry, iAdjWaterZone in tWZData[M28Map.subrefWZAdjacentWaterZones] do
             iAdjPond = M28Map.tiPondByWaterZone[iAdjWaterZone]
@@ -1720,7 +1696,7 @@ end
 local function GetStrikeAircraftFighterInterceptionRisk(iTeam, iAirSubteam, tAircraft, tDestination, bGunshipCohort, tProspectiveStart, iArrivalDelay, bWholeLeg)
     local tCentroid, iCohortSpeed, oProtectedAircraft = GetStrikeAircraftCohortData(tAircraft)
     if M28Utilities.IsTableEmpty(tCentroid) or M28Utilities.IsTableEmpty(tDestination)
-            or not(M28Team.tTeamData[iTeam]) or M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirAA]) then
+            or not(M28Team.tTeamData[iTeam]) or ((M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirAA]) == nil or next(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirAA]) == nil) then
         return false, 0, 0, oProtectedAircraft, tCentroid, nil
     end
     if bGunshipCohort then
@@ -1990,7 +1966,7 @@ function IsThereAAInZone(tLZOrWZTeamData, bIgnoreAirAA, iGroundAAThreatThreshold
                 return true
             else
                 local toGroundAAInRange = {}
-                if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                if ((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                     for iUnit, oUnit in tLZOrWZTeamData[M28Map.subrefTEnemyUnits] do
                         if not(oUnit.Dead) and EntityCategoryContains(M28UnitInfo.refCategoryGroundAA, oUnit.UnitId) and (oUnit[M28UnitInfo.refiAARange] or 0) > 0 then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering AA oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Dist to detailed position check='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tOptionalDetailedGroundAAPositionCheck)..'; AA range='..oUnit[M28UnitInfo.refiAARange]..'; CLose enough='..tostring(M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tOptionalDetailedGroundAAPositionCheck) - oUnit[M28UnitInfo.refiAARange] <= iIncludeForDetailedIfWithinThisDistOfBeingInRange)) end
@@ -2098,7 +2074,7 @@ function CalculateAirTravelPath(iStartPlateauOrZero, iStartLandOrWaterZone, iEnd
                             local tBaseLZData = M28Map.tAllPlateaus[iCurPlateau][M28Map.subrefPlateauLandZones][iCurLandZone]
                             --If we consider adjacent land zones are there any near to tPositionAlongPath?
                             iCurSegmentX, iCurSegmentZ = M28Map.GetPathingSegmentFromPosition(tPositionAlongPath)
-                            if M28Utilities.IsTableEmpty(tBaseLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                            if ((tBaseLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tBaseLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                                 for iEntry, iAdjLZ in tBaseLZData[M28Map.subrefLZAdjacentLandZones] do
                                     local tAdjLZ = M28Map.tAllPlateaus[iCurPlateau][M28Map.subrefPlateauLandZones][iAdjLZ]
                                     --If draw a square around the land zone, based in segments, do we come within iSidewaysSegmentDistance of this?
@@ -2111,7 +2087,7 @@ function CalculateAirTravelPath(iStartPlateauOrZero, iStartLandOrWaterZone, iEnd
                             end
 
                             --Do similar for water zones
-                            if M28Utilities.IsTableEmpty(tBaseLZData[M28Map.subrefAdjacentWaterZones]) == false then
+                            if ((tBaseLZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tBaseLZData[M28Map.subrefAdjacentWaterZones]) ~= nil) then
                                 for iEntry, tSubtable in tBaseLZData[M28Map.subrefAdjacentWaterZones] do
                                     local iAdjWZ = tSubtable[M28Map.subrefAWZRef]
                                     local tAdjWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iAdjWZ]][M28Map.subrefPondWaterZones][iAdjWZ]
@@ -2130,8 +2106,8 @@ function CalculateAirTravelPath(iStartPlateauOrZero, iStartLandOrWaterZone, iEnd
                                 --If we consider adjacent land zones are there any near to tPositionAlongPath?
                                 local tBaseWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iCurWaterZone]][M28Map.subrefPondWaterZones][iCurWaterZone]
                                 iCurSegmentX, iCurSegmentZ = M28Map.GetPathingSegmentFromPosition(tPositionAlongPath)
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': is table of adjacent land zones empty='..tostring(M28Utilities.IsTableEmpty(tBaseWZData[M28Map.subrefAdjacentLandZones]))..'; is table of adjacent water zones empty='..tostring(M28Utilities.IsTableEmpty(tBaseWZData[M28Map.subrefWZAdjacentWaterZones]))) end
-                                if M28Utilities.IsTableEmpty(tBaseWZData[M28Map.subrefAdjacentLandZones]) == false then
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': is table of adjacent land zones empty='..tostring(((tBaseWZData[M28Map.subrefAdjacentLandZones]) == nil or next(tBaseWZData[M28Map.subrefAdjacentLandZones]) == nil))..'; is table of adjacent water zones empty='..tostring(((tBaseWZData[M28Map.subrefWZAdjacentWaterZones]) == nil or next(tBaseWZData[M28Map.subrefWZAdjacentWaterZones]) == nil))) end
+                                if ((tBaseWZData[M28Map.subrefAdjacentLandZones]) ~= nil and next(tBaseWZData[M28Map.subrefAdjacentLandZones]) ~= nil) then
                                     for iEntry, tSubtable in tBaseWZData[M28Map.subrefAdjacentLandZones] do
                                         local iAdjPlateau = tSubtable[M28Map.subrefWPlatAndLZNumber][1]
                                         local iAdjLZ = tSubtable[M28Map.subrefWPlatAndLZNumber][2]
@@ -2149,7 +2125,7 @@ function CalculateAirTravelPath(iStartPlateauOrZero, iStartLandOrWaterZone, iEnd
                                     end
                                 end
                                 --Do similar for water zones
-                                if M28Utilities.IsTableEmpty(tBaseWZData[M28Map.subrefWZAdjacentWaterZones]) == false then
+                                if ((tBaseWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tBaseWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
                                     for iEntry, iAdjWZ in tBaseWZData[M28Map.subrefWZAdjacentWaterZones] do
                                         local tAdjWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iAdjWZ]][M28Map.subrefPondWaterZones][iAdjWZ]
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAdjWZ='..(iAdjWZ or 'nil')..'; iCurSegmentX='..iCurSegmentX..'; iCurSegmentZ='..iCurSegmentZ..'; tAdjWZData[M28Map.subrefWZMinSegX]='..tAdjWZData[M28Map.subrefWZMinSegX]..'; tAdjWZData[M28Map.subrefWZMaxSegX]='..tAdjWZData[M28Map.subrefWZMaxSegX]..'; tAdjWZData[M28Map.subrefWZMinSegZ]='..tAdjWZData[M28Map.subrefWZMinSegZ]..'; tAdjWZData[M28Map.subrefWZMaxSegZ]='..tAdjWZData[M28Map.subrefWZMaxSegZ]) end
@@ -2183,7 +2159,7 @@ function CalculateAirTravelPath(iStartPlateauOrZero, iStartLandOrWaterZone, iEnd
                 iCurSegmentX, iCurSegmentZ = M28Map.GetPathingSegmentFromPosition(tStartLZOrWZData[M28Map.subrefMidpoint])
                 if iStartPlateauOrZero == 0 then
                     --Dealing with water zone - include all adjacent land and water (ignore distance check) - want to use similar method to above to avoid cases where we include far more zones when re reach the target LZ/WZ than if we are appraoching it (which would lead to gunships aborting the attack and dying while doing nothing)
-                    if M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefAdjacentLandZones]) == false then
+                    if ((tStartLZOrWZData[M28Map.subrefAdjacentLandZones]) ~= nil and next(tStartLZOrWZData[M28Map.subrefAdjacentLandZones]) ~= nil) then
                         for iEntry, tSubtable in tStartLZOrWZData[M28Map.subrefAdjacentLandZones] do
                             local iAdjPlateau = tSubtable[M28Map.subrefWPlatAndLZNumber][1]
                             local iAdjLZ = tSubtable[M28Map.subrefWPlatAndLZNumber][2]
@@ -2200,7 +2176,7 @@ function CalculateAirTravelPath(iStartPlateauOrZero, iStartLandOrWaterZone, iEnd
                             end
                         end
                     end
-                    if M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) == false then
+                    if ((tStartLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tStartLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
                         for iEntry, iAdjWZ in tStartLZOrWZData[M28Map.subrefWZAdjacentWaterZones] do
                             local tAdjWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iAdjWZ]][M28Map.subrefPondWaterZones][iAdjWZ]
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Same start and end: iAdjWZ='..(iAdjWZ or 'nil')..'; iCurSegmentX='..iCurSegmentX..'; iCurSegmentZ='..iCurSegmentZ..'; tAdjWZData[M28Map.subrefWZMinSegX]='..tAdjWZData[M28Map.subrefWZMinSegX]..'; tAdjWZData[M28Map.subrefWZMaxSegX]='..tAdjWZData[M28Map.subrefWZMaxSegX]..'; tAdjWZData[M28Map.subrefWZMinSegZ]='..tAdjWZData[M28Map.subrefWZMinSegZ]..'; tAdjWZData[M28Map.subrefWZMaxSegZ]='..tAdjWZData[M28Map.subrefWZMaxSegZ]) end
@@ -2219,7 +2195,7 @@ function CalculateAirTravelPath(iStartPlateauOrZero, iStartLandOrWaterZone, iEnd
                     tiLandZonesByPlateau[iCurPlateau][iCurLandZone] = true
                     --Add any adjacent land zones or water zones if their min/max would get within iSidewaysDistance of here
                     --If we consider adjacent land zones are there any near to tPositionAlongPath?
-                    if M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                    if ((tStartLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tStartLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                         for iEntry, iAdjLZ in tStartLZOrWZData[M28Map.subrefLZAdjacentLandZones] do
                             local tAdjLZ = M28Map.tAllPlateaus[iCurPlateau][M28Map.subrefPlateauLandZones][iAdjLZ]
                             --If draw a square around the land zone, based in segments, do we come within iSidewaysSegmentDistance of this?
@@ -2231,7 +2207,7 @@ function CalculateAirTravelPath(iStartPlateauOrZero, iStartLandOrWaterZone, iEnd
                         end
                     end
                     --Do similar for water zones
-                    if M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefAdjacentWaterZones]) == false then
+                    if ((tStartLZOrWZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tStartLZOrWZData[M28Map.subrefAdjacentWaterZones]) ~= nil) then
                         for iEntry, tSubtable in tStartLZOrWZData[M28Map.subrefAdjacentWaterZones] do
                             local iAdjWZ = tSubtable[M28Map.subrefAWZRef]
                             local tAdjWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iAdjWZ]][M28Map.subrefPondWaterZones][iAdjWZ]
@@ -2389,7 +2365,7 @@ function IsThereAANearLandOrWaterZone(iTeam, iPlateau, iLandOrWaterZone, bIsWate
         else
             if iOptionalAirAAThreatThreshold and iOptionalAirAAThreatThreshold > 0 then iAdjacentAirAAThreatThreshold = math.max(0, iOptionalAirAAThreatThreshold -  (tWZTeamData[M28Map.refiEnemyAirAAThreat] or 0))  end
             --Cycle through every adjacent water zone
-            if M28Utilities.IsTableEmpty(tWZData[M28Map.subrefWZAdjacentWaterZones]) == false then
+            if ((tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
                 local bIncludeCurZone
                 for _, iAdjWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
                     if not(iOptionalMaxDistToEdgeOfAdjacentZone) then bIncludeCurZone = true
@@ -2407,7 +2383,7 @@ function IsThereAANearLandOrWaterZone(iTeam, iPlateau, iLandOrWaterZone, bIsWate
                 end
             end
             --Cycle through every adjacent land zone
-            if M28Utilities.IsTableEmpty(tWZData[M28Map.subrefAdjacentLandZones]) == false then
+            if ((tWZData[M28Map.subrefAdjacentLandZones]) ~= nil and next(tWZData[M28Map.subrefAdjacentLandZones]) ~= nil) then
                 local bIncludeCurZone
                 for iEntry, tSubtable in tWZData[M28Map.subrefAdjacentLandZones] do
                     local iAdjPlateau = tSubtable[M28Map.subrefWPlatAndLZNumber][1]
@@ -2441,7 +2417,7 @@ function IsThereAANearLandOrWaterZone(iTeam, iPlateau, iLandOrWaterZone, bIsWate
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': setting iAdjacentAirAAThreatThreshold='..iAdjacentAirAAThreatThreshold) end
             end
             --Cycle through every adjacent land zone
-            if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+            if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                 local bIncludeCurZone
 
                 for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
@@ -2462,7 +2438,7 @@ function IsThereAANearLandOrWaterZone(iTeam, iPlateau, iLandOrWaterZone, bIsWate
                 end
             end
             --Cycle through every adjacent water zone
-            if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefAdjacentWaterZones]) == false then
+            if ((tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil) then
                 local bIncludeCurZone
 
                 for iEntry, tSubtable in tLZData[M28Map.subrefAdjacentWaterZones] do
@@ -4782,12 +4758,12 @@ function DoesEnemyHaveAAThreatAlongPath(iTeam, iStartPlateauOrZero, iStartLandOr
             --[[iAngleToInterim = M28Utilities.GetAngleFromAToB(tStartZoneMidpoint, tInterimLZOrWZData[M28Map.subrefMidpoint])
             iDistanceToInterim = M28Utilities.GetDistanceBetweenPositions(tStartZoneMidpoint, tInterimLZOrWZData[M28Map.subrefMidpoint])
             iDistanceFromInterimToDestination = M28Utilities.GetDistanceBetweenPositions(tInterimLZOrWZData[M28Map.subrefMidpoint], tDestinationMidpoint)--]]
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to analyse interim zone P'..iInterimPlateauOrZero..'Z'..iInterimZone..' further, IsZoneInSimilarDirection='..tostring(IsZoneInSimilarDirection(tInterimLZOrWZData, tInterimLZOrWZTeamData) or false)..'; Is table of enemy units empty='..tostring(M28Utilities.IsTableEmpty(tInterimLZOrWZTeamData[M28Map.subrefTEnemyUnits]))) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to analyse interim zone P'..iInterimPlateauOrZero..'Z'..iInterimZone..' further, IsZoneInSimilarDirection='..tostring(IsZoneInSimilarDirection(tInterimLZOrWZData, tInterimLZOrWZTeamData) or false)..'; Is table of enemy units empty='..tostring(((tInterimLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tInterimLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil))) end
             if IsZoneInSimilarDirection(tInterimLZOrWZData) then
                 local iInterimBestRange = 0
                 local iCurUnitThreat
                 local tEnemyAAUnits
-                if M28Utilities.IsTableEmpty(tInterimLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                if ((tInterimLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tInterimLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                     tEnemyAAUnits = EntityCategoryFilterDown(M28UnitInfo.refCategoryGroundAA, tInterimLZOrWZTeamData[M28Map.subrefTEnemyUnits])
                     if M28Utilities.IsTableEmpty(tEnemyAAUnits) == false then
                         for iUnit, oUnit in tEnemyAAUnits do
@@ -4823,7 +4799,7 @@ function DoesEnemyHaveAAThreatAlongPath(iTeam, iStartPlateauOrZero, iStartLandOr
                                     if bReturnGroundAAThreatInstead or bAssumeWontTargetInterimAAForDetailedCheck then
                                         iCurUnitThreat = GetAirUnitAdjustedGroundAAThreatForUnit(oOptionalAirUnitForGroundAAThreat, oUnit)
                                         --If interim AA that would normally cause us to abort, instead we should treat it as being worth double normal value since we will be ignoring it instead of attacking it
-                                        if M28Utilities.IsTableEmpty(oUnit[M28Building.reftoShieldsProvidingCoverage]) == false or bAssumeWontTargetInterimAAForDetailedCheck then iCurUnitThreat = iCurUnitThreat * 2 end
+                                        if ((oUnit[M28Building.reftoShieldsProvidingCoverage]) ~= nil and next(oUnit[M28Building.reftoShieldsProvidingCoverage]) ~= nil) or bAssumeWontTargetInterimAAForDetailedCheck then iCurUnitThreat = iCurUnitThreat * 2 end
                                         iGroundAAThreat = iGroundAAThreat + iCurUnitThreat
                                         --Normally we assume that as the interim zone has too much AA in it then if any of the AA in that zone is in range of us we will treat the enemy as having too much threat
                                         --however, if this flag is true then we will just treat it the same as a groundAA threat in the target zone
@@ -5048,12 +5024,12 @@ function AddEnemyAirUnitsAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWater
                 local tLZTeamData = tLZData[M28Map.subrefLZTeamData][iTeam]
 
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering entry '..iEntry..'; iCurPlateau='..iCurPlateau..'; iCurZone='..iCurZone..'; tLZTeamData mod dist='..tLZTeamData[M28Map.refiModDistancePercent]..'; enemy groundAA='..(tLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 'nil')..'; AirAA threat='..(tLZTeamData[M28Map.refiEnemyAirAAThreat] or 'nil')..'; iGroundAAThreshold='..iGroundAAThreshold..'; iAirAAThreshold='..iAirAAThreshold..'; LZData midpoint='..repru(tLZData[M28Map.subrefMidpoint])..'; iMaxModDistPercent='..iMaxModDistPercent) end
-                if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == false and (tLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) <= iGroundAAThreshold and (tLZTeamData[M28Map.refiEnemyAirAAThreat] or 0) <= iAirAAThreshold and tLZTeamData[M28Map.refiModDistancePercent] <= iMaxModDistPercent then
+                if ((tLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil) and (tLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) <= iGroundAAThreshold and (tLZTeamData[M28Map.refiEnemyAirAAThreat] or 0) <= iAirAAThreshold and tLZTeamData[M28Map.refiModDistancePercent] <= iMaxModDistPercent then
                     local toGroundAAInOtherZones = {}
-                    if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                    if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                         for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                             local tAdjLZTeamData = M28Map.tAllPlateaus[iCurPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
-                            if (tAdjLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) >= iGroundAAThreshold and M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                            if (tAdjLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) >= iGroundAAThreshold and ((tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                                 local tAdjacentAAUnits = EntityCategoryFilterDown(M28UnitInfo.refCategoryGroundAA, tAdjLZTeamData[M28Map.subrefTEnemyUnits])
                                 if M28Utilities.IsTableEmpty(tAdjacentAAUnits) == false then
                                     for iAA, oAA in tAdjacentAAUnits do
@@ -5065,10 +5041,10 @@ function AddEnemyAirUnitsAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWater
                             end
                         end
                     end
-                    if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefAdjacentWaterZones]) == false then
+                    if ((tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil) then
                         for iEntry, tSubtable in tLZData[M28Map.subrefAdjacentWaterZones] do
                             local tAdjWZTeamData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[tSubtable[M28Map.subrefAWZRef]]][M28Map.subrefPondWaterZones][tSubtable[M28Map.subrefAWZRef]][M28Map.subrefWZTeamData][iTeam]
-                            if (tAdjWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) >= iGroundAAThreshold and M28Utilities.IsTableEmpty(tAdjWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                            if (tAdjWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) >= iGroundAAThreshold and ((tAdjWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tAdjWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                                 local tAdjacentAAUnits = EntityCategoryFilterDown(M28UnitInfo.refCategoryGroundAA, tAdjWZTeamData[M28Map.subrefTEnemyUnits])
                                 if M28Utilities.IsTableEmpty(tAdjacentAAUnits) == false then
                                     for iAA, oAA in tAdjacentAAUnits do
@@ -5126,17 +5102,17 @@ function AddEnemyAirUnitsAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWater
                 local tWZTeamData = tWZData[M28Map.subrefWZTeamData][iTeam]
 
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering entry '..iEntry..'; iWaterZone='..iWaterZone..'; subrefiThreatEnemyGroundAA='..(tWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0)) end
-                if M28Utilities.IsTableEmpty(tWZTeamData[M28Map.reftLZEnemyAirUnits]) == false
+                if ((tWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil)
                         and (tWZTeamData[M28Map.refiEnemyAirAAThreat] or 0) <= iAirAAThreshold
                         and (tWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) <= iGroundAAThreshold
                         and (tWZTeamData[M28Map.refiModDistancePercent] or 0) <= iMaxModDistPercent then
                     --Get nearby enemy groundAA units in adjacent land and water zones with a high AA threshold
                     local toGroundAAInOtherZones = {}
-                    if M28Utilities.IsTableEmpty(tWZData[M28Map.subrefWZAdjacentWaterZones]) == false then
+                    if ((tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
                         for _, iAdjWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
                             local tAdjWZTeamData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iAdjWZ]][M28Map.subrefPondWaterZones][iAdjWZ][M28Map.subrefWZTeamData][iTeam]
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if iAdjWZ='..iAdjWZ..' has enough groundAA that we should check how close its units are, subrefiThreatEnemyGroundAA='..(tAdjWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 'nil')..'; iGroundAAThreshold='..iGroundAAThreshold) end
-                            if (tAdjWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) >= iGroundAAThreshold and M28Utilities.IsTableEmpty(tAdjWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                            if (tAdjWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) >= iGroundAAThreshold and ((tAdjWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tAdjWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                                 local tAdjacentAAUnits = EntityCategoryFilterDown(M28UnitInfo.refCategoryGroundAA, tAdjWZTeamData[M28Map.subrefTEnemyUnits])
                                 if M28Utilities.IsTableEmpty(tAdjacentAAUnits) == false then
                                     for iAA, oAA in tAdjacentAAUnits do
@@ -5148,10 +5124,10 @@ function AddEnemyAirUnitsAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWater
                             end
                         end
                     end
-                    if M28Utilities.IsTableEmpty(tWZData[M28Map.subrefAdjacentLandZones]) == false then
+                    if ((tWZData[M28Map.subrefAdjacentLandZones]) ~= nil and next(tWZData[M28Map.subrefAdjacentLandZones]) ~= nil) then
                         for iEntry, tSubtable in tWZData[M28Map.subrefAdjacentLandZones] do
                             local tAdjLZTeamData = M28Map.tAllPlateaus[tSubtable[M28Map.subrefWPlatAndLZNumber][1]][M28Map.subrefPlateauLandZones][tSubtable[M28Map.subrefWPlatAndLZNumber][2]][M28Map.subrefLZTeamData][iTeam]
-                            if (tAdjLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) >= iGroundAAThreshold and M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                            if (tAdjLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) >= iGroundAAThreshold and ((tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                                 local tAdjacentAAUnits = EntityCategoryFilterDown(M28UnitInfo.refCategoryGroundAA, tAdjLZTeamData[M28Map.subrefTEnemyUnits])
                                 if M28Utilities.IsTableEmpty(tAdjacentAAUnits) == false then
                                     for iAA, oAA in tAdjacentAAUnits do
@@ -5538,7 +5514,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                 end
                 tbPlateauAndLandZonesConsidered[refiAASearchType][iPlateau][iLandZone] = true
                 local tLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone]
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': LZ midpoint='..repru(tLZData[M28Map.subrefMidpoint])..'; Is in playable area='..tostring(M28Conditions.IsLocationInPlayableArea(tLZData[M28Map.subrefMidpoint]))..'; Playable area='..repru(M28Map.rMapPlayableArea)..'; Is zone table of enemy air unit sempty='..tostring(M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZTeamData][iTeam][M28Map.reftLZEnemyAirUnits]))..'; If we consider enemy AirAA threat in this and adj zones is there too much?='..tostring(IsThereAANearLandOrWaterZone(iTeam, iPlateau, iLandZone, false, -1, M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat], iOptionalMaxDistToEdgeOfAdjacentZone, tOptionalStartPointForEdgeOfAdacentZone))) end
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': LZ midpoint='..repru(tLZData[M28Map.subrefMidpoint])..'; Is in playable area='..tostring(M28Conditions.IsLocationInPlayableArea(tLZData[M28Map.subrefMidpoint]))..'; Playable area='..repru(M28Map.rMapPlayableArea)..'; Is zone table of enemy air unit sempty='..tostring(((tLZData[M28Map.subrefLZTeamData][iTeam][M28Map.reftLZEnemyAirUnits]) == nil or next(tLZData[M28Map.subrefLZTeamData][iTeam][M28Map.reftLZEnemyAirUnits]) == nil))..'; If we consider enemy AirAA threat in this and adj zones is there too much?='..tostring(IsThereAANearLandOrWaterZone(iTeam, iPlateau, iLandZone, false, -1, M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat], iOptionalMaxDistToEdgeOfAdjacentZone, tOptionalStartPointForEdgeOfAdacentZone))) end
                 if bDontCheckPacifistArea or not(M28Conditions.AdjacentToPacifistZone(iPlateau, iLandZone)) then
                     local tLZTeamData = tLZData[M28Map.subrefLZTeamData][iTeam]
                     local iAlongPathAAThreshold = iOptionalAirThreatThresholdOverride
@@ -5561,7 +5537,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                     end
                     --if not(M28Map.bIsCampaignMap) or M28Conditions.IsLocationInPlayableArea(tLZData[M28Map.subrefMidpoint]) then --will handle via individual targeting as e.g. for transports we could try intercepting the destination
                     local iGroundAAThreshold = iOptionalGroundThreatThresholdOverride
-                    if (tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) == 0 and (tLZTeamData[M28Map.refiEnemyAirAAThreat] or 0) == 0 and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == false and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryTransport, tLZTeamData[M28Map.reftLZEnemyAirUnits])) then
+                    if (tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) == 0 and (tLZTeamData[M28Map.refiEnemyAirAAThreat] or 0) == 0 and ((tLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil) and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryTransport, tLZTeamData[M28Map.reftLZEnemyAirUnits])) then
                         --Are presumably only targeting scouts so avoid AA
                         iGroundAAThreshold = 0
                     elseif bIgnoreIfLargeGroundAARelativeToAir and iGroundAAThreshold then
@@ -5572,12 +5548,12 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                         end
                     end
                     local bEnemyHasTooMuchAA = false
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of enemy air units empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]))..'; iAlongPathAAThreshold='..iAlongPathAAThreshold..'; Mod dist%='..(tLZTeamData[M28Map.refiModDistancePercent] or 'nil')..'; SValue='..tLZTeamData[M28Map.subrefLZSValue]..'; iMaxModDist='..(iMaxModDist or 'nil')..'; ModDist%='..tLZTeamData[M28Map.refiModDistancePercent]..'; iGroundAAThreshold='..(iGroundAAThreshold or 'nil')) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of enemy air units empty='..tostring(((tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil))..'; iAlongPathAAThreshold='..iAlongPathAAThreshold..'; Mod dist%='..(tLZTeamData[M28Map.refiModDistancePercent] or 'nil')..'; SValue='..tLZTeamData[M28Map.subrefLZSValue]..'; iMaxModDist='..(iMaxModDist or 'nil')..'; ModDist%='..tLZTeamData[M28Map.refiModDistancePercent]..'; iGroundAAThreshold='..(iGroundAAThreshold or 'nil')) end
                     --Bypass iMaxModDist if zone has friendly units/structures being attacked by enemy air
                     local bBypassDistanceCheck = false
                     if iMaxModDist and tLZTeamData[M28Map.refiModDistancePercent] > iMaxModDist then
                         --Check if zone has friendly units being attacked by enemy air (structures or units present AND enemy air threat)
-                        if (tLZTeamData[M28Map.subrefLZSValue] >= 100 or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false) and (tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) > 0 then
+                        if (tLZTeamData[M28Map.subrefLZSValue] >= 100 or ((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil)) and (tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) > 0 then
                             bBypassDistanceCheck = true
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Bypassing distance check for LZ '..iLandZone..' as it has friendly units under air attack') end
                         end
@@ -5591,7 +5567,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                         if iTimeSinceUpdated > 1 and (bUseDetailedCheck or iTimeSinceUpdated >= 1.1 + iExtraTicksToWaitBetweenAirCycles * 0.1) then
                             tLZTeamData[M28Map.refiTimeOfLastAirUpdate] = GetGameTimeSeconds()
                             M28Land.UpdateUnitPositionsAndLandZone(M28Team.GetFirstActiveM28Brain(iTeam), tLZTeamData[M28Map.reftLZEnemyAirUnits], iTeam, iPlateau, iLandZone, false, true, tLZTeamData, false,                               true)
-                            if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) then
+                            if ((tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil) then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No air units after doing a refresh') end
                                 return
                             end
@@ -5643,7 +5619,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                         end
 
                         local bIncludeCurZone
-                        if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                        if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                             for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to consider for iAdjLZ='..iAdjLZ..'; Dist between midpoints='..M28Utilities.GetDistanceBetweenPositions(tLZData[M28Map.subrefMidpoint], M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefMidpoint])) end
                                 if not(iOptionalMaxDistToEdgeOfAdjacentZone) then bIncludeCurZone = true
@@ -5655,7 +5631,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                                 end
                             end
                         end
-                        if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefAdjacentWaterZones]) == false then
+                        if ((tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil) then
                             for iEntry, tSubtable in tLZData[M28Map.subrefAdjacentWaterZones] do
                                 if not(iOptionalMaxDistToEdgeOfAdjacentZone) then bIncludeCurZone = true
                                 else
@@ -5688,7 +5664,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                     local tWZTeamData = tWZData[M28Map.subrefWZTeamData][iTeam]
 
                     local iGroundAAThreshold = iOptionalGroundThreatThresholdOverride
-                    if (tWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) == 0 and (tWZTeamData[M28Map.refiEnemyAirAAThreat] or 0) == 0 and M28Utilities.IsTableEmpty(tWZTeamData[M28Map.reftLZEnemyAirUnits]) == false and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryTransport, tWZTeamData[M28Map.reftLZEnemyAirUnits])) then
+                    if (tWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) == 0 and (tWZTeamData[M28Map.refiEnemyAirAAThreat] or 0) == 0 and ((tWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil) and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryTransport, tWZTeamData[M28Map.reftLZEnemyAirUnits])) then
                         --Are presumably only targeting scouts so avoid AA
                         iGroundAAThreshold = 0
                     elseif bIgnoreIfLargeGroundAARelativeToAir and iGroundAAThreshold then
@@ -5701,7 +5677,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                     local bBypassDistanceCheck = false
                     if iMaxModDist and tWZTeamData[M28Map.refiModDistancePercent] > iMaxModDist then
                         --Check if zone has friendly units being attacked by enemy air (structures or allied units present AND enemy air threat)
-                        if (tWZTeamData[M28Map.subrefLZSValue] >= 100 or M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false) and (tWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) > 0 then
+                        if (tWZTeamData[M28Map.subrefLZSValue] >= 100 or ((tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil)) and (tWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) > 0 then
                             bBypassDistanceCheck = true
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Bypassing distance check for WZ '..iWaterZone..' as it has friendly units under air attack') end
                         end
@@ -5733,7 +5709,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                         if iTimeSinceUpdated > 1 and (bUseDetailedCheck or iTimeSinceUpdated >= 1.1 + iExtraTicksToWaitBetweenAirCycles * 0.1) then
                             tWZTeamData[M28Map.refiTimeOfLastAirUpdate] = GetGameTimeSeconds()
                             M28Navy.UpdateUnitPositionsAndWaterZone(M28Team.GetFirstActiveM28Brain(iTeam), tWZTeamData[M28Map.reftWZEnemyAirUnits], iTeam, iWaterZone, false, true, tWZTeamData, false,                           true)
-                            if M28Utilities.IsTableEmpty(tWZTeamData[M28Map.reftLZEnemyAirUnits]) then
+                            if ((tWZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tWZTeamData[M28Map.reftLZEnemyAirUnits]) == nil) then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No air units after doing a WZ refresh') end
                                 return
                             end
@@ -5775,7 +5751,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                         end
 
                         local bIncludeCurZone
-                        if M28Utilities.IsTableEmpty(tWZData[M28Map.subrefWZAdjacentWaterZones]) == false then
+                        if ((tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
                             for _, iAdjWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
                                 if not(iOptionalMaxDistToEdgeOfAdjacentZone) then bIncludeCurZone = true
                                 else
@@ -5786,7 +5762,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                                 end
                             end
                         end
-                        if M28Utilities.IsTableEmpty(tWZData[M28Map.subrefAdjacentLandZones]) == false then
+                        if ((tWZData[M28Map.subrefAdjacentLandZones]) ~= nil and next(tWZData[M28Map.subrefAdjacentLandZones]) ~= nil) then
                             for iEntry, tSubtable in tWZData[M28Map.subrefAdjacentLandZones] do
                                 if not(iOptionalMaxDistToEdgeOfAdjacentZone) then bIncludeCurZone = true
                                 else
@@ -5861,7 +5837,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                     end
                     if aiBrain then
                         --SendMessage(aiBrain, sMessageType,    sMessage,                                   iOptionalDelayBeforeSending, iOptionalTimeBetweenMessageType, bOnlySendToTeam, bWaitUntilHaveACU)
-                        M28Chat.SendMessage(aiBrain, 'M6Czar', 'Time to pull out the goalies, every air unit attack!', 0,                           10000000,                                false,          M28Map.bIsCampaignMap)
+                        import('/mods/M28AI/lua/AI/M28Chat.lua').SendMessage(aiBrain, 'M6Czar', 'Time to pull out the goalies, every air unit attack!', 0,                           10000000,                                false,          M28Map.bIsCampaignMap)
                     end
                     AssignAirAATargets(tAvailableAirAA, tEnemyAirTargets, iTeam, iAirSubteam, tExistingThreatAssignedByUnitRef)
                 end
@@ -6167,7 +6143,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                     if not(tUnitLZOrWZTeamData[M28Map.subrefLZbCoreBase] or tUnitLZOrWZTeamData[M28Map.subrefWZbCoreBase]) then
                         --Is this a land zone adjacent to a core land zone?
                         local bAdjacentToCoreZone = false
-                        if iPlateauOrZero > 0 and M28Utilities.IsTableEmpty(tUnitLZOrWZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                        if iPlateauOrZero > 0 and ((tUnitLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tUnitLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                             for iEntry, iAdjLZ in tUnitLZOrWZData[M28Map.subrefLZAdjacentLandZones] do
                                 if M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam][M28Map.subrefLZbCoreBase] then
                                     bAdjacentToCoreZone = true
@@ -6402,8 +6378,8 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                                     --Do we have friendly engineers or factories in this zone?
                                     local tDropLZData = M28Map.tAllPlateaus[iDropPlateauOrZero][M28Map.subrefPlateauLandZones][iDropLandOrWaterZone]
                                     local tLZTeamData = tDropLZData[M28Map.subrefLZTeamData][iTeam]
-                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of friendly units empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))..'; Enemy air to ground threat='..(tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 'nil')) end
-                                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of friendly units empty='..tostring(((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil))..'; Enemy air to ground threat='..(tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 'nil')) end
+                                    if ((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
                                         local tFriendlyFactoriesAndEngineers = EntityCategoryFilterDown((_m28Cat and _m28Cat[42] or _m28InitCat and _m28InitCat()[42] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryEngineer)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': is table of friendly facs and engis empty='..tostring(M28Utilities.IsTableEmpty( tFriendlyFactoriesAndEngineers))) end
                                         if M28Utilities.IsTableEmpty( tFriendlyFactoriesAndEngineers) == false then
@@ -6816,7 +6792,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                                                                 if iASF >= iASFToGive then break end
                                                             end
                                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Transferring '..iASFToGive..' to player '..oHumanHighestAirAAThreat.Nickname) end
-                                                            M28Chat.SendMessage(toUnitsToConsiderGifting[1]:GetAIBrain(), 'GiveASFs', 'We should combine our air forces to maintain air control, I\'ve just transferred '..iASFToGive..' of my fighters to you '..oHumanHighestAirAAThreat.Nickname..', I trust you\'ll keep the skies clear of hostiles', 0.1, 900, true, true)
+                                                            import('/mods/M28AI/lua/AI/M28Chat.lua').SendMessage(toUnitsToConsiderGifting[1]:GetAIBrain(), 'GiveASFs', 'We should combine our air forces to maintain air control, I\'ve just transferred '..iASFToGive..' of my fighters to you '..oHumanHighestAirAAThreat.Nickname..', I trust you\'ll keep the skies clear of hostiles', 0.1, 900, true, true)
                                                             M28Team.TransferUnitsToPlayer(toASFToGive, oHumanHighestAirAAThreat:GetArmyIndex())
                                                             M28Team.tAirSubteamData[iAirSubteam][M28Team.refoLastHumanGiftedASFs] = oHumanHighestAirAAThreat
                                                         end
@@ -7085,14 +7061,14 @@ function EnemyBaseEarlyBomber(oBomber)
                         elseif not(bReachedEnemyStart) and M28Utilities.GetDistanceBetweenPositions(oBomber:GetPosition(), tEnemyBase) <= 20 then
                             bReachedEnemyStart = true
                         end
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Searching for enemy engineers and pgens to attack, bReachedInitialLocation='..tostring(bReachedInitialLocation)..'; bReachedEnemyStart='..tostring(bReachedEnemyStart)..'; Is table of enemy units in the LZ empty='..tostring(M28Utilities.IsTableEmpty(tEnemyBaseLZTeamData[M28Map.subrefTEnemyUnits]))) end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Searching for enemy engineers and pgens to attack, bReachedInitialLocation='..tostring(bReachedInitialLocation)..'; bReachedEnemyStart='..tostring(bReachedEnemyStart)..'; Is table of enemy units in the LZ empty='..tostring(((tEnemyBaseLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tEnemyBaseLZTeamData[M28Map.subrefTEnemyUnits]) == nil))) end
 
                         tEnemyTargets = {}
                         local tEnemyPgensAndLowHealthTanks
                         local iAOE, iStrikeDamage = M28UnitInfo.GetBomberAOEAndStrikeDamage(oBomber)
 
                         --For some reason doing FilterToAvailableTargets doesnt work, so having to manually reproduce here
-                        if M28Utilities.IsTableEmpty(tEnemyBaseLZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                        if ((tEnemyBaseLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tEnemyBaseLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                             for iUnit, oUnit in tEnemyBaseLZTeamData[M28Map.subrefTEnemyUnits] do
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oUnit='..(oUnit.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnit) or 'nil')..'; Is unit valid='..tostring(M28UnitInfo.IsUnitValid(oUnit))) end
                                 if M28UnitInfo.IsUnitValid(oUnit) and not(M28UnitInfo.IsUnitUnderwater(oUnit)) and (bDontConsiderPlayableArea or M28Conditions.IsLocationInPlayableArea(oUnit:GetPosition())) and oUnit:GetFractionComplete() >= 0.9 then
@@ -7339,7 +7315,7 @@ function ApplyEngiHuntingBomberLogic(oBomber, iAirSubteam, iTeam)
                                     if bDontCheckForEnemyThreats or not(DoesEnemyHaveAAThreatAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWaterZone, iOtherPlateauOrZero, iOtherLZOrWZ,            true,               1,                      400,                    false,          iAirSubteam, true,                      false,                          oBomber:GetPosition(),                      false,                                  nil,                                        false,                              false)) then
                                         FilterToAvailableTargets(tOtherLZOrWZTeamData[M28Map.subrefTEnemyUnits], iEngiHunterCategories)
                                         if bDebugMessages == true then
-                                            LOG(sFunctionRef..': Considering iOtherPlateauOrZero='..(iOtherPlateauOrZero or 'nil')..'; iOtherLZOrWZ='..(iOtherLZOrWZ or 'nil')..'; dist='..(tPathingDetails[M28Map.subrefiDistance] or 'nil')..'; iSearchSize='..(iSearchSize or 'nil')..'; Is table of enemy units empty='..tostring(M28Utilities.IsTableEmpty(tOtherLZOrWZTeamData[M28Map.subrefTEnemyUnits]))..'; Is table of targets empty='..tostring(M28Utilities.IsTableEmpty( tEnemyTargets)))
+                                            LOG(sFunctionRef..': Considering iOtherPlateauOrZero='..(iOtherPlateauOrZero or 'nil')..'; iOtherLZOrWZ='..(iOtherLZOrWZ or 'nil')..'; dist='..(tPathingDetails[M28Map.subrefiDistance] or 'nil')..'; iSearchSize='..(iSearchSize or 'nil')..'; Is table of enemy units empty='..tostring(((tOtherLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tOtherLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; Is table of targets empty='..tostring(M28Utilities.IsTableEmpty( tEnemyTargets)))
                                         end
                                         if M28Utilities.IsTableEmpty( tEnemyTargets) == false then
                                             if iSearchSize > 100 then iSearchSize = 100 end --we also set it to 100 further up
@@ -7465,8 +7441,8 @@ function ApplyEngiHuntingBomberLogic(oBomber, iAirSubteam, iTeam)
                                 local tScoutingLZTeamData = tScoutingLZData[M28Map.subrefLZTeamData][iTeam]
                                 --Dont consider if has enemy AA; also require there to be at least 1 unbuilt mex
                                 if (tScoutingLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) == 0 and (tScoutingLZTeamData[M28Map.refiEnemyAirAAThreat] or 0) == 0 then
-                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if we want to scout the zone P'..tPlateauAndZoneRef[1]..'Z'..tPlateauAndZoneRef[2]..'; Dist to us='..M28Utilities.GetDistanceBetweenPositions(oBomber:GetPosition(), tScoutingLZData[M28Map.subrefMidpoint])..'; Is table of unbuilt mexes empty='..tostring(M28Utilities.IsTableEmpty(tScoutingLZData[M28Map.subrefMexUnbuiltLocations]))..'; Mod dist%='..(tScoutingLZTeamData[M28Map.refiModDistancePercent] or 'nil')) end
-                                    if M28Utilities.IsTableEmpty(tScoutingLZData[M28Map.subrefMexUnbuiltLocations]) == false then
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if we want to scout the zone P'..tPlateauAndZoneRef[1]..'Z'..tPlateauAndZoneRef[2]..'; Dist to us='..M28Utilities.GetDistanceBetweenPositions(oBomber:GetPosition(), tScoutingLZData[M28Map.subrefMidpoint])..'; Is table of unbuilt mexes empty='..tostring(((tScoutingLZData[M28Map.subrefMexUnbuiltLocations]) == nil or next(tScoutingLZData[M28Map.subrefMexUnbuiltLocations]) == nil))..'; Mod dist%='..(tScoutingLZTeamData[M28Map.refiModDistancePercent] or 'nil')) end
+                                    if ((tScoutingLZData[M28Map.subrefMexUnbuiltLocations]) ~= nil and next(tScoutingLZData[M28Map.subrefMexUnbuiltLocations]) ~= nil) then
                                         iCurDist = M28Utilities.GetDistanceBetweenPositions(oBomber:GetPosition(), tScoutingLZData[M28Map.subrefMidpoint])
                                         --Modify the distance if enemy has groundAA threat here, or lots of mexes
                                         if iCurDist <= iClosestOnEnemySide then
@@ -7915,7 +7891,7 @@ function ManageBombers(iTeam, iAirSubteam)
                     iAAPriorityThresholdFactor = 1.25
                 end
             end
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAAPriorityThresholdFactor for zones adjacent to rally or high priority enemy targets='..iAAPriorityThresholdFactor..'; Is table of enemies in rally zone empty='..tostring(M28Utilities.IsTableEmpty(tRallyLZOrWZTeamData[M28Map.subrefTEnemyUnits]))..'; Have air control='..tostring(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl])) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAAPriorityThresholdFactor for zones adjacent to rally or high priority enemy targets='..iAAPriorityThresholdFactor..'; Is table of enemies in rally zone empty='..tostring(((tRallyLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tRallyLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; Have air control='..tostring(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl])) end
             FilterToAvailableTargets(tRallyLZOrWZTeamData[M28Map.subrefTEnemyUnits])
             if M28Utilities.IsTableEmpty( tEnemyTargets) == false then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Recording enemy units in the rally zone for unified strike admission') end
@@ -8033,7 +8009,7 @@ function ManageBombers(iTeam, iAirSubteam)
                 if M28Utilities.IsTableEmpty(tAvailableBombers) == false then
                     if iRallyPlateauOrZero > 0 then
                         if (tRallyLZOrWZData[M28Map.refiModDistancePercent] or 0) <= 0.4 then
-                            if M28Utilities.IsTableEmpty(tRallyLZOrWZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                            if ((tRallyLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tRallyLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                                 for _, iAdjLZ in tRallyLZOrWZData[M28Map.subrefLZAdjacentLandZones] do
                                     MarkBomberZoneConsidered(iRallyPlateauOrZero, iAdjLZ)
                                     local tAdjLZTeamData
@@ -8071,7 +8047,7 @@ function ManageBombers(iTeam, iAirSubteam)
 
                             --Consider adjacent water zones
                             if M28Utilities.IsTableEmpty(tAvailableBombers) == false then
-                                if M28Utilities.IsTableEmpty(tRallyLZOrWZData[M28Map.subrefAdjacentWaterZones]) == false then
+                                if ((tRallyLZOrWZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tRallyLZOrWZData[M28Map.subrefAdjacentWaterZones]) ~= nil) then
 
                                     for iEntry, tSubtable in tRallyLZOrWZData[M28Map.subrefAdjacentWaterZones] do
                                         local iAdjWZ = tSubtable[M28Map.subrefAWZRef]
@@ -8079,7 +8055,7 @@ function ManageBombers(iTeam, iAirSubteam)
                                         if tbZoneByPlateauHasTooMuchAA[0] == nil then tbZoneByPlateauHasTooMuchAA[0] = {} end
                                         if not(tbZoneByPlateauHasTooMuchAA[0][iAdjWZ]) then
                                             local tAdjWZTeamData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iAdjWZ]][M28Map.subrefPondWaterZones][iAdjWZ][M28Map.subrefWZTeamData][iTeam]
-                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iAdjWZ='..iAdjWZ..'; is table of enemy units empty for this zone='..tostring(M28Utilities.IsTableEmpty(tAdjWZTeamData[M28Map.subrefTEnemyUnits]))) end
+                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iAdjWZ='..iAdjWZ..'; is table of enemy units empty for this zone='..tostring(((tAdjWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tAdjWZTeamData[M28Map.subrefTEnemyUnits]) == nil))) end
                                             FilterToAvailableTargets(tAdjWZTeamData[M28Map.subrefTEnemyUnits])
                                             if M28Utilities.IsTableEmpty( tEnemyTargets) == false then
                                                 if tbZoneByPlateauHasTooMuchAA[0][iAdjWZ] == nil then
@@ -8245,7 +8221,7 @@ function ManageBombers(iTeam, iAirSubteam)
                                                     iMassThreshold = math.max(iBaseMassThreshold, iZoneMassThreshold)
                                                 end
                                                 FilterToAvailableTargets(tOtherLZOrWZTeamData[M28Map.subrefTEnemyUnits])
-                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iOtherPlateauOrZero='..(iOtherPlateauOrZero or 'nil')..'; iOtherLZOrWZ='..(iOtherLZOrWZ or 'nil')..', based on iRallyPlateauOrZero='..iRallyPlateauOrZero..'Z'..iRallyLZOrWZ..'; dist='..(tPathingDetails[M28Map.subrefiDistance] or 'nil')..'; iSearchSize='..(iSearchSize or 'nil')..'; Does it have enemy units='..tostring(M28Utilities.IsTableEmpty(tOtherLZOrWZTeamData[M28Map.subrefTEnemyUnits]))..'; Is table of targets empty='..tostring(M28Utilities.IsTableEmpty( tEnemyTargets))) end
+                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iOtherPlateauOrZero='..(iOtherPlateauOrZero or 'nil')..'; iOtherLZOrWZ='..(iOtherLZOrWZ or 'nil')..', based on iRallyPlateauOrZero='..iRallyPlateauOrZero..'Z'..iRallyLZOrWZ..'; dist='..(tPathingDetails[M28Map.subrefiDistance] or 'nil')..'; iSearchSize='..(iSearchSize or 'nil')..'; Does it have enemy units='..tostring(((tOtherLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tOtherLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; Is table of targets empty='..tostring(M28Utilities.IsTableEmpty( tEnemyTargets))) end
                                                 if M28Utilities.IsTableEmpty( tEnemyTargets) == false then
                                                     --DoesEnemyHaveAAThreatAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWaterZone, iEndPlateauOrZero, iEndLandOrWaterZone, bIgnoreAirAAThreat,                                          iGroundAAThreatThreshold, iAirAAThreatThreshold, bUsingTorpBombers, iAirSubteam, bDoDetailedCheckForAA, bReturnGroundAAThreatInstead, tOptionalStartMidpointAdjustForDetailedCheck, bReturnGroundAAUnitsAlongsideAAThreat, tOptionalEndMidpointAdjustForDetailedCheck)
                                                     local bAirAAThreatAlongPath = DoesEnemyHaveAAThreatAlongPath(iTeam, iStartPlateauToUse, iStartZoneToUse, iOtherPlateauOrZero, iOtherLZOrWZ, false, -1, iBomberPathAirAAThreshold, false, iAirSubteam, true, false, tBomberRouteStart, false, nil, nil, nil, nil, oGroundAAEvaluationBomber)
@@ -9635,8 +9611,8 @@ function ManageGunships(iTeam, iAirSubteam)
             end
         end
         if bDebugMessages == true then
-            LOG(sFunctionRef..': oFrontGunship='..oFrontGunship.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFrontGunship)..'; Position='..repru(oFrontGunship:GetPosition())..'; iGunshipPlateauOrZero='..(iGunshipPlateauOrZero or 'nil')..'; iGunshipLandOrWaterZone='..(iGunshipLandOrWaterZone or 'nil')..'; WZ from position='..(M28Map.GetWaterZoneFromPosition(oFrontGunship:GetPosition()) or 'nil')..'; Is table of enemy experimentals empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals])))
-            if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == false then
+            LOG(sFunctionRef..': oFrontGunship='..oFrontGunship.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFrontGunship)..'; Position='..repru(oFrontGunship:GetPosition())..'; iGunshipPlateauOrZero='..(iGunshipPlateauOrZero or 'nil')..'; iGunshipLandOrWaterZone='..(iGunshipLandOrWaterZone or 'nil')..'; WZ from position='..(M28Map.GetWaterZoneFromPosition(oFrontGunship:GetPosition()) or 'nil')..'; Is table of enemy experimentals empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil or next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil)))
+            if ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil) then
                 local iExperimentalPlateau, iExperimentalZone
                 for iExperimental, oExperimental in M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals] do
                     iExperimentalPlateau, iExperimentalZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oExperimental:GetPosition())
@@ -9757,16 +9733,16 @@ function ManageGunships(iTeam, iAirSubteam)
             --Consider if enemy has experimental gunships or we have a greater gunship threat than their air to ground threat
             if iOurGunshipThreat > M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] then
                 bConsiderAttackingEnemyGunships = true
-            elseif M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]) == false and M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[52] or _m28InitCat and _m28InitCat()[52] or (M28UnitInfo.refCategoryGunship * categories.CYBRAN * categories.EXPERIMENTAL)), M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround])) == false then
+            elseif ((M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]) ~= nil) and M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[52] or _m28InitCat and _m28InitCat()[52] or (M28UnitInfo.refCategoryGunship * categories.CYBRAN * categories.EXPERIMENTAL)), M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround])) == false then
                 bConsiderAttackingEnemyGunships = true
             end
         end
 
 
         if bDebugMessages == true then
-            LOG(sFunctionRef..': About to look for targets for g unships, iMaxEnemyAirAA='..iMaxEnemyAirAA..'; iDistToSupport='..M28Utilities.GetDistanceBetweenPositions(oFrontGunship:GetPosition(), M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint])..'; iOurGunshipThreat='..iOurGunshipThreat..'; HaveAirControl='..tostring(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl])..'; Far behind on air='..tostring(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir])..'; bConsiderAttackingEnemyGunships='..tostring(bConsiderAttackingEnemyGunships)..'; M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]='..M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]..'; Is table of enemy air to ground empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]))..'; iOurGunshipAA='..iOurGunshipAA..'; subrefiOurAirAAThreat='..M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat]..'; Enemy team refiEnemyAirAAThreat='..M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat])
+            LOG(sFunctionRef..': About to look for targets for g unships, iMaxEnemyAirAA='..iMaxEnemyAirAA..'; iDistToSupport='..M28Utilities.GetDistanceBetweenPositions(oFrontGunship:GetPosition(), M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint])..'; iOurGunshipThreat='..iOurGunshipThreat..'; HaveAirControl='..tostring(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl])..'; Far behind on air='..tostring(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir])..'; bConsiderAttackingEnemyGunships='..tostring(bConsiderAttackingEnemyGunships)..'; M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]='..M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]..'; Is table of enemy air to ground empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]) == nil or next(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]) == nil))..'; iOurGunshipAA='..iOurGunshipAA..'; subrefiOurAirAAThreat='..M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat]..'; Enemy team refiEnemyAirAAThreat='..M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat])
             --List out any soulrippers
-            if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]) == false then
+            if ((M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround]) ~= nil) then
                 local tEnemySoulrippers = EntityCategoryFilterDown((_m28Cat and _m28Cat[52] or _m28InitCat and _m28InitCat()[52] or (M28UnitInfo.refCategoryGunship * categories.CYBRAN * categories.EXPERIMENTAL)), M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround])
                 if M28Utilities.IsTableEmpty(tEnemySoulrippers) == false then
                     for iUnit, oUnit in tEnemySoulrippers do
@@ -9824,8 +9800,8 @@ function ManageGunships(iTeam, iAirSubteam)
                         return false
                     end
                 end
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'AddEnemyGroundUnitsToTargetsSubjectToAA: Deciding whether to add units for land zone '..iLandOrWaterZone..' plateau '..iPlateauOrZero..'; bOnlyIncludeIfMexToProtect='..tostring(bOnlyIncludeIfMexToProtect)..'; IsHighValueZoneToProtect='..tostring(IsHighValueZoneToProtect())..'; Enemy combat threat in zone if LZ='..(tLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)..'; Mobile DF total if LZ='..(tLZOrWZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0)..'; Enemy AA raw='..(tLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0)..'; Enemy AA adjusted for gunships='..iAdjustedEnemyGroundAAThreat..'; tLZOrWZTeamData[M28Map.refiModDistancePercent]='..tLZOrWZTeamData[M28Map.refiModDistancePercent]..'; bConsiderAttackingEnemyGunships='..tostring(bConsiderAttackingEnemyGunships)..'; tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat]='..(tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0)..'; Is table of enemy units in the zone empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]))..'; bUseDefensively='..tostring(bUseDefensively)) end
-                if (not(bOnlyIncludeIfMexToProtect) or IsHighValueZoneToProtect()) and (not(bUseDefensively) or tLZOrWZTeamData[M28Map.refiModDistancePercent] <= 0.35 or IsHighValueZoneToProtect()) and (M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false or (bConsiderAttackingEnemyGunships and M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) == false)) then
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'AddEnemyGroundUnitsToTargetsSubjectToAA: Deciding whether to add units for land zone '..iLandOrWaterZone..' plateau '..iPlateauOrZero..'; bOnlyIncludeIfMexToProtect='..tostring(bOnlyIncludeIfMexToProtect)..'; IsHighValueZoneToProtect='..tostring(IsHighValueZoneToProtect())..'; Enemy combat threat in zone if LZ='..(tLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)..'; Mobile DF total if LZ='..(tLZOrWZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0)..'; Enemy AA raw='..(tLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0)..'; Enemy AA adjusted for gunships='..iAdjustedEnemyGroundAAThreat..'; tLZOrWZTeamData[M28Map.refiModDistancePercent]='..tLZOrWZTeamData[M28Map.refiModDistancePercent]..'; bConsiderAttackingEnemyGunships='..tostring(bConsiderAttackingEnemyGunships)..'; tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat]='..(tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0)..'; Is table of enemy units in the zone empty='..tostring(((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; bUseDefensively='..tostring(bUseDefensively)) end
+                if (not(bOnlyIncludeIfMexToProtect) or IsHighValueZoneToProtect()) and (not(bUseDefensively) or tLZOrWZTeamData[M28Map.refiModDistancePercent] <= 0.35 or IsHighValueZoneToProtect()) and (((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) or (bConsiderAttackingEnemyGunships and ((tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil))) then
                     local bDoDetailedGroundAACheck = bDetailedAACheckOverride
                     if IsHighValueZoneToProtect() then
                         if iAdjustedEnemyGroundAAThreat <= 200 * M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] then iGunshipThreatFactorWanted = math.min(iGunshipThreatFactorWanted, math.max(iGunshipThreatFactorWanted * 0.5, 1.5))
@@ -9928,8 +9904,8 @@ function ManageGunships(iTeam, iAirSubteam)
 
                     if not (bTooMuchAA) then
                         --Add enemy air units in the plateau/land zone to list of enemy unit targets
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We want to target this zone if it has enemy units in it, Is table of enemy units empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]))..'; Is table of enemy air units empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]))) end
-                        if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We want to target this zone if it has enemy units in it, Is table of enemy units empty='..tostring(((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; Is table of enemy air units empty='..tostring(((tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) == nil))) end
+                        if ((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                             if not(bHaveEnemyInCoreBase) then bHaveEnemyInCoreBase = tLZOrWZTeamData[M28Map.subrefLZbCoreBase] end
                             local bDontCheckPlayableArea = not(M28Map.bIsCampaignMap)
                             local bReplaceOnFirstValidUnit = bOnlyIncludeIfMexToProtect
@@ -9950,7 +9926,7 @@ function ManageGunships(iTeam, iAirSubteam)
                         end
                         --Consider adding enemy cybran experimentals or gunships
                         if bConsiderAttackingEnemyGunships and tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] > 0 then
-                            if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) == false then
+                            if ((tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil) then
                                 local tEnemyGunships = EntityCategoryFilterDown(M28UnitInfo.refCategoryGunship, tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits])
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of enemy gunships empty='..tostring(M28Utilities.IsTableEmpty(tEnemyGunships))) end
                                 if M28Utilities.IsTableEmpty(tEnemyGunships) == false then
@@ -10087,8 +10063,8 @@ function ManageGunships(iTeam, iAirSubteam)
                     for iEntry, tiPlateauAndZone in tiFriendlyStartPositionPlateauAndZones do
                         if tiPlateauAndZone[1] > 0 then
                             local tLZData = M28Map.tAllPlateaus[tiPlateauAndZone[1]][M28Map.subrefPlateauLandZones][tiPlateauAndZone[2]]
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to consider adjacent land zones to the core zone P'..tiPlateauAndZone[1]..'Z'..tiPlateauAndZone[2]..'; bRetreatFromAhwassa='..tostring(bRetreatFromAhwassa)..'; Is table of adj zones empty='..tostring(M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]))..'; iEnemyAirAAThreatNearGunship='..iEnemyAirAAThreatNearGunship..'; 25% of gunship threat='..(iOurGunshipThreat * 0.25)..'; iMaxEnemyAirAA='..iMaxEnemyAirAA) end
-                            if not(bRetreatFromAhwassa) and M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false and iEnemyAirAAThreatNearGunship < math.min(iOurGunshipThreat * 0.25, iMaxEnemyAirAA) then
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to consider adjacent land zones to the core zone P'..tiPlateauAndZone[1]..'Z'..tiPlateauAndZone[2]..'; bRetreatFromAhwassa='..tostring(bRetreatFromAhwassa)..'; Is table of adj zones empty='..tostring(((tLZData[M28Map.subrefLZAdjacentLandZones]) == nil or next(tLZData[M28Map.subrefLZAdjacentLandZones]) == nil))..'; iEnemyAirAAThreatNearGunship='..iEnemyAirAAThreatNearGunship..'; 25% of gunship threat='..(iOurGunshipThreat * 0.25)..'; iMaxEnemyAirAA='..iMaxEnemyAirAA) end
+                            if not(bRetreatFromAhwassa) and ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) and iEnemyAirAAThreatNearGunship < math.min(iOurGunshipThreat * 0.25, iMaxEnemyAirAA) then
                                 local iCurDistToBase
                                 local iGunshipAdjacentToCoreBaseThreatFactorWanted = 3
                                 if M28Map.bIsCampaignMap and tLZData[M28Map.subrefLZTeamData][iTeam][M28Map.subrefLZFortify] then iGunshipAdjacentToCoreBaseThreatFactorWanted = 2 end
@@ -10124,7 +10100,7 @@ function ManageGunships(iTeam, iAirSubteam)
         if not(bRetreatFromAhwassa) and (not(iClosestSnipeTarget) or iClosestSnipeTarget >= 400) then
             --if M28Utilities.IsTableEmpty(tEnemyGroundOrGunshipTargets) then
             --Consider enemy experimental near start position
-            if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == false then
+            if ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil) then
 
                 local tNearestBase = tGunshipLandOrWaterZoneTeamData[M28Map.reftClosestFriendlyBase]
                 local oNearestExperimental
@@ -10181,7 +10157,7 @@ function ManageGunships(iTeam, iAirSubteam)
                 for _, oTarget in tEnemyGroundOrGunshipTargets do table.insert(tUrgentGunshipTargets,oTarget) end
             end
             local bConsiderEnemiesInGunshipZone = M28Utilities.IsTableEmpty(tEnemyGroundOrGunshipTargets)
-            if not(bConsiderEnemiesInGunshipZone) and iOurGunshipThreat >= 5000 and not(bHaveEnemyInCoreBase) and M28Utilities.GetDistanceBetweenPositions(tEnemyGroundOrGunshipTargets[1]:GetPosition(), oFrontGunship:GetPosition()) >= 200 and iEnemyGroundAAThreatByGunship < 0.2 * iOurGunshipThreat and iEnemyAirAAThreatNearGunship < 0.05 * iOurGunshipThreat and (tGunshipLandOrWaterZoneTeamData[M28Map.subrefThreatEnemyShield] or 0) < math.min(iOurGunshipThreat * 0.5, 7500) and M28Utilities.IsTableEmpty(tGunshipLandOrWaterZoneTeamData[M28Map.subrefTEnemyUnits]) == false then
+            if not(bConsiderEnemiesInGunshipZone) and iOurGunshipThreat >= 5000 and not(bHaveEnemyInCoreBase) and M28Utilities.GetDistanceBetweenPositions(tEnemyGroundOrGunshipTargets[1]:GetPosition(), oFrontGunship:GetPosition()) >= 200 and iEnemyGroundAAThreatByGunship < 0.2 * iOurGunshipThreat and iEnemyAirAAThreatNearGunship < 0.05 * iOurGunshipThreat and (tGunshipLandOrWaterZoneTeamData[M28Map.subrefThreatEnemyShield] or 0) < math.min(iOurGunshipThreat * 0.5, 7500) and ((tGunshipLandOrWaterZoneTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tGunshipLandOrWaterZoneTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                 --Want to avoid the scenario where we are about ot kill a high value unit or enemy base, but we decide to run across to the other side of the map because a couple of tanks got adjacent to a core base
                 if (tGunshipLandOrWaterZoneTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0) - (tGunshipLandOrWaterZoneTeamData[M28Map.subrefThreatEnemyShield] or 0) * 4 >= 6000 then
                     bConsiderEnemiesInGunshipZone = true
@@ -10203,7 +10179,7 @@ function ManageGunships(iTeam, iAirSubteam)
                     end
                 end
             end
-            if bDebugMessages == true and M28Utilities.IsTableEmpty(tEnemyGroundOrGunshipTargets) == false then LOG(sFunctionRef..': We have targets but want to consider still attacking nearby enemies first; bConsiderEnemiesInGunshipZone='..tostring(bConsiderEnemiesInGunshipZone)..'; Dist to first enemy in table of enemies='..M28Utilities.GetDistanceBetweenPositions(tEnemyGroundOrGunshipTargets[1]:GetPosition(), oFrontGunship:GetPosition())..'; bHaveEnemyInCoreBase='..tostring(bHaveEnemyInCoreBase)..'; iEnemyGroundAAThreatByGunship='..iEnemyGroundAAThreatByGunship..'; iEnemyAirAAThreatNearGunship='..iEnemyAirAAThreatNearGunship..'; Is table of enemy units in gunship zone empty='..tostring(M28Utilities.IsTableEmpty(tGunshipLandOrWaterZoneTeamData[M28Map.subrefTEnemyUnits]))..'; Enemy structure mass in zone='..(tGunshipLandOrWaterZoneTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 'nil')..'; Enemy shield threat='..(tGunshipLandOrWaterZoneTeamData[M28Map.subrefThreatEnemyShield] or 'nil')) end
+            if bDebugMessages == true and M28Utilities.IsTableEmpty(tEnemyGroundOrGunshipTargets) == false then LOG(sFunctionRef..': We have targets but want to consider still attacking nearby enemies first; bConsiderEnemiesInGunshipZone='..tostring(bConsiderEnemiesInGunshipZone)..'; Dist to first enemy in table of enemies='..M28Utilities.GetDistanceBetweenPositions(tEnemyGroundOrGunshipTargets[1]:GetPosition(), oFrontGunship:GetPosition())..'; bHaveEnemyInCoreBase='..tostring(bHaveEnemyInCoreBase)..'; iEnemyGroundAAThreatByGunship='..iEnemyGroundAAThreatByGunship..'; iEnemyAirAAThreatNearGunship='..iEnemyAirAAThreatNearGunship..'; Is table of enemy units in gunship zone empty='..tostring(((tGunshipLandOrWaterZoneTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tGunshipLandOrWaterZoneTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; Enemy structure mass in zone='..(tGunshipLandOrWaterZoneTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 'nil')..'; Enemy shield threat='..(tGunshipLandOrWaterZoneTeamData[M28Map.subrefThreatEnemyShield] or 'nil')) end
             if bConsiderEnemiesInGunshipZone then
                 --Protect ACU if down to last ACU on the team and ACU may be in trouble
                 if M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] == 1 then
@@ -10301,8 +10277,8 @@ function ManageGunships(iTeam, iAirSubteam)
                             local tTeleportLZData, tTeleportLZTeamData = M28Map.GetLandOrWaterZoneData(tTeleportDetails[M28Team.subreftTeleportTarget], true, iTeam)
                             if iCurTeleportDist < iClosestTeleportDist or (not(tTeleportTargetToMoveTo) and tTeleportLZTeamData[M28Map.refiModDistancePercent] <= 0.25 and iCurTeleportDist <= 800 and (ScenarioInfo.Options.Victory == 'demoralization' or ScenarioInfo.Options.Victory == 'decapitation')) then
                                 --Is the target locatin one we want to preemptively defend?
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Deciding if we want to defend the location, SValue='..tTeleportLZTeamData[M28Map.subrefLZSValue]..'; Core base='..tostring(tTeleportLZTeamData[M28Map.subrefLZbCoreBase])..'; Table of allied acus empty?='..tostring(M28Utilities.IsTableEmpty(tTeleportLZTeamData[M28Map.subrefAlliedACU]))..'; Mod dist%='..tTeleportLZTeamData[M28Map.refiModDistancePercent]..'; Enemy groundAA='..tTeleportLZTeamData[M28Map.subrefiThreatEnemyGroundAA]) end
-                                if tTeleportLZTeamData[M28Map.subrefLZSValue] >= 3000 or tTeleportLZTeamData[M28Map.subrefLZbCoreBase] or M28Utilities.IsTableEmpty(tTeleportLZTeamData[M28Map.subrefAlliedACU]) == false or (tTeleportLZTeamData[M28Map.refiModDistancePercent] < 0.4 and tTeleportLZTeamData[M28Map.subrefiThreatEnemyGroundAA] == 0 and (tTeleportLZTeamData[M28Map.refiModDistancePercent] < 0.15 or (tTeleportLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) > 1000)) then
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Deciding if we want to defend the location, SValue='..tTeleportLZTeamData[M28Map.subrefLZSValue]..'; Core base='..tostring(tTeleportLZTeamData[M28Map.subrefLZbCoreBase])..'; Table of allied acus empty?='..tostring(((tTeleportLZTeamData[M28Map.subrefAlliedACU]) == nil or next(tTeleportLZTeamData[M28Map.subrefAlliedACU]) == nil))..'; Mod dist%='..tTeleportLZTeamData[M28Map.refiModDistancePercent]..'; Enemy groundAA='..tTeleportLZTeamData[M28Map.subrefiThreatEnemyGroundAA]) end
+                                if tTeleportLZTeamData[M28Map.subrefLZSValue] >= 3000 or tTeleportLZTeamData[M28Map.subrefLZbCoreBase] or ((tTeleportLZTeamData[M28Map.subrefAlliedACU]) ~= nil and next(tTeleportLZTeamData[M28Map.subrefAlliedACU]) ~= nil) or (tTeleportLZTeamData[M28Map.refiModDistancePercent] < 0.4 and tTeleportLZTeamData[M28Map.subrefiThreatEnemyGroundAA] == 0 and (tTeleportLZTeamData[M28Map.refiModDistancePercent] < 0.15 or (tTeleportLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) > 1000)) then
                                     iClosestTeleportDist = iCurTeleportDist
                                     tTeleportTargetToMoveTo = {tTeleportDetails[M28Team.subreftTeleportTarget][1], tTeleportDetails[M28Team.subreftTeleportTarget][2], tTeleportDetails[M28Team.subreftTeleportTarget][3]}
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': recording as a preemptive teleport location target') end
@@ -11362,7 +11338,7 @@ function UpdateTransportShortlistForFarAwayLandZoneDrops(iTeam)
             local function ConsiderAddingZoneInIsland(iPlateau, iIsland, iLandZone, bCheckDistFromExistingDropLocations, iMexThresholdOverride, bIncludeAdjacentZoneMexCount)
                 local tLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone]
                 local iMexesAvailable = (tLZData[M28Map.subrefLZOrWZMexCount] or 0)
-                if bIncludeAdjacentZoneMexCount and M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                if bIncludeAdjacentZoneMexCount and ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                     for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                         local tAdjLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ]
                         iMexesAvailable = iMexesAvailable + (tAdjLZData[M28Map.subrefLZOrWZMexCount] or 0)
@@ -11463,8 +11439,8 @@ function UpdateTransportShortlistForFarAwayLandZoneDrops(iTeam)
                             local bBPWanted = tLZTeamData[M28Map.subrefTbWantBP]
                             if not(bBPWanted) then
                                 --Do we not want BP because we have engineers trying to travel here?
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is subrefTEngineersTravelingHere empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEngineersTravelingHere]))) end
-                                if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEngineersTravelingHere]) == false then
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is subrefTEngineersTravelingHere empty='..tostring(((tLZTeamData[M28Map.subrefTEngineersTravelingHere]) == nil or next(tLZTeamData[M28Map.subrefTEngineersTravelingHere]) == nil))) end
+                                if ((tLZTeamData[M28Map.subrefTEngineersTravelingHere]) ~= nil and next(tLZTeamData[M28Map.subrefTEngineersTravelingHere]) ~= nil) then
                                     if M28Map.bIsCampaignMap then bBPWanted = true
                                     else
                                         local iClosestEngineer = 100000
@@ -11485,9 +11461,9 @@ function UpdateTransportShortlistForFarAwayLandZoneDrops(iTeam)
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bBPWanted='..tostring(bBPWanted)) end
                             if bBPWanted then
                                 --Do we have any engineers or factories in this zone?
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of allied units empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) end
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of allied units empty='..tostring(((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil))) end
                                 local bHaveUnattachedEngineersOrFactories = false
-                                if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) then
+                                if ((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil) then
                                     --Do nothing - no allied units there so no engineers or factories will be there
                                 else
                                     local tFactoriesAndEngineers = M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[57] or _m28InitCat and _m28InitCat()[57] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryEngineer + categories.COMMAND + categories.SUBCOMMANDER)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))
@@ -11500,17 +11476,17 @@ function UpdateTransportShortlistForFarAwayLandZoneDrops(iTeam)
                                         end
                                     end
                                 end
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of allied units empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))..'; bHaveUnattachedEngineersOrFactories='..tostring(bHaveUnattachedEngineersOrFactories)) end
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of allied units empty='..tostring(((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil))..'; bHaveUnattachedEngineersOrFactories='..tostring(bHaveUnattachedEngineersOrFactories)) end
                                 if not(bHaveUnattachedEngineersOrFactories) then
                                     --Do we have engineers in an adjacent zone?
                                     local bHaveNearbyFactoriesOrLargeThreat = false
                                     local bAlreadyHaveTransportTravelingHere = false
                                     if tLZTeamData[M28Map.refiTransportRecentUnloadCount] == 1 and not(M28Team.tTeamData[iTeam][M28Team.refiLastFailedIslandAndZoneDropTime][tLZData[M28Map.subrefLZIslandRef]][iLandZone]) then bAlreadyHaveTransportTravelingHere = true end
 
-                                    if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                                    if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                                         for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                                             local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
-                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAdjLZ='..iAdjLZ..'; tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]='..(tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 'nil')..'; Is table of allied units empty='..tostring(M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))..'; tAdjLZTeamData[M28Map.refiTransportRecentUnloadCount]='..(tAdjLZTeamData[M28Map.refiTransportRecentUnloadCount] or 'nil')..'; M28Team.tTeamData[iTeam][M28Team.refiLastFailedIslandAndZoneDropTime][tLZData[M28Map.subrefLZIslandRef][iLandZone]='..(M28Team.tTeamData[iTeam][M28Team.refiLastFailedIslandAndZoneDropTime][tLZData[M28Map.subrefLZIslandRef]][iLandZone] or 'nil')) end
+                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAdjLZ='..iAdjLZ..'; tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]='..(tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 'nil')..'; Is table of allied units empty='..tostring(((tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil))..'; tAdjLZTeamData[M28Map.refiTransportRecentUnloadCount]='..(tAdjLZTeamData[M28Map.refiTransportRecentUnloadCount] or 'nil')..'; M28Team.tTeamData[iTeam][M28Team.refiLastFailedIslandAndZoneDropTime][tLZData[M28Map.subrefLZIslandRef][iLandZone]='..(M28Team.tTeamData[iTeam][M28Team.refiLastFailedIslandAndZoneDropTime][tLZData[M28Map.subrefLZIslandRef]][iLandZone] or 'nil')) end
                                             if tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] > 100 and not(bCampaignMap) then
                                                 --Check how close the enemy unit is if we already have a transport heading to the base location
                                                 if not(bAlreadyHaveTransportTravelingHere) then
@@ -11519,7 +11495,7 @@ function UpdateTransportShortlistForFarAwayLandZoneDrops(iTeam)
                                                 else
                                                     local iDistThreshold = 160
                                                     local iCurDist
-                                                    if M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                                                    if ((tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                                                         local tEnemyCombat = EntityCategoryFilterDown(M28UnitInfo.refCategoryLandCombat, tAdjLZTeamData[M28Map.subrefTEnemyUnits])
                                                         if M28Utilities.IsTableEmpty(tEnemyCombat) == false then
                                                             for iUnit, oUnit in tEnemyCombat do
@@ -11539,7 +11515,7 @@ function UpdateTransportShortlistForFarAwayLandZoneDrops(iTeam)
                                                 end
                                             end
                                             if not(bHaveNearbyFactoriesOrLargeThreat) then
-                                                if M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                                                if ((tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
                                                     local tFactoriesAndEngineers = EntityCategoryFilterDown((_m28Cat and _m28Cat[57] or _m28InitCat and _m28InitCat()[57] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryEngineer + categories.COMMAND + categories.SUBCOMMANDER)), tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                                                     if M28Utilities.IsTableEmpty(tFactoriesAndEngineers) == false then
                                                         for iUnit, oUnit in tFactoriesAndEngineers do
@@ -11561,7 +11537,7 @@ function UpdateTransportShortlistForFarAwayLandZoneDrops(iTeam)
                                     end
                                     if not(bHaveNearbyFactoriesOrLargeThreat) then
                                         --Check the zone itself as well
-                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No major adjacent enemy threats, considering zone itself, enemy combat='..(tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)..'; Enemy ground AA='..tLZTeamData[M28Map.subrefiThreatEnemyGroundAA]..'; Is table of enemy units empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]))) end
+                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No major adjacent enemy threats, considering zone itself, enemy combat='..(tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)..'; Enemy ground AA='..tLZTeamData[M28Map.subrefiThreatEnemyGroundAA]..'; Is table of enemy units empty='..tostring(((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil))) end
                                         if not(bCampaignMap) and ((tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) >= 100 or tLZTeamData[M28Map.subrefiThreatEnemyGroundAA] >= 175) then
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Drop zone itself has too great an enemy threat') end
                                             bHaveNearbyFactoriesOrLargeThreat = true
@@ -11742,7 +11718,7 @@ local function IsNavalReclaimDropNeeded(iTeam, iWaterZone, tWZData)
     if iMass < 1000 or not(tTeamData) or (tTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) > 50
         or (tTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) > 0
         or GetGameTimeSeconds() - (tTeamData[M28Map.refiTimeLastRunFromEnemyLand] or -60) < 30
-        or not(M28Utilities.IsTableEmpty(tTeamData[M28Map.subrefTEngineersTravelingHere])) then return false end
+        or ((tTeamData[M28Map.subrefTEngineersTravelingHere]) ~= nil and next(tTeamData[M28Map.subrefTEngineersTravelingHere]) ~= nil) then return false end
     local tFailures = M28Team.tTeamData[iTeam][M28Team.refiLastFailedWaterZoneDropTime]
     if tFailures and GetGameTimeSeconds() - (tFailures[iWaterZone] or -300) < 300 then return false end
     local iBuildPower = 0
@@ -11849,7 +11825,7 @@ function UpdateTransportPlateauDropLocationShortlist(iTeam, bUpdateCombatDropSho
                                     iSignificantReclaimValue = iSignificantReclaimValue + (tLZData[M28Map.subrefTotalSignificantMassReclaim] or 0)
                                     local tLZTeamData = tLZData[M28Map.subrefLZTeamData][iTeam]
                                     --Treat capturable units as being worth 70% of their mass cost
-                                    if M28Utilities.IsTableEmpty(tLZData[M28Map.subreftoUnitsToCapture]) == false then iSignificantReclaimValue = iSignificantReclaimValue + M28UnitInfo.GetMassCostOfUnits(tLZData[M28Map.subreftoUnitsToCapture]) * 0.7 end
+                                    if ((tLZData[M28Map.subreftoUnitsToCapture]) ~= nil and next(tLZData[M28Map.subreftoUnitsToCapture]) ~= nil) then iSignificantReclaimValue = iSignificantReclaimValue + M28UnitInfo.GetMassCostOfUnits(tLZData[M28Map.subreftoUnitsToCapture]) * 0.7 end
                                     --Get plateau of the nearest allied base for the first entry, since presumably all land zones have the same plateau, so stop searching if the first one is on a dif plateau
                                     if not(iClosestBasePlateau) then
                                         iClosestBasePlateau, iClosestBaseLZ = M28Map.GetPlateauAndLandZoneReferenceFromPosition(tLZTeamData[M28Map.reftClosestFriendlyBase])
@@ -11860,7 +11836,7 @@ function UpdateTransportPlateauDropLocationShortlist(iTeam, bUpdateCombatDropSho
                                     if iCurDistToFriendlyBase < iClosestLZToBase then
                                         iClosestLZToBase = iCurDistToFriendlyBase
                                     end
-                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': P'..iPlateau..'Z'..iLandZone..'; tLZOrWZData[subrefLastReclaimRefresh]='..(tLZData[M28Map.subrefLastReclaimRefresh] or 'nil')..'; iCurDistToFriendlyBase='..iCurDistToFriendlyBase..'; Signif reclaim val for just this zone='..(tLZData[M28Map.subrefTotalSignificantMassReclaim] or 0)..'; Is table of units to capture empty='..tostring(M28Utilities.IsTableEmpty(tLZData[M28Map.subreftoUnitsToCapture]))) end
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': P'..iPlateau..'Z'..iLandZone..'; tLZOrWZData[subrefLastReclaimRefresh]='..(tLZData[M28Map.subrefLastReclaimRefresh] or 'nil')..'; iCurDistToFriendlyBase='..iCurDistToFriendlyBase..'; Signif reclaim val for just this zone='..(tLZData[M28Map.subrefTotalSignificantMassReclaim] or 0)..'; Is table of units to capture empty='..tostring(((tLZData[M28Map.subreftoUnitsToCapture]) == nil or next(tLZData[M28Map.subreftoUnitsToCapture]) == nil))) end
                                 end
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering island '..iIsland..'; iClosestLZToBase='..iClosestLZToBase..'; iClosestBasePlateau='..(iClosestBasePlateau or 'nil')..'; iClosestLZToBase='..(iClosestLZToBase or 'nil')..'; Island mex count='..tPlateauSubtable[M28Map.subrefPlateauIslandMexCount][iIsland]..'; iSignificantReclaimValue='..iSignificantReclaimValue) end
                                 if iClosestLZToBase >= 190 or (iClosestLZToBase >= 140 and tPlateauSubtable[M28Map.subrefPlateauIslandMexCount][iIsland] >= 7) or (not(iClosestBasePlateau == iPlateau) and (tPlateauSubtable[M28Map.subrefPlateauIslandMexCount][iIsland] or 0) > 0) then
@@ -11933,12 +11909,12 @@ function UpdateTransportPlateauDropLocationShortlist(iTeam, bUpdateCombatDropSho
                         local tLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone]
                         iSignificantReclaimValue = iSignificantReclaimValue + (tLZData[M28Map.subrefTotalSignificantMassReclaim] or 0)
                         local tLZTeamData = tLZData[M28Map.subrefLZTeamData][iTeam]
-                        if M28Utilities.IsTableEmpty(tLZData[M28Map.subreftoUnitsToCapture]) == false then iSignificantReclaimValue = iSignificantReclaimValue + M28UnitInfo.GetMassCostOfUnits(tLZData[M28Map.subreftoUnitsToCapture]) * 0.7 end
+                        if ((tLZData[M28Map.subreftoUnitsToCapture]) ~= nil and next(tLZData[M28Map.subreftoUnitsToCapture]) ~= nil) then iSignificantReclaimValue = iSignificantReclaimValue + M28UnitInfo.GetMassCostOfUnits(tLZData[M28Map.subreftoUnitsToCapture]) * 0.7 end
                         if bDontHaveLocationInPlayableArea then bDontHaveLocationInPlayableArea = not(M28Conditions.IsLocationInPlayableArea(tLZData[M28Map.subrefMidpoint])) end
                         iRecentDropCount = iRecentDropCount + (tLZTeamData[M28Map.refiTransportRecentUnloadCount] or 0)
                         iMexesAlreadyBuiltOn = iMexesAlreadyBuiltOn + tLZTeamData[M28Map.subrefMexCountByTech][1] + tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3]
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iLandZone='..iLandZone..' in the island, enemy threat='..tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]..'; Is table of enemy engineers traveling here empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEngineersTravelingHere]))..'; iMexesAlreadyBuiltOn='..iMexesAlreadyBuiltOn) end
-                        if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEngineersTravelingHere]) == false or (tLZTeamData[M28Map.refiNonM28TeammateFactoryCount] or 0) > 0 then
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iLandZone='..iLandZone..' in the island, enemy threat='..tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]..'; Is table of enemy engineers traveling here empty='..tostring(((tLZTeamData[M28Map.subrefTEngineersTravelingHere]) == nil or next(tLZTeamData[M28Map.subrefTEngineersTravelingHere]) == nil))..'; iMexesAlreadyBuiltOn='..iMexesAlreadyBuiltOn) end
+                        if ((tLZTeamData[M28Map.subrefTEngineersTravelingHere]) ~= nil and next(tLZTeamData[M28Map.subrefTEngineersTravelingHere]) ~= nil) or (tLZTeamData[M28Map.refiNonM28TeammateFactoryCount] or 0) > 0 then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': we already have engineers traveling here or a teammate factory so will abort') end
                             bTooMuchThreatOrEngisTraveling = true
                             break
@@ -11947,7 +11923,7 @@ function UpdateTransportPlateauDropLocationShortlist(iTeam, bUpdateCombatDropSho
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Significant threat in the zone') end
                                 iZonesWithSignificantThreat = iZonesWithSignificantThreat + 1
                             end
-                        elseif M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                        elseif ((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
                             --(we already checked for factories earlier so this is partially a redundancy, as well as expanding to include engineers
                             local tEngineersAndFactories = EntityCategoryFilterDown((_m28Cat and _m28Cat[58] or _m28InitCat and _m28InitCat()[58] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                             if M28Utilities.IsTableEmpty(tEngineersAndFactories) == false then
@@ -12041,8 +12017,8 @@ function UpdateActiveShortlistForCombatDrops(iTeam)
                 local tLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone]
                 local tLZTeamData = tLZData[M28Map.subrefLZTeamData][iTeam]
                 --Check for zones where enemy has mexes, we have no friendly units, enemy lacks significant groundAA or mobile DF threat or T2+ PD, then consider adding to shortlist
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to drop in P'..iPlateau..'Z'..iLandZone..'; Is table of allied units empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))..'; Is table of enemy units empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]))..'; Enemy groundAA='..(tLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0)..'; Enemy mobile DF total='..(tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0)..'; Best enemy structure DF range='..(tLZTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange] or 0)..'; Enemy AirAA threat='..(tLZTeamData[M28Map.refiEnemyAirAAThreat] or 0)) end
-                if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) == false and (tLZTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange] or 0) < 29 then
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to drop in P'..iPlateau..'Z'..iLandZone..'; Is table of allied units empty='..tostring(((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil))..'; Is table of enemy units empty='..tostring(((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; Enemy groundAA='..(tLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0)..'; Enemy mobile DF total='..(tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0)..'; Best enemy structure DF range='..(tLZTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange] or 0)..'; Enemy AirAA threat='..(tLZTeamData[M28Map.refiEnemyAirAAThreat] or 0)) end
+                if ((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil) and ((tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) and (tLZTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange] or 0) < 29 then
                     --Does enemy have most of the mexes here?
                     local toEnemyMexCount = EntityCategoryFilterDown(M28UnitInfo.refCategoryMex, tLZTeamData[M28Map.subrefTEnemyUnits])
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of enemy mexes empty='..tostring( M28Utilities.IsTableEmpty(toEnemyMexCount))) end
@@ -12319,17 +12295,17 @@ function GetPlateauAndZoneForEngineerSupport(iTeam, oUnit)
                 iCurDist = M28Utilities.GetDistanceBetweenPositions(tCurLZOrWZData[M28Map.subrefMidpoint], oUnit:GetPosition())
                 if iCurDist < iClosestDist then
                     --Do we have any t3 engis or factories in this zone already? If so then clear the flag
-                    if M28Utilities.IsTableEmpty(tCurLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                    if ((tCurLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tCurLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
                         local tEngineersAndFactories = EntityCategoryFilterDown((_m28Cat and _m28Cat[60] or _m28InitCat and _m28InitCat()[60] or ((M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory) * categories.TECH3)), tCurLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                         if M28Utilities.IsTableEmpty(tEngineersAndFactories) == false then
                             bRemoveCurEntry = true
                         end
                     end
                     --Check adjacent zones
-                    if not(bRemoveCurEntry) and M28Utilities.IsTableEmpty(tCurLZOrWZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                    if not(bRemoveCurEntry) and ((tCurLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tCurLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                         for _, iAdjLZ in tCurLZOrWZData[M28Map.subrefLZAdjacentLandZones] do
                             local tAdjLZTeamData = M28Map.tAllPlateaus[tiPlateauZoneAndTech[1]][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
-                            if M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+                            if ((tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
                                 local tEngineersAndFactories = EntityCategoryFilterDown((_m28Cat and _m28Cat[60] or _m28InitCat and _m28InitCat()[60] or ((M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory) * categories.TECH3)), tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                                 if M28Utilities.IsTableEmpty(tEngineersAndFactories) == false then
                                     bRemoveCurEntry = true
@@ -12545,7 +12521,7 @@ function IsCombatDropUnitAvailableForPickup(iTeam, oUnit, tLZTeamData, oTranspor
         if (tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] or 0) > 0 then
             return false
         end
-        if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == false or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) == false then
+        if ((tLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil) or ((tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
             return false
         end
     end
@@ -12597,7 +12573,7 @@ end
 
 function GetAvailableCombatDropPickupCountInZone(iTeam, tLZTeamData)
     local iCount = 0
-    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
+    if ((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
         local tPotentialUnits = EntityCategoryFilterDown((_m28Cat and _m28Cat[64] or _m28InitCat and _m28InitCat()[64] or (M28UnitInfo.refCategoryLandCombat - M28UnitInfo.refCategoryLandScout - M28UnitInfo.refCategoryMAA)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
         if M28Utilities.IsTableEmpty(tPotentialUnits) == false then
             for _, oUnit in tPotentialUnits do
@@ -12783,8 +12759,8 @@ function GetWaterZoneForTransportToTravelTo(iTeam, oUnit, bReclaimOnly)
                     if bDontHaveLocationInPlayableArea then bDontHaveLocationInPlayableArea = not(M28Conditions.IsLocationInPlayableArea(tWZData[M28Map.subrefMidpoint])) end
                     if not(bDontHaveLocationInPlayableArea) then
                         --If there are mexes in this WZ, then only drop if there are unbuilt mexes in this zone (we might be dropping 0 mex WZ to build naval fac though)
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': is table of unbuilt locations empty='..tostring(M28Utilities.IsTableEmpty(tWZData[M28Map.subrefMexUnbuiltLocations]))..'; subrefLZOrWZMexCount='..(tWZData[M28Map.subrefLZOrWZMexCount] or 0)..'; Is table of allied units empty='..tostring(M28Utilities.IsTableEmpty(tWZData[M28Map.subrefWZTeamData][iTeam][M28Map.subreftoLZOrWZAlliedUnits]))) end
-                        if M28Utilities.IsTableEmpty(tWZData[M28Map.subrefMexUnbuiltLocations]) == false or ((tWZData[M28Map.subrefLZOrWZMexCount] or 0) == 0 and (M28Utilities.IsTableEmpty(tWZData[M28Map.subrefWZTeamData][iTeam][M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory, tWZData[M28Map.subrefWZTeamData][iTeam][M28Map.subreftoLZOrWZAlliedUnits])))) then
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': is table of unbuilt locations empty='..tostring(((tWZData[M28Map.subrefMexUnbuiltLocations]) == nil or next(tWZData[M28Map.subrefMexUnbuiltLocations]) == nil))..'; subrefLZOrWZMexCount='..(tWZData[M28Map.subrefLZOrWZMexCount] or 0)..'; Is table of allied units empty='..tostring(((tWZData[M28Map.subrefWZTeamData][iTeam][M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tWZData[M28Map.subrefWZTeamData][iTeam][M28Map.subreftoLZOrWZAlliedUnits]) == nil))) end
+                        if ((tWZData[M28Map.subrefMexUnbuiltLocations]) ~= nil and next(tWZData[M28Map.subrefMexUnbuiltLocations]) ~= nil) or ((tWZData[M28Map.subrefLZOrWZMexCount] or 0) == 0 and (((tWZData[M28Map.subrefWZTeamData][iTeam][M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tWZData[M28Map.subrefWZTeamData][iTeam][M28Map.subreftoLZOrWZAlliedUnits]) == nil) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory, tWZData[M28Map.subrefWZTeamData][iTeam][M28Map.subreftoLZOrWZAlliedUnits])))) then
                             iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tWZData[M28Map.subrefMidpoint])
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering water zone '..iWaterZone..' with distance of '..iCurDist) end
                             if iCurDist < iClosestDist then
@@ -12792,7 +12768,7 @@ function GetWaterZoneForTransportToTravelTo(iTeam, oUnit, bReclaimOnly)
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Time since last engi drop='..(GetGameTimeSeconds() - (tWZTeamData[M28Map.refiTimeLastDroppedEngi] or 0))..'; Want BP='..tostring(tWZTeamData[M28Map.subrefTbWantBP])..'; Time since last idle engi by tech='..repru(tWZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech])) end
                                 if not(tWZTeamData[M28Map.refiTimeLastDroppedEngi]) or GetGameTimeSeconds() - tWZTeamData[M28Map.refiTimeLastDroppedEngi] >= 200 then
                                     --Do we have naval fac or multiple engis here already?
-                                    if M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or tWZTeamData[M28Map.subrefTbWantBP] or (GetGameTimeSeconds() - math.max((tWZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][1] or 0), (tWZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][2] or 0), (tWZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][3] or 0)) >= 180) then
+                                    if ((tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil) or tWZTeamData[M28Map.subrefTbWantBP] or (GetGameTimeSeconds() - math.max((tWZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][1] or 0), (tWZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][2] or 0), (tWZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][3] or 0)) >= 180) then
                                         --Is it safe to travel here?
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iEntry='..iEntry..'; iWaterZone='..iWaterZone..'; will see if safe to travel here, does enemy have AA threat='..tostring(DoesEnemyHaveAAThreatAlongPath(iTeam, iCurPlateauOrZero, iCurLandOrWaterZone, 0, iWaterZone, false, 60))) end
                                         if not(DoesEnemyHaveAAThreatAlongPath(iTeam, iCurPlateauOrZero, iCurLandOrWaterZone, 0, iWaterZone, false, 60)) then
@@ -13518,7 +13494,7 @@ function ManageTransports(iTeam, iAirSubteam)
                         end
                         local tLZTeamData = iIslandToTravelTo and tLZOrWZData[M28Map.subrefLZTeamData][iTeam] or nil
                         if bTravelToSameIsland and tLZTeamData then
-                            if not(tLZTeamData[M28Map.subrefLZCoreExpansion]) and (tLZOrWZData[M28Map.subrefLZOrWZMexCount] >= 3 or (M28Map.bIsCampaignMap and (M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subreftoUnitsToRepair]) == false or M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subreftoUnitsToCapture]) == false))) then
+                            if not(tLZTeamData[M28Map.subrefLZCoreExpansion]) and (tLZOrWZData[M28Map.subrefLZOrWZMexCount] >= 3 or (M28Map.bIsCampaignMap and (M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subreftoUnitsToRepair]) == false or ((tLZOrWZData[M28Map.subreftoUnitsToCapture]) ~= nil and next(tLZOrWZData[M28Map.subreftoUnitsToCapture]) ~= nil)))) then
                                 tLZTeamData[M28Map.subrefLZExpansionOverride] = true
                             end
                         end
@@ -13611,7 +13587,7 @@ function ManageTransports(iTeam, iAirSubteam)
                                                 tTargetLZOrWZData = M28Map.tAllPlateaus[tSubtable[M28Map.subrefiPlateauOrPond]][M28Map.subrefPlateauLandZones][tSubtable[M28Map.subrefiLandOrWaterZoneRef]]
                                                 tTargetLZOrWZTeamData = tTargetLZOrWZData[M28Map.subrefLZTeamData][iTeam]
                                             end
-                                            if tTargetLZOrWZTeamData[M28Map.subrefTbWantBP] and (tTargetLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) <= 20 and M28Utilities.IsTableEmpty(tTargetLZOrWZTeamData[M28Map.reftoNearestCombatEnemies]) then
+                                            if tTargetLZOrWZTeamData[M28Map.subrefTbWantBP] and (tTargetLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) <= 20 and ((tTargetLZOrWZTeamData[M28Map.reftoNearestCombatEnemies]) == nil or next(tTargetLZOrWZTeamData[M28Map.reftoNearestCombatEnemies]) == nil) then
                                                 tMidpointToUnloadAt = {tTargetLZOrWZData[M28Map.subrefMidpoint][1], tTargetLZOrWZData[M28Map.subrefMidpoint][2], tTargetLZOrWZData[M28Map.subrefMidpoint][3]}
                                                 break
                                             end
@@ -13674,7 +13650,7 @@ function ShouldTransportDropEarlyOrAlwaysDropAtTarget(oUnit, iTeam, bJustConside
         if not(bJustConsiderAlwaysDropping) then
             local tCurZoneData, tCurZoneTeamData = M28Map.GetLandOrWaterZoneData(oUnit:GetPosition(), true, iTeam)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Transport oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Transport health%='..M28UnitInfo.GetUnitHealthPercent(oUnit)..'; enemy AirAA threat in this zone='..(tCurZoneTeamData[M28Map.refiEnemyAirAAThreat] or 0)) end
-            if (tCurZoneTeamData[M28Map.refiEnemyAirAAThreat] or 0) > 0 and (NavUtils.GetTerrainLabel(M28Map.refPathingTypeHover, oUnit:GetPosition()) or 0) > 0 and M28Utilities.IsTableEmpty(tCurZoneTeamData[M28Map.reftLZEnemyAirUnits]) == false then
+            if (tCurZoneTeamData[M28Map.refiEnemyAirAAThreat] or 0) > 0 and (NavUtils.GetTerrainLabel(M28Map.refPathingTypeHover, oUnit:GetPosition()) or 0) > 0 and ((tCurZoneTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tCurZoneTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil) then
                 local iAirAAThreshold = math.max(10, ((oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) - 60) * 0.3 * M28UnitInfo.GetUnitHealthPercent(oUnit))
                 if tCurZoneTeamData[M28Map.refiEnemyAirAAThreat] > iAirAAThreshold then
 
@@ -13739,8 +13715,8 @@ function ShouldTransportDropEarlyOrAlwaysDropAtTarget(oUnit, iTeam, bJustConside
         else
             local tTargetLZOrWZData, tTargetLZOrWZTeamData = M28Map.GetLandOrWaterZoneData(tLastOrder[M28Orders.subreftOrderPosition], true, iTeam)
             --Engineer drop where enemies are at the target
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy combat in target LZ='..(tTargetLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)..'; Friendly threat='..(tTargetLZOrWZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0)..'; Is table of nearest DF enemies empty='..tostring(M28Utilities.IsTableEmpty(tTargetLZOrWZTeamData[M28Map.reftoNearestDFEnemies]))) end
-            if not(oUnit[refbCombatDrop]) and not(tTargetLZOrWZTeamData[M28Map.subrefLZbCoreBase]) and not(tTargetLZOrWZTeamData[M28Map.subrefWZbCoreBase]) and (tTargetLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) > 50 and (tTargetLZOrWZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) < 50 and M28Utilities.IsTableEmpty(tTargetLZOrWZTeamData[M28Map.reftoNearestDFEnemies]) == false then
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy combat in target LZ='..(tTargetLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)..'; Friendly threat='..(tTargetLZOrWZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0)..'; Is table of nearest DF enemies empty='..tostring(((tTargetLZOrWZTeamData[M28Map.reftoNearestDFEnemies]) == nil or next(tTargetLZOrWZTeamData[M28Map.reftoNearestDFEnemies]) == nil))) end
+            if not(oUnit[refbCombatDrop]) and not(tTargetLZOrWZTeamData[M28Map.subrefLZbCoreBase]) and not(tTargetLZOrWZTeamData[M28Map.subrefWZbCoreBase]) and (tTargetLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) > 50 and (tTargetLZOrWZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) < 50 and ((tTargetLZOrWZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil and next(tTargetLZOrWZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil) then
                 --Check for enemies near the drop location specifically that have a DF attack
                 local iDistUntilInRange
                 for iEnemy, oEnemy in tTargetLZOrWZTeamData[M28Map.reftoNearestDFEnemies] do
@@ -13879,7 +13855,7 @@ function GetEnemyUnitsInCurrentAndAdjacentZonesOfCategory(iStartPlateauOrZero, t
     --iOptionalCategoyr - if nil will just return all units
     local tUnitsOfCategory = {}
     local function AddUnitsFromZoneTeamData(tLZOrWZTeamData)
-        if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+        if ((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
             local tZoneUnitsOfCategory
             if iOptionalCategory then tZoneUnitsOfCategory = EntityCategoryFilterDown(iOptionalCategory, tLZOrWZTeamData[M28Map.subrefTEnemyUnits])
             else tZoneUnitsOfCategory = tLZOrWZTeamData[M28Map.subrefTEnemyUnits]
@@ -13895,24 +13871,24 @@ function GetEnemyUnitsInCurrentAndAdjacentZonesOfCategory(iStartPlateauOrZero, t
     end
     AddUnitsFromZoneTeamData(tStartLZOrWZTeamData)
     if iStartPlateauOrZero == 0 then
-        if M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefAdjacentLandZones]) == false then
+        if ((tStartLZOrWZData[M28Map.subrefAdjacentLandZones]) ~= nil and next(tStartLZOrWZData[M28Map.subrefAdjacentLandZones]) ~= nil) then
             for iEntry, tSubtable in tStartLZOrWZData[M28Map.subrefAdjacentLandZones] do
                 AddUnitsFromZoneTeamData(M28Map.tAllPlateaus[tSubtable[M28Map.subrefWPlatAndLZNumber][1]][M28Map.subrefPlateauLandZones][tSubtable[M28Map.subrefWPlatAndLZNumber][2]][M28Map.subrefLZTeamData][iTeam])
             end
         end
-        if M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) == false then
+        if ((tStartLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tStartLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
             for iEntry, iWaterZone in tStartLZOrWZData[M28Map.subrefWZAdjacentWaterZones] do
                 AddUnitsFromZoneTeamData(M28Map.tPondDetails[M28Map.tiPondByWaterZone[iWaterZone]][M28Map.subrefPondWaterZones][iWaterZone][M28Map.subrefWZTeamData][iTeam])
             end
         end
     else
         --Dealing with land zone
-        if M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefLZAdjacentLandZones]) == false then
+        if ((tStartLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tStartLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
             for iEntry, iLandZone in tStartLZOrWZData[M28Map.subrefLZAdjacentLandZones] do
                 AddUnitsFromZoneTeamData(M28Map.tAllPlateaus[iStartPlateauOrZero][M28Map.subrefPlateauLandZones][iLandZone][M28Map.subrefLZTeamData][iTeam])
             end
         end
-        if M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefAdjacentWaterZones]) == false then
+        if ((tStartLZOrWZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tStartLZOrWZData[M28Map.subrefAdjacentWaterZones]) ~= nil) then
             for iEntry, tSubtable in tStartLZOrWZData[M28Map.subrefAdjacentWaterZones] do
                 AddUnitsFromZoneTeamData(M28Map.tPondDetails[M28Map.tiPondByWaterZone[tSubtable[M28Map.subrefAWZRef]]][M28Map.subrefPondWaterZones][tSubtable[M28Map.subrefAWZRef]][M28Map.subrefWZTeamData][iTeam])
             end
@@ -14198,7 +14174,7 @@ function GetNovaxTarget(aiBrain, oNovax)
                         if iNearestShield / iACUSpeed > iTimeToKillTarget then
 
                             iNearestWater = nil
-                            if iStartPlateauOrZero > 0 and M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefAdjacentWaterZones]) then
+                            if iStartPlateauOrZero > 0 and ((tStartLZOrWZData[M28Map.subrefAdjacentWaterZones]) == nil or next(tStartLZOrWZData[M28Map.subrefAdjacentWaterZones]) == nil) then
                                 iNearestWater = 10000
                             else
                                 --Where is the nearest water to the ACU
@@ -14361,7 +14337,7 @@ function GetNovaxTarget(aiBrain, oNovax)
             --If enemy has fatboys then consider targeting one of these if the zone lacks enemy fixed shields
             if iClosestTarget >= 100 and (iClosestTarget >= 350 or not(oTarget) or not(oTarget == oNearestRecentlyFailedShield)) then
 
-                if (not(oTarget) or M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefoNearbyEnemyLongRangeDFThreats]) == false) and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == false then
+                if (not(oTarget) or M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefoNearbyEnemyLongRangeDFThreats]) == false) and ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil) then
                     local tFatboysToConsider
                     if oTarget then tFatboysToConsider = EntityCategoryFilterDown(M28UnitInfo.refCategoryFatboy, tStartLZOrWZData[M28Map.subrefoNearbyEnemyLongRangeDFThreats])
                     else tFatboysToConsider = EntityCategoryFilterDown(M28UnitInfo.refCategoryFatboy, M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals])
@@ -14629,9 +14605,9 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
                             --Water zone
                             tLZOrWZTeamData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iLandOrWaterZone]][M28Map.subrefPondWaterZones][iLandOrWaterZone][M28Map.subrefWZTeamData][iTeam]
                         end
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering targeting untis in iPlateauOrZero='..iPlateauOrZero..'; iLandOrWaterZone='..iLandOrWaterZone..'; Is table of enemy units empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]))..'; Is table of allied ACUs empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefAlliedACU]))..'; Enemy combat total='..tLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal]..'; Enemy structure total mass='..tLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass]) end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering targeting untis in iPlateauOrZero='..iPlateauOrZero..'; iLandOrWaterZone='..iLandOrWaterZone..'; Is table of enemy units empty='..tostring(((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; Is table of allied ACUs empty='..tostring(((tLZOrWZTeamData[M28Map.subrefAlliedACU]) == nil or next(tLZOrWZTeamData[M28Map.subrefAlliedACU]) == nil))..'; Enemy combat total='..tLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal]..'; Enemy structure total mass='..tLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass]) end
                         --Only consider zones with enemy units, no friendly ACUs, and sufficient threat to be worth bombing
-                        if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false and M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefAlliedACU]) and (tLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) + (tLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0) + ((tLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) + (tLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0)) * 2 >= 1500 then
+                        if ((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) and ((tLZOrWZTeamData[M28Map.subrefAlliedACU]) == nil or next(tLZOrWZTeamData[M28Map.subrefAlliedACU]) == nil) and (tLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) + (tLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0) + ((tLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) + (tLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0)) * 2 >= 1500 then
                             --Only include if enemy threat is high and our threat isnt high (as dont want to nuke our own units); however dont ignore if has high AA threat as otherwise risk targeting something near this and dying to the AA; also dont ignore if very high mass value as could be t3 arti/game ender that we want to kill asap
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are potential enemies to target, checking overall threat vs friendly threat, ally combat total='..(tLZOrWZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0)..'; Enemy combat total='..(tLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)..'; tLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA]='..(tLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 'nil')..'; tLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass]='..(tLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 'nil')) end
                             if (tLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) >= 2000 or ((tLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0) >= 100000 and ((tLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0) >= (tLZOrWZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) * 0.25)) or
@@ -14693,41 +14669,6 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
                                         end
                                     end
                                     --Consider adding restorers if enemy has significant airaa threat in the zone - drafted for v168, but decided in the end not to add as didnt trigger on several sandbox scenarios or the replay in question; left code here in case decide want to add it in the future
-                                    --[[if tLZOrWZTeamData[M28Map.refiEnemyAirAAThreat] >= 9000 and tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] >= 4500 and M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) == false then
-                                        local tEnemyRestorers = EntityCategoryFilterDown(M28UnitInfo.refCategoryRestorer - categories.EXPERIMENTAL - categories.HIGHALTAIR, tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits])
-                                        if M28Utilities.IsTableEmpty(tEnemyRestorers) == false then
-                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to add enemy restorers that are in the target zone, P'..iPlateauOrZero..'Z'..iLandOrWaterZone..'; size of table='..table.getn(tEnemyRestorers)) end
-                                            local bAddUnit, iCurUnitSegmentX, iCurUnitSegmentZ
-                                            for iUnit, oUnit in tEnemyRestorers do
-                                                iCurUnitSegmentX, iCurUnitSegmentZ = M28Map.GetPathingSegmentFromPosition(oUnit:GetPosition())
-                                                if iPlateauOrZero == 0 then
-                                                    if M28Map.tWaterZoneBySegment[iCurUnitSegmentX][iCurUnitSegmentZ] == iLandOrWaterZone then
-                                                        bAddUnit = true
-                                                    elseif M28Utilities.GetRoughDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]) <= 15 then
-                                                        bAddUnit = true
-                                                    end
-                                                else
-                                                    --Land zone
-                                                    if M28Map.tLandZoneBySegment[iCurUnitSegmentX][iCurUnitSegmentZ] == iLandOrWaterZone then
-                                                        bAddUnit = true
-                                                    elseif M28Utilities.GetRoughDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]) <= 15 then
-                                                        bAddUnit = true
-                                                    end
-                                                end
-                                                if not(bAddUnit) then
-                                                    --Update last position as unit is in a differnet zone so want to avoid it being treated as invisible
-                                                    oUnit[M28UnitInfo.reftLastKnownPositionByTeam][iTeam] = {oUnit:GetPosition()[1], oUnit:GetPosition()[2], oUnit:GetPosition()[3]}
-                                                end
-                                                if bAddUnit then
-                                                    if not(oUnit[M28UnitInfo.refbExpBomberShotBlocked]) then bHaveTargetWhereShotIsntBlocked = true
-                                                    else bHaveTargetWhereShotIsBlocked = true
-                                                    end
-                                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding enemy gunship unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' to tEnemyGroundTargets, for P'..iPlateauOrZero..'Z'..iLandOrWaterZone) end
-                                                    table.insert(tEnemyGroundTargets, oUnit)
-                                                end
-                                            end
-                                        end
-                                    end--]]
                                 end
                             end
                         end
@@ -14942,14 +14883,14 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
                                     local tClosestBaseLZTeamData = tClosestBaseLZData[M28Map.subrefLZTeamData][iTeam]
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are there enemies adjacent to reftClosestFriendlyBase iClosestBasePlateauOrZero P'..iClosestBasePlateauOrZero..'Z'..iClosestBaseZone..'='..tostring(tClosestBaseLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] or false)) end
                                     if tClosestBaseLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] then
-                                        if M28Utilities.IsTableEmpty(tClosestBaseLZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                                        if ((tClosestBaseLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tClosestBaseLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                                             AddEnemyGroundUnitsToTargetsSubjectToAA(iClosestBasePlateauOrZero, iClosestBaseZone, false)
                                         end
-                                        if M28Utilities.IsTableEmpty(tClosestBaseLZData[M28Map.subrefLZAdjacentLandZones]) == false then
+                                        if ((tClosestBaseLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tClosestBaseLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                                             for _, iAdjLZ in tClosestBaseLZData[M28Map.subrefLZAdjacentLandZones] do
                                                 local tAdjLZData = M28Map.tAllPlateaus[iClosestBasePlateauOrZero][M28Map.subrefPlateauLandZones][iAdjLZ]
                                                 local tAdjLZTeamData = tAdjLZData[M28Map.subrefLZTeamData][iTeam]
-                                                if  M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                                                if  ((tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will add enemy units in the adjacent zone '..iAdjLZ) end
                                                     AddEnemyGroundUnitsToTargetsSubjectToAA(iClosestBasePlateauOrZero, iAdjLZ, false)
                                                 end
@@ -15127,7 +15068,7 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
                     if M28UnitInfo.IsUnitValid(oBestEnemyTarget) then
                         --Units under heavy shield with AA - land the bomb so the aoe just hits the unit, unless have lots of experimental bombers nearby
                         local iDamageForIfUnderShield = iDamage - 1000
-                        if iTotalExpBombers >= 2 and M28Utilities.IsTableEmpty(oBestEnemyTarget[M28Building.reftoShieldsProvidingCoverage]) == false then
+                        if iTotalExpBombers >= 2 and ((oBestEnemyTarget[M28Building.reftoShieldsProvidingCoverage]) ~= nil and next(oBestEnemyTarget[M28Building.reftoShieldsProvidingCoverage]) ~= nil) then
                             local iNearbyBomberCount = 0
                             local tNearbyBombers = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[83] or _m28InitCat and _m28InitCat()[83] or (categories.BOMBER * categories.EXPERIMENTAL)), oBomber:GetPosition(), 100, 'Ally')
                             if M28Utilities.IsTableEmpty(tNearbyBombers) == false then
@@ -15219,7 +15160,7 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
                                     end
                                 end
                             end
-                            if not(bUseAOEForTargetIfNotTooClose) and bHaveTargetWhereShotIsBlocked and not(oBestEnemyTarget[M28UnitInfo.refbExpBomberShotBlocked]) and M28Utilities.IsTableEmpty(oBestEnemyTarget[M28Building.reftoShieldsProvidingCoverage]) == false and iTotalExpBombers <= 2 and EntityCategoryContains(M28UnitInfo.refCategoryStructureAA, oBestEnemyTarget.UnitId) then
+                            if not(bUseAOEForTargetIfNotTooClose) and bHaveTargetWhereShotIsBlocked and not(oBestEnemyTarget[M28UnitInfo.refbExpBomberShotBlocked]) and ((oBestEnemyTarget[M28Building.reftoShieldsProvidingCoverage]) ~= nil and next(oBestEnemyTarget[M28Building.reftoShieldsProvidingCoverage]) ~= nil) and iTotalExpBombers <= 2 and EntityCategoryContains(M28UnitInfo.refCategoryStructureAA, oBestEnemyTarget.UnitId) then
                                 bUseAOEForTargetIfNotTooClose = true
                             end
                             if bUseAOEForTargetIfNotTooClose then
@@ -15228,7 +15169,7 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
                                     local iMinValueWanted = 0
                                     local tTarget
                                     --If only have 1 bomber and target is a SAM under fixed shields, then consider choosing a ground fire location that damages the shield but is further away from the AA
-                                    if iTotalExpBombers <= 2 and EntityCategoryContains((_m28Cat and _m28Cat[84] or _m28InitCat and _m28InitCat()[84] or (M28UnitInfo.refCategoryStructureAA * categories.TECH3)), oBestEnemyTarget.UnitId) and M28Utilities.IsTableEmpty(oBestEnemyTarget[M28Building.reftoShieldsProvidingCoverage]) == false then
+                                    if iTotalExpBombers <= 2 and EntityCategoryContains((_m28Cat and _m28Cat[84] or _m28InitCat and _m28InitCat()[84] or (M28UnitInfo.refCategoryStructureAA * categories.TECH3)), oBestEnemyTarget.UnitId) and ((oBestEnemyTarget[M28Building.reftoShieldsProvidingCoverage]) ~= nil and next(oBestEnemyTarget[M28Building.reftoShieldsProvidingCoverage]) ~= nil) then
                                         local iMinShieldExtendDistance = 1000
                                         local iAngleFromTargetToBomber = M28Utilities.GetAngleFromAToB(oBestEnemyTarget:GetPosition(), oBomber:GetPosition())
                                         local iAngleFromTargetToShield, iDistFromTargetToShield
@@ -15396,7 +15337,7 @@ function GiveOrderToSpaceship(iTeam, oUnit)
 
                     if (tOtherZoneLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0) > iHighestStructureZoneMass then
                         --Check for a high mass building to target that isnt underwater (if dealing with water zone)
-                        if M28Utilities.IsTableEmpty(tOtherZoneLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                        if ((tOtherZoneLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tOtherZoneLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                             local tEnemyBuildings = EntityCategoryFilterDown(M28UnitInfo.refCategoryStructure, tOtherZoneLZOrWZTeamData[M28Map.subrefTEnemyUnits])
                             if M28Utilities.IsTableEmpty(tEnemyBuildings) == false then
                                 --Is there SMD covering hte midpoint of this zone?
@@ -15922,7 +15863,7 @@ function ConsiderIfBomberTargetingACUShouldReassign(oUnit, oCurTarget)
                 end
                 if not(bReassess) then
                     --Case 3 - engis are in the zone building AA
-                    if M28Utilities.IsTableEmpty(tTargetLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                    if ((tTargetLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tTargetLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                         local tEnemyGroundAA = EntityCategoryFilterDown((_m28Cat and _m28Cat[88] or _m28InitCat and _m28InitCat()[88] or (M28UnitInfo.refCategoryAntiAir * M28UnitInfo.refCategoryStructure)), tTargetLZOrWZTeamData[M28Map.subrefTEnemyUnits])
 
                         if M28Utilities.IsTableEmpty(tEnemyGroundAA) == false then
@@ -16278,7 +16219,7 @@ function DoesEnemyHaveASFOrLargeAirForceOrDoWeHaveSnipeTargets(aiBrain)
     if M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] >= 3 and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] >= 350 then
         if M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] >= 5000 or (M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] >= 2500 and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] <= M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] * 0.7) then
             bEnemyHasASFOrLargeAirForceOrSnipeTarget = true
-        elseif M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirAA]) == false then
+        elseif ((M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirAA]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirAA]) ~= nil) then
             for iUnit, oUnit in M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirAA] do
                 if M28UnitInfo.IsUnitValid(oUnit) and EntityCategoryContains((_m28Cat and _m28Cat[30] or _m28InitCat and _m28InitCat()[30] or (M28UnitInfo.refCategoryAirAA * categories.TECH3)), oUnit.UnitId) then
                     bEnemyHasASFOrLargeAirForceOrSnipeTarget = true
@@ -16294,96 +16235,6 @@ function DoesEnemyHaveASFOrLargeAirForceOrDoWeHaveSnipeTargets(aiBrain)
     return bEnemyHasASFOrLargeAirForceOrSnipeTarget
 end
 
-function ApplyMexHuntingLogicToBomber(oBomber)
-    local sFunctionRef = 'ApplyMexHuntingLogicToBomber'
-    local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelAir, sFunctionRef)
-
-    if M28UnitInfo.IsUnitValid(oBomber) and not(oBomber[refbBomberUsingMexHunterLogic]) and not(M28Map.bIsCampaignMap) and not(M28UnitInfo.DoesBomberFireSalvo(oBomber)) then
-        --Do we want to apply mex hunting logic? If enemy has asfs then just use normal logic
-        local aiBrain = oBomber:GetAIBrain()
-        if not(DoesEnemyHaveASFOrLargeAirForceOrDoWeHaveSnipeTargets(aiBrain)) then
-
-            oBomber[refbBomberUsingMexHunterLogic] = true
-            local bFoundTarget
-            local iAirSubteam = aiBrain.M28AirSubteam
-            local iDistToRally, iAngleDif, iDistToTarget, iAngleToTarget, iBomberDirection
-            while M28UnitInfo.IsUnitValid(oBomber) and oBomber[refbBomberUsingMexHunterLogic] do
-                if not(oBomber[M28UnitInfo.refbSpecialMicroActive]) then
-                    if not(IsTargetValidForMexHunter(aiBrain, oBomber[refoStrikeDamageAssigned])) then
-                        if not(oBomber[M28UnitInfo.refbSpecialMicroActive]) then
-                                            --AttackTargetForMexHuntingBomber(oBomber, bCalledFromOnBombFired, oOptionalTargetOverride, bRetryIfNoTargetFound)
-                            bFoundTarget = AttackTargetForMexHuntingBomber(oBomber, false, nil, M28UnitInfo.GetUnitHealthPercent(oBomber) >= 0.6)
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Tried attacking target with bomber, bFoundTarget='..tostring(bFoundTarget)) end
-                            if not(bFoundTarget) then
-                                --clear target and return to the proactive air anchor
-                                if M28UnitInfo.IsUnitValid(oBomber[refoStrikeDamageAssigned]) then
-                                    RemoveAssignedAttacker(oBomber[refoStrikeDamageAssigned], oBomber)
-                                end
-                                local tRallyPoint = GetProactiveAirFallbackPoint(iAirSubteam)
-                                iDistToRally = M28Utilities.GetDistanceBetweenPositions(tRallyPoint, oBomber:GetPosition())
-                                iAngleDif = M28Utilities.GetAngleDifference(M28Utilities.GetAngleFromAToB(oBomber:GetPosition(), tRallyPoint), M28UnitInfo.GetUnitFacingAngle(oBomber))
-                                if iDistToRally >= 75 and iAngleDif >= 15 and (iDistToRally >= 150 or iAngleDif >= 30) then
-                                    ForkThread(M28Micro.TurnAirUnitAndMoveToTarget, oBomber, tRallyPoint, 10, 3)
-                                else
-                                    M28Orders.IssueTrackedMove(oBomber, tRallyPoint, 5, false, 'BombMxMv', false)
-                                    --Make bomber available for normal logic if we have good intel or a small map and are now close to rally
-                                    if iDistToRally <= 40 then
-                                        if M28Map.iMapSize <= 256 or M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyMobileDFThreatNearOurSide] >= 5000 or M28Utilities.IsTableEmpty(M28Team.tTeamData[aiBrain.M28Team][M28Team.reftEnemyLandExperimentals]) == false or M28Team.tTeamData[aiBrain.M28Team][M28Team.refiConstructedExperimentalCount] > 0 then
-                                            oBomber[refbBomberUsingMexHunterLogic] = false
-                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will abort mex hunting logic') end
-                                            break
-                                        else
-                                            local tBomberLZData, tBomberLZTeamData = M28Map.GetLandOrWaterZoneData(tRallyPoint, true, aiBrain.M28Team)
-                                            if tBomberLZTeamData[M28Map.refiRadarCoverage] > M28UnitInfo.iT2RadarSize then
-                                                oBomber[refbBomberUsingMexHunterLogic] = false
-                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will abort mex hunting logic') end
-                                                break
-                                            end
-                                        end
-                                    end
-                                end
-                            end
-                        end
-                    else
-                        --We have an appropriate target, since we already ahve it recorded as a target we shouldnt need any new orders
-
-                        --Have we likely overshot the target and want to turn around and attack it?
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have we likely overshot target and want to turn around? Ignore if we have active micro though, oBomber[M28UnitInfo.refbSpecialMicroActive]='..tostring(oBomber[M28UnitInfo.refbSpecialMicroActive])) end
-                        if not(oBomber[M28UnitInfo.refbSpecialMicroActive]) then
-                            iDistToTarget = M28Utilities.GetDistanceBetweenPositions(oBomber:GetPosition(), oBomber[refoStrikeDamageAssigned]:GetPosition())
-                            iAngleToTarget = M28Utilities.GetAngleFromAToB(oBomber:GetPosition(), oBomber[refoStrikeDamageAssigned]:GetPosition())
-                            iBomberDirection = M28UnitInfo.GetUnitFacingAngle(oBomber)
-                            iAngleDif = M28Utilities.GetAngleDifference(iAngleToTarget, iBomberDirection)
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if we have overshot our target and want to micro-turn to attack it,  oBomber[refoStrikeDamageAssigned]='.. oBomber[refoStrikeDamageAssigned].UnitId..M28UnitInfo.GetUnitLifetimeCount( oBomber[refoStrikeDamageAssigned])..'; iDistToTarget='..iDistToTarget..'; iAngleToTarget='..iAngleToTarget..'; iBomberDirection='..iBomberDirection..'; iAngleDif='..iAngleDif..'; Time since last fired bomb='..(GetGameTimeSeconds() - (oBomber[M28UnitInfo.refiLastBombFired] or 0))..'; Cur time='..GetGameTimeSeconds()) end
-                            --recently fired and target is close (so we wont be able to fire a bomb on a normal attack path)
-                            if GetGameTimeSeconds() - (oBomber[M28UnitInfo.refiLastBombFired] or 0) <= 2 and iDistToTarget <= 125 and (iAngleDif >= 10 or iDistToTarget <= 100) then
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try and hoverbomb') end
-                                ForkThread(M28Micro.T1OrT3HoverBombTarget, oBomber, oBomber[refoStrikeDamageAssigned], false, true, false, true)
-                                --Not recently fired, and want to turn:
-                            elseif (((iAngleDif >= 45 and iDistToTarget <= 200) or (iDistToTarget <= (oBomber[M28UnitInfo.refiBomberRange] or 30) * 0.4)) and GetGameTimeSeconds() - (oBomber[M28UnitInfo.refiLastBombFired] or 0) >= 1)
-                                    --However, if we are facing almost the opposite direction we dont want to turn until there is enough distance that we will be able to fire a bomb when we turn
-                                    and (iAngleDif <= 60 or iDistToTarget >= 20)
-                            then
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will turn around and attack the target, or hover bomb if we are close and fired recently') end
-                                ForkThread(M28Micro.TurnAirUnitAndAttackTarget, oBomber, oBomber[refoStrikeDamageAssigned], false, false, true)
-                            else
-                                --We just want to attack target as normal - check we have an active order
-                                M28Orders.UpdateRecordedOrders(oBomber)
-                                if M28Utilities.IsTableEmpty(oBomber[M28Orders.reftiLastOrders][1]) then
-                                    --Redundancy - issue attack order
-                                    AttackTargetForMexHuntingBomber(oBomber, false, oBomber[refoStrikeDamageAssigned])
-                                end
-                            end
-                        end
-                    end
-                end
-
-                WaitTicks(M28Land.iTicksPerLandCycle) --done as proxy for air cycle time
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to start new cycle, is bomber valid='..tostring(M28UnitInfo.IsUnitValid(oBomber))..'; oBomber[refbBomberUsingMexHunterLogic]='..tostring((oBomber[refbBomberUsingMexHunterLogic] or false))..'; oBomber[refoStrikeDamageAssigned]='..(oBomber[refoStrikeDamageAssigned].UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oBomber[refoStrikeDamageAssigned]) or 'nil')..'; Is this valid='..tostring(M28UnitInfo.IsUnitValid(oBomber[refoStrikeDamageAssigned]))..'; Special micro active='..tostring(oBomber[M28UnitInfo.refbSpecialMicroActive] or false)..'; Time='..GetGameTimeSeconds()) end
-            end
-        end
-    end
-end
 function AttackTargetForMexHuntingBomber(oBomber, bCalledFromOnBombFired, oOptionalTargetOverride, bRetryIfNoTargetFound, bIsThisTheSecondCycle)
     --Searches for a target for the bomber, and gives an order to attack the target, considering microing to turn where relevant
     --returns true if found a target
@@ -16446,8 +16297,8 @@ function AttackTargetForMexHuntingBomber(oBomber, bCalledFromOnBombFired, oOptio
                 tLZOrWZTeamData = tLZOrWZData[M28Map.subrefLZTeamData][iTeam]
             end
             local iZoneGroundAAThreat = GetAirUnitAdjustedGroundAAThreatInZone(oBomber, tLZOrWZTeamData)
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering P'..iEndPlateauOrZero..'Z'..iEndLandOrWaterZone..'; Enemy groundAA in this zone='..(tLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 'nil')..'; Bomber-adjusted groundAA='..iZoneGroundAAThreat..'; Is table of enemy units empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]))) end
-            if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == false and iZoneGroundAAThreat <= 3000 then
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering P'..iEndPlateauOrZero..'Z'..iEndLandOrWaterZone..'; Enemy groundAA in this zone='..(tLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 'nil')..'; Bomber-adjusted groundAA='..iZoneGroundAAThreat..'; Is table of enemy units empty='..tostring(((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil))) end
+            if ((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) and iZoneGroundAAThreat <= 3000 then
                 if bDontCheckForPacifism or not(tLZOrWZTeamData[M28Map.subrefbPacifistArea]) then
                     local tUnitsOfInterest = EntityCategoryFilterDown(iMexHunterCategories, tLZOrWZTeamData[M28Map.subrefTEnemyUnits])
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is tUnitsOfInterest empty='..tostring(M28Utilities.IsTableEmpty(tUnitsOfInterest))..'; Does enemy have groundAA along path='..tostring(DoesEnemyHaveAAThreatAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWaterZone, iEndPlateauOrZero, iEndLandOrWaterZone, true, iGroundAAThreshold, 100000, false, iAirSubteam, true, false, oBomber:GetPosition(), false, nil, nil, nil, bIsThisTheSecondCycle, oBomber))..'; Does enemy have too much AirAA along path='..tostring(DoesEnemyHaveAAThreatAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWaterZone, iEndPlateauOrZero, iEndLandOrWaterZone, false, 1000000, iAirAAThreshold, false, iAirSubteam, true, false, oBomber:GetPosition(), false, nil, nil, nil, nil, oBomber))..'; Does enemy have too much threat (combined)='..tostring(DoesEnemyHaveAAThreatAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWaterZone, iEndPlateauOrZero, iEndLandOrWaterZone, false, iGroundAAThreshold, iGroundAAThreshold, false, iAirSubteam, true, false, oBomber:GetPosition(), false, nil, nil, nil, bIsThisTheSecondCycle, oBomber))) end
@@ -16715,7 +16566,7 @@ function EnemyNavalEngineerBomber(oBomber)
         local iWaterZone = oBomber[refiBomberTargetNavalEngiWZ]
         local tEnemyBaseWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iWaterZone]][M28Map.subrefPondWaterZones][iWaterZone]
         local tEnemyBaseWZTeamData = tEnemyBaseWZData[M28Map.subrefWZTeamData][iTeam]
-        if M28Utilities.IsTableEmpty(tEnemyBaseWZTeamData[M28Map.subrefTEnemyUnits]) == false and ((tEnemyBaseWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) <= 1000 or (tEnemyBaseWZTeamData[M28Map.subrefThreatEnemyShield] or 0) >= 100) then
+        if ((tEnemyBaseWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tEnemyBaseWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) and ((tEnemyBaseWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) <= 1000 or (tEnemyBaseWZTeamData[M28Map.subrefThreatEnemyShield] or 0) >= 100) then
             --Get closest naval fac in this WZ as our initial destination
             local toEnemyFactories = EntityCategoryFilterDown(M28UnitInfo.refCategoryNavalFactory, tEnemyBaseWZTeamData[M28Map.subrefTEnemyUnits])
             if M28Utilities.IsTableEmpty(toEnemyFactories) == false then
@@ -16775,10 +16626,10 @@ function EnemyNavalEngineerBomber(oBomber)
                             if oExistingValidAttackTarget then
                                 oEnemyToTarget = oExistingValidAttackTarget
                             else
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Searching for enemy engineers and pgens to attack, Is table of enemy units in the LZ empty='..tostring(M28Utilities.IsTableEmpty(tEnemyBaseWZTeamData[M28Map.subrefTEnemyUnits]))) end
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Searching for enemy engineers and pgens to attack, Is table of enemy units in the LZ empty='..tostring(((tEnemyBaseWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tEnemyBaseWZTeamData[M28Map.subrefTEnemyUnits]) == nil))) end
                                 iBestDamageFromBomb = 0
                                 --For some reason doing FilterToAvailableTargets doesnt work, so having to manually reproduce here
-                                if M28Utilities.IsTableEmpty(tEnemyBaseWZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                                if ((tEnemyBaseWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tEnemyBaseWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                                     local tEnemyEngineers = EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer, tEnemyBaseWZTeamData[M28Map.subrefTEnemyUnits])
                                     if M28Utilities.IsTableEmpty(tEnemyEngineers) == false then
                                         for iUnit, oUnit in tEnemyBaseWZTeamData[M28Map.subrefTEnemyUnits] do
