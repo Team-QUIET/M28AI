@@ -854,6 +854,17 @@ function GetPlateauAndLandZoneReferenceFromPosition(tPosition, bOptionalShouldBe
     return iPlateau, iLandZone
 end
 
+tClosestZoneSegmentCache = {}
+
+local function InvalidateClosestZoneSegmentCache(iSegmentX, iSegmentZ)
+    if iSegmentX and iSegmentZ then
+        local tRow = tClosestZoneSegmentCache[iSegmentX]
+        if tRow then tRow[iSegmentZ] = nil end
+    else
+        tClosestZoneSegmentCache = {}
+    end
+end
+
 function GetClosestPlateauOrZeroAndZoneToPosition(tPosition)
 
     --e.g.:
@@ -866,18 +877,30 @@ function GetClosestPlateauOrZeroAndZoneToPosition(tPosition)
     --                            end
 
 
+    local iSegmentX, iSegmentZ = GetPathingSegmentFromPosition(tPosition)
+    if bMapLandSetupComplete and bWaterZoneInitialCreation then
+        local tRow = tClosestZoneSegmentCache[iSegmentX]
+        local tCached = tRow and tRow[iSegmentZ]
+        if tCached then
+            return tCached[1], tCached[2]
+        end
+    end
+
     local sFunctionRef = 'GetClosestPlateauOrZeroAndZoneToPosition'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
-    local iSegmentX, iSegmentZ = GetPathingSegmentFromPosition(tPosition)
-
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tPosition='..repru(tPosition)..'; iSegmentX='..(iSegmentX or 'nil')..' iSegmentZ='..(iSegmentZ or 'nil')..'; Is override for this nil='..tostring(tNearestPlateauOrZeroAndZoneSegmentOverride[iSegmentX][iSegmentZ] == nil)..'; GetPositionFromPathingSegments(iSegmentX, iSegmentZ)='..repru(GetPositionFromPathingSegments(iSegmentX, iSegmentZ))..'; Hover nav utils for segment midpoint='..(NavUtils.GetLabel(refPathingTypeHover, GetPositionFromPathingSegments(iSegmentX, iSegmentZ)) or 'nil')..'; Hover nav utils for tPosition='..(NavUtils.GetLabel(refPathingTypeHover, tPosition) or 'nil')..'; tNearestPlateauOrZeroAndZoneSegmentOverride[iSegmentX][iSegmentZ]='..repru(tNearestPlateauOrZeroAndZoneSegmentOverride[iSegmentX][iSegmentZ])..'; tLandZoneBySegment[iSegmentX][iSegmentZ]='..(tLandZoneBySegment[iSegmentX][iSegmentZ] or 'nil')..'; tWaterZoneBySegment[iSegmentX][iSegmentZ]='..(tWaterZoneBySegment[iSegmentX][iSegmentZ] or 'nil')) end
 
     if tNearestPlateauOrZeroAndZoneSegmentOverride[iSegmentX][iSegmentZ] then
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Returning override, which is:'..repru(tNearestPlateauOrZeroAndZoneSegmentOverride[iSegmentX][iSegmentZ])) end
+        local tOverride = tNearestPlateauOrZeroAndZoneSegmentOverride[iSegmentX][iSegmentZ]
+        if bMapLandSetupComplete and bWaterZoneInitialCreation then
+            if not(tClosestZoneSegmentCache[iSegmentX]) then tClosestZoneSegmentCache[iSegmentX] = {} end
+            tClosestZoneSegmentCache[iSegmentX][iSegmentZ] = tOverride
+        end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Returning override, which is:'..repru(tOverride)) end
         M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
-        return tNearestPlateauOrZeroAndZoneSegmentOverride[iSegmentX][iSegmentZ][1], tNearestPlateauOrZeroAndZoneSegmentOverride[iSegmentX][iSegmentZ][2]
+        return tOverride[1], tOverride[2]
     else
         local iPlateau = NavUtils.GetLabel(refPathingTypeHover, GetPositionFromPathingSegments(iSegmentX, iSegmentZ))
         local iLandZone = tLandZoneBySegment[iSegmentX][iSegmentZ]
@@ -898,7 +921,7 @@ function GetClosestPlateauOrZeroAndZoneToPosition(tPosition)
                 for iAdjust = 1, math.min(iMaxLandSegmentX, iMaxLandSegmentZ) do
                     for iXAdjust = -iAdjust, iAdjust, 1 do
                         for iZAdjust = -iAdjust, iAdjust, 1 do
-                            if not(iXAdjust == 0 and iZAdjust == 0) then
+                            if math.abs(iXAdjust) == iAdjust or math.abs(iZAdjust) == iAdjust then
                                 if tLandZoneBySegment[iSegmentX+ iXAdjust][iSegmentZ+ iZAdjust] or tWaterZoneBySegment[iSegmentX+ iXAdjust][iSegmentZ+ iZAdjust] then
                                     local tMidpoint = GetPositionFromPathingSegments(iSegmentX + iXAdjust, iSegmentZ + iZAdjust)
                                     tMidpoint = {math.floor(tMidpoint[1]), tMidpoint[2], math.floor(tMidpoint[3])}
@@ -917,7 +940,12 @@ function GetClosestPlateauOrZeroAndZoneToPosition(tPosition)
                                             end
                                             if (iAltLZOrWZ or 0) > 0 and (iAltPlateau == 0 or tAllPlateaus[iAltPlateau][subrefPlateauLandZones][iAltLZOrWZ]) then
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have adjusted segments which have valid values, iAltLZOrWZ='..iAltLZOrWZ..'; iXAdjust='..iXAdjust..'; iZAdjust='..iZAdjust) end
-                                                tNearestPlateauOrZeroAndZoneSegmentOverride[iSegmentX][iSegmentZ] = {[1] = iAltPlateau, [2] = iAltLZOrWZ}
+                                                local tFound = {[1] = iAltPlateau, [2] = iAltLZOrWZ}
+                                                tNearestPlateauOrZeroAndZoneSegmentOverride[iSegmentX][iSegmentZ] = tFound
+                                                if bMapLandSetupComplete and bWaterZoneInitialCreation then
+                                                    if not(tClosestZoneSegmentCache[iSegmentX]) then tClosestZoneSegmentCache[iSegmentX] = {} end
+                                                    tClosestZoneSegmentCache[iSegmentX][iSegmentZ] = tFound
+                                                end
                                                 M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                                                 return iAltPlateau, iAltLZOrWZ
                                             else
@@ -949,14 +977,18 @@ function GetClosestPlateauOrZeroAndZoneToPosition(tPosition)
         else
             --Have a valid plateau and land or water zone
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have a valid plateau, tLandZoneBySegment='..(tLandZoneBySegment[iSegmentX][iSegmentZ] or 'nil')..'; tWaterZoneBySegment='..(tWaterZoneBySegment[iSegmentX][iSegmentZ] or 'nil')) end
-            if (tLandZoneBySegment[iSegmentX][iSegmentZ] or 0) == 0 then
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
-                return 0, tWaterZoneBySegment[iSegmentX][iSegmentZ]
+            local iResPlateau, iResZone
+            if (iLandZone or 0) == 0 then
+                iResPlateau, iResZone = 0, tWaterZoneBySegment[iSegmentX][iSegmentZ]
             else
-
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
-                return iPlateau, tLandZoneBySegment[iSegmentX][iSegmentZ]
+                iResPlateau, iResZone = iPlateau, iLandZone
             end
+            if bMapLandSetupComplete and bWaterZoneInitialCreation and iResZone then
+                if not(tClosestZoneSegmentCache[iSegmentX]) then tClosestZoneSegmentCache[iSegmentX] = {} end
+                tClosestZoneSegmentCache[iSegmentX][iSegmentZ] = {iResPlateau, iResZone}
+            end
+            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
+            return iResPlateau, iResZone
         end
     end
 end
@@ -976,7 +1008,9 @@ function GetReclaimLocationFromSegment(iReclaimSegmentX, iReclaimSegmentZ)
     --If given the reclaim segment X and Z values, then will convert this into an {x,y,z} position
     --e.g. segment (1,1) will be 0 to ReclaimSegmentSizeX and 0 to ReclaimSegmentSizeZ in size
     --This will return the midpoint of the reclaim segment
-    if tReclaimAreas[iReclaimSegmentX][iReclaimSegmentZ][refReclaimSegmentMidpoint] then return tReclaimAreas[iReclaimSegmentX][iReclaimSegmentZ][refReclaimSegmentMidpoint]
+    local tRow = tReclaimAreas and tReclaimAreas[iReclaimSegmentX]
+    local tSeg = tRow and tRow[iReclaimSegmentZ]
+    if tSeg and tSeg[refReclaimSegmentMidpoint] then return tSeg[refReclaimSegmentMidpoint]
     else
         local iX = math.max(rMapPotentialPlayableArea[1], math.min(rMapPotentialPlayableArea[3], (iReclaimSegmentX - 0.5) * iReclaimSegmentSizeX))
         local iZ = math.max(rMapPotentialPlayableArea[2], math.min(rMapPotentialPlayableArea[4], (iReclaimSegmentZ - 0.5) * iReclaimSegmentSizeZ))
@@ -5899,6 +5933,9 @@ function AddLocationToPlateauExceptions(tLocation, iPlateau, iLandZone)
     if not(tPathingPlateauAndLZOverride[iX]) then tPathingPlateauAndLZOverride[iX] = {} end
     if not(math.floor(iLandZone) == iLandZone) then M28Utilities.ErrorHandler('Land zone isnt rounded', false, true) end
     tPathingPlateauAndLZOverride[iX][iZ] = {iPlateau, iLandZone}
+    if bMapLandSetupComplete and bWaterZoneInitialCreation then
+        InvalidateClosestZoneSegmentCache()
+    end
 end
 
 function ClearTemporarySetupVariables()
@@ -6596,6 +6633,7 @@ function AddSegmentToWaterZone(iPond, iWaterZone, iSegmentX, iSegmentZ)
     table.insert(tPondDetails[iPond][subrefPondWaterZones][iWaterZone][subrefWZSegments], {iSegmentX, iSegmentZ})
     if not(tWaterZoneBySegment[iSegmentX]) then tWaterZoneBySegment[iSegmentX] = {} end
     tWaterZoneBySegment[iSegmentX][iSegmentZ] = iWaterZone
+    InvalidateClosestZoneSegmentCache(iSegmentX, iSegmentZ)
     iTotalWaterZoneRecordedSegmentCount = iTotalWaterZoneRecordedSegmentCount + 1
     tPondDetails[iPond][subrefiRecordedSegmentsInWaterZones] = (tPondDetails[iPond][subrefiRecordedSegmentsInWaterZones] or 0) + 1
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
@@ -8466,19 +8504,6 @@ function RecordMassStorageLocationsForEachWaterZone()
             end
         end
     end
-end
-
-
-function GetReclaimLocationFromSegment(iReclaimSegmentX, iReclaimSegmentZ)
-    --e.g. segment (1,1) will be 0 to ReclaimSegmentSizeX and 0 to ReclaimSegmentSizeZ in size
-    --This will return the midpoint
-    local iX = math.max(rMapPotentialPlayableArea[1], math.min(rMapPotentialPlayableArea[3], (iReclaimSegmentX - 0.5) * iReclaimSegmentSizeX))
-    local iZ = math.max(rMapPotentialPlayableArea[2], math.min(rMapPotentialPlayableArea[4], (iReclaimSegmentZ - 0.5) * iReclaimSegmentSizeZ))
-    return {iX, GetSurfaceHeight(iX, iZ), iZ}
-end
-
-function GetReclaimSegmentsFromLocation(tLocation)
-    return math.ceil(tLocation[1] / iReclaimSegmentSizeX), math.ceil(tLocation[3] / iReclaimSegmentSizeZ)
 end
 
 function ReclaimManager()
