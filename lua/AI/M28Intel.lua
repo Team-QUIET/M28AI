@@ -344,7 +344,6 @@ end
 
 function CalculateIntelConfidence(tLZOrWZTeamData, iTeam)
     local sFunctionRef = 'CalculateIntelConfidence'
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iCurrentTime = GetGameTimeSeconds()
     
@@ -365,7 +364,6 @@ function CalculateIntelConfidence(tLZOrWZTeamData, iTeam)
     -- Clamp to 0-100 range
     iConfidence = math.max(iOmniScore, math.min(100, iConfidence))
     
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iConfidence
 end
 
@@ -426,7 +424,6 @@ end
 function RefreshAllLandZoneIntelConfidence(iTeam)
     local sFunctionRef = 'RefreshAllLandZoneIntelConfidence'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iCurrentTime = GetGameTimeSeconds()
 
@@ -448,14 +445,12 @@ function RefreshAllLandZoneIntelConfidence(iTeam)
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 ---Refresh intel confidence for all water zones for a team
 ---@param iTeam number Team index
 function RefreshAllWaterZoneIntelConfidence(iTeam)
     local sFunctionRef = 'RefreshAllWaterZoneIntelConfidence'
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iCurrentTime = GetGameTimeSeconds()
 
@@ -472,7 +467,6 @@ function RefreshAllWaterZoneIntelConfidence(iTeam)
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 ---Get cached intel confidence for a zone, or calculate if stale
@@ -506,7 +500,6 @@ end
 function GetZonesNeedingArmyScouting(iTeam, iMaxZones)
     local sFunctionRef = 'GetZonesNeedingArmyScouting'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tUrgentZones = {}
     local iCurrentTime = GetGameTimeSeconds()
@@ -558,8 +551,12 @@ function GetZonesNeedingArmyScouting(iTeam, iMaxZones)
         end
     end
 
-    -- Sort by urgency (descending)
-    table.sort(tUrgentZones, function(a, b) return a[3] > b[3] end)
+    -- Sort by urgency (descending) with deterministic zone tie-breaker
+    table.sort(tUrgentZones, function(a, b)
+        if a[3] ~= b[3] then return a[3] > b[3] end
+        if a[1] ~= b[1] then return a[1] < b[1] end
+        return a[2] < b[2]
+    end)
 
     -- Return top N zones
     local tResult = {}
@@ -567,7 +564,6 @@ function GetZonesNeedingArmyScouting(iTeam, iMaxZones)
         table.insert(tResult, tUrgentZones[i])
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tResult
 end
 
@@ -641,7 +637,6 @@ function RequestPriorityScoutingForZone(iPlateau, iLandOrWaterZone, iTeam, iUrge
     iUrgency = iUrgency or 50
     local sFunctionRef = 'RequestPriorityScoutingForZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     -- Store in team data for air scouts to pick up
     if not(M28Team.tTeamData[iTeam][M28Team.reftPriorityScoutZones]) then
@@ -675,7 +670,6 @@ function RequestPriorityScoutingForZone(iPlateau, iLandOrWaterZone, iTeam, iUrge
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 ---Get and clear priority scout zone requests for air scout assignment
@@ -683,7 +677,6 @@ end
 ---@return table Array of zone requests sorted by urgency
 function GetPriorityScoutZoneRequests(iTeam)
     local sFunctionRef = 'GetPriorityScoutZoneRequests'
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tRequests = M28Team.tTeamData[iTeam][M28Team.reftPriorityScoutZones] or {}
     local iCurrentTime = GetGameTimeSeconds()
@@ -715,7 +708,6 @@ function GetPriorityScoutZoneRequests(iTeam)
     -- Store cleaned list back
     M28Team.tTeamData[iTeam][M28Team.reftPriorityScoutZones] = tValidRequests
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tValidRequests
 end
 
@@ -987,7 +979,6 @@ end
 function GetWaterZonesNeedingNavyScouting(iTeam, iMaxZones)
     local sFunctionRef = 'GetWaterZonesNeedingNavyScouting'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tUrgentZones = {}
 
@@ -1039,8 +1030,12 @@ function GetWaterZonesNeedingNavyScouting(iTeam, iMaxZones)
         end
     end
 
-    -- Sort by urgency (descending)
-    table.sort(tUrgentZones, function(a, b) return a[3] > b[3] end)
+    -- Sort by urgency (descending) with deterministic zone tie-breaker
+    table.sort(tUrgentZones, function(a, b)
+        if a[3] ~= b[3] then return a[3] > b[3] end
+        if a[1] ~= b[1] then return a[1] < b[1] end
+        return a[2] < b[2]
+    end)
 
     -- Return top N zones
     local tResult = {}
@@ -1048,7 +1043,6 @@ function GetWaterZonesNeedingNavyScouting(iTeam, iMaxZones)
         table.insert(tResult, tUrgentZones[i])
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tResult
 end
 
@@ -1082,7 +1076,6 @@ iPriorityZoneScoutWeight = 2        -- Priority zones count as this many regular
 function GetZonesNeedingScoutingCount(iTeam)
     local sFunctionRef = 'GetZonesNeedingScoutingCount'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iPriorityZoneCount = 0
     local iLowIntelLandZones = 0
@@ -1139,7 +1132,6 @@ function GetZonesNeedingScoutingCount(iTeam)
             ', WeightedTotal='..iWeightedTotal)
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iWeightedTotal, iPriorityZoneCount, iLowIntelLandZones, iLowIntelWaterZones
 end
 
@@ -1151,7 +1143,6 @@ end
 function GetDesiredAirScoutCount(iTeam, iGameEnderCount)
     local sFunctionRef = 'GetDesiredAirScoutCount'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iWeightedZones = GetZonesNeedingScoutingCount(iTeam)
 
@@ -1170,7 +1161,6 @@ function GetDesiredAirScoutCount(iTeam, iGameEnderCount)
             ' (zones='..iWeightedZones..', gameEnders='..(iGameEnderCount or 0)..')')
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iDesiredScouts
 end
 

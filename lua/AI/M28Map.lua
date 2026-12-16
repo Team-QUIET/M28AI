@@ -17,6 +17,25 @@ local M28ACU = import('/mods/M28AI/lua/AI/M28ACU.lua')
 local M28UnitInfo = import('/mods/M28AI/lua/AI/M28UnitInfo.lua')
 local M28Config = import('/mods/M28AI/lua/M28Config.lua')
 
+_m28Cat = false
+function _m28InitCat()
+    if not(categories) then return nil end
+    local t = {
+        [2] = categories.STRUCTURE - categories.DEFENSE,
+    }
+    if M28UnitInfo and rawget(M28UnitInfo, 'bRefCategoriesReady') then
+        t[1] = categories.HOVER + M28UnitInfo.refCategoryAmphibious
+        t[3] = M28UnitInfo.refCategoryEngineer + categories.COMMAND + categories.SUBCOMMANDER + M28UnitInfo.refCategoryFactory
+        t[4] = M28UnitInfo.refCategoryAirHQ * categories.TECH3
+        t[5] = M28UnitInfo.refCategoryLandHQ * categories.TECH3
+        t[6] = M28UnitInfo.refCategoryAirHQ + M28UnitInfo.refCategoryLandHQ
+        if rawget(M28UnitInfo, 'bRefCategoriesFinalized') then
+            _m28Cat = t
+        end
+    end
+    return t
+end
+
 bPlayableAreaSetup = false
 bUnexploredMap = false --Mapgen map had some sort of 'unexplored' feature which messes up the playable area logic
 bMapLandSetupComplete = false --set to true once have finished setting up map (used to decide how long to wait before starting main aibrain logic)
@@ -649,7 +668,6 @@ end
 function GetPathingOverridePlateauAndLandZone(tPosition, bOptionalShouldBePathable, oOptionalPathingUnit)
     local sFunctionRef = 'GetPathingOverridePlateauAndLandZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -659,7 +677,6 @@ function GetPathingOverridePlateauAndLandZone(tPosition, bOptionalShouldBePathab
         local iZ = math.floor(tPosition[3])
         if tPathingPlateauAndLZOverride[iX][iZ] then
             --if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have a valid override so will return this, override='..repru(tPathingPlateauAndLZOverride[iX][iZ])) end
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             return tPathingPlateauAndLZOverride[iX][iZ][1], tPathingPlateauAndLZOverride[iX][iZ][2]
         end
     end
@@ -672,7 +689,6 @@ function GetPathingOverridePlateauAndLandZone(tPosition, bOptionalShouldBePathab
                     local iZ = math.floor(tPosition[3])
                     if tPathingPlateauAndLZOverride[iX][iZ] then
                         --if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': GetPathingOverridePlateauAndLandZone: Have a valid override after considering plateau override for unit, override='..repru(tPathingPlateauAndLZOverride[iX][iZ])) end
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                         return tPathingPlateauAndLZOverride[iX][iZ][1], tPathingPlateauAndLZOverride[iX][iZ][2]
                     end
                 end
@@ -754,7 +770,6 @@ function GetPathingOverridePlateauAndLandZone(tPosition, bOptionalShouldBePathab
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of function, will return nil') end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return nil, nil
 end
 
@@ -821,7 +836,7 @@ function GetPlateauAndLandZoneReferenceFromPosition(tPosition, bOptionalShouldBe
                 --if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'GetPlateauAndLandZoneReferenceFromPosition: iLandZone after checking for override='..(iLandZone or 'nil')) end
                 if not(iLandZone) and bOptionalShouldBePathable then
                     --Possible explanation - engineer has traveled across water and reached a cliff
-                    if EntityCategoryContains(categories.HOVER + M28UnitInfo.refCategoryAmphibious, oOptionalPathingUnit.UnitId) then
+                    if EntityCategoryContains((_m28Cat and _m28Cat[1] or _m28InitCat and _m28InitCat()[1] or (categories.HOVER + M28UnitInfo.refCategoryAmphibious)), oOptionalPathingUnit.UnitId) then
                         --Do nothing - hopefully unit has orders that it will follow that will resolve this on its own; however update the plateau
                     else
                         --If terrain height is also above map waterhight then have error (as might be units ahve been dropped from transport into water)
@@ -888,7 +903,6 @@ function GetClosestPlateauOrZeroAndZoneToPosition(tPosition)
 
     local sFunctionRef = 'GetClosestPlateauOrZeroAndZoneToPosition'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tPosition='..repru(tPosition)..'; iSegmentX='..(iSegmentX or 'nil')..' iSegmentZ='..(iSegmentZ or 'nil')..'; Is override for this nil='..tostring(tNearestPlateauOrZeroAndZoneSegmentOverride[iSegmentX][iSegmentZ] == nil)..'; GetPositionFromPathingSegments(iSegmentX, iSegmentZ)='..repru(GetPositionFromPathingSegments(iSegmentX, iSegmentZ))..'; Hover nav utils for segment midpoint='..(NavUtils.GetLabel(refPathingTypeHover, GetPositionFromPathingSegments(iSegmentX, iSegmentZ)) or 'nil')..'; Hover nav utils for tPosition='..(NavUtils.GetLabel(refPathingTypeHover, tPosition) or 'nil')..'; tNearestPlateauOrZeroAndZoneSegmentOverride[iSegmentX][iSegmentZ]='..repru(tNearestPlateauOrZeroAndZoneSegmentOverride[iSegmentX][iSegmentZ])..'; tLandZoneBySegment[iSegmentX][iSegmentZ]='..(tLandZoneBySegment[iSegmentX][iSegmentZ] or 'nil')..'; tWaterZoneBySegment[iSegmentX][iSegmentZ]='..(tWaterZoneBySegment[iSegmentX][iSegmentZ] or 'nil')) end
 
@@ -899,7 +913,6 @@ function GetClosestPlateauOrZeroAndZoneToPosition(tPosition)
             tClosestZoneSegmentCache[iSegmentX][iSegmentZ] = tOverride
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Returning override, which is:'..repru(tOverride)) end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return tOverride[1], tOverride[2]
     else
         local iPlateau = NavUtils.GetLabel(refPathingTypeHover, GetPositionFromPathingSegments(iSegmentX, iSegmentZ))
@@ -927,7 +940,6 @@ function GetClosestPlateauOrZeroAndZoneToPosition(tPosition)
                                     tMidpoint = {math.floor(tMidpoint[1]), tMidpoint[2], math.floor(tMidpoint[3])}
                                     if tPathingPlateauAndLZOverride[tMidpoint[1]][tMidpoint[3]][2] then
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We already recorded an override for this position') end
-                                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                                         return tPathingPlateauAndLZOverride[tMidpoint[1]][tMidpoint[3]][1], tPathingPlateauAndLZOverride[tMidpoint[1]][tMidpoint[3]][2]
                                     else
                                         iAltPlateau = NavUtils.GetLabel(refPathingTypeHover, tMidpoint)
@@ -946,7 +958,6 @@ function GetClosestPlateauOrZeroAndZoneToPosition(tPosition)
                                                     if not(tClosestZoneSegmentCache[iSegmentX]) then tClosestZoneSegmentCache[iSegmentX] = {} end
                                                     tClosestZoneSegmentCache[iSegmentX][iSegmentZ] = tFound
                                                 end
-                                                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                                                 return iAltPlateau, iAltLZOrWZ
                                             else
                                                 --Redundancy
@@ -987,7 +998,6 @@ function GetClosestPlateauOrZeroAndZoneToPosition(tPosition)
                 if not(tClosestZoneSegmentCache[iSegmentX]) then tClosestZoneSegmentCache[iSegmentX] = {} end
                 tClosestZoneSegmentCache[iSegmentX][iSegmentZ] = {iResPlateau, iResZone}
             end
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             return iResPlateau, iResZone
         end
     end
@@ -1022,7 +1032,6 @@ function SetupPlayableAreaAndSegmentSizes(rCampaignPlayableAreaOverride)
     --Sets up key values needed to divide the map up into segments (small squares) for both land zone segments and reclaim segments - should be called as one of the first pieces of code
     local sFunctionRef = 'SetupPlayableAreaAndSegmentSizes'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to set playable area at time='..GetGameTimeSeconds()..'; ScenarioInfo.MapData.PlayableRect='..repru(ScenarioInfo.MapData.PlayableRect)..'; bMapLandSetupComplete='..tostring(bMapLandSetupComplete or false)..'; bIsCampaignMap='..tostring(bIsCampaignMap or false)..'; rCampaignPlayableAreaOverride='..repru(rCampaignPlayableAreaOverride)..'; Sync.NewPlayableArea='..repru(Sync.NewPlayableArea)..'; bPlayableAreaSetup='..tostring(bPlayableAreaSetup)..'; ScenarioInfo='..reprs(ScenarioInfo)..'; MapData='..repru(ScenarioInfo.MapData)..'; OffMapAreas='..repru(ScenarioInfo.OffMapAreas)..'; ScenarioInfo.name='..(ScenarioInfo.name or 'nil')..'; bPlayableAreaSetup='..tostring(bPlayableAreaSetup)..'; bIsCampaignMap='..tostring(bIsCampaignMap)..'; ScenarioInfo.type='..(ScenarioInfo.type or 'nil')..'; ScenarioInfo.name='..(ScenarioInfo.name or 'nil')..'; Does this contain neroxis='..tostring(string.find('neroxis_map_generator', ScenarioInfo.name))..'; string.len='..string.len(ScenarioInfo.name)..'; string.sub='..string.sub(ScenarioInfo.name, 1, 21)..'; is string.sub neroxis='..tostring(string.sub(ScenarioInfo.name, 1, 21) == 'neroxis_map_generator')) end
     if not(bPlayableAreaSetup) then
         --Check if this is an unexplored map type
@@ -1110,7 +1119,6 @@ function SetupPlayableAreaAndSegmentSizes(rCampaignPlayableAreaOverride)
     end
     bPlayableAreaSetup = true
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, rMapPotentialPlayableArea='..repru(rMapPotentialPlayableArea)..'; actual playable area='..repru(rMapPlayableArea)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 
@@ -1130,7 +1138,6 @@ local function RecordMexForPathingGroup(bCallingAgainForMexFreeMap)
     --e.g. after running this, can use tMexByPathingAndGrouping[sPathing][iPathingGroup] where sPathing is the refPathingType variable, and ipathingGroup is the NavUtils.GetLabel(sPathing, tLocation) reference
     local sFunctionRef = 'RecordMexForPathingGroup'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to record mexes for each pathing group. MassPoints='..repru(tMassPoints)) end
     local tsPathingTypes = {refPathingTypeHover, refPathingTypeNavy, refPathingTypeLand}
     local iCurResourceGroup
@@ -1237,7 +1244,7 @@ local function RecordMexForPathingGroup(bCallingAgainForMexFreeMap)
     end
     if bHadInvalidMex then
         local iBaseSegmentX, iBaseSegmentZ, iDistAdjust, iPossiblePlateau, iPossibleIsland, iPossiblePond, bFoundAlternative
-        function ConsiderAltLocation(iCurMex, tAltLocation, tMexLocation)
+        local function ConsiderAltLocation(iCurMex, tAltLocation, tMexLocation)
             iPossiblePlateau = NavUtils.GetTerrainLabel(refPathingTypeHover, tAltLocation)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tAltLocation='..repru(tAltLocation)..'; iPossiblePlateau='..(iPossiblePlateau or 'nil')) end
             if iPossiblePlateau then
@@ -1317,7 +1324,6 @@ local function RecordMexForPathingGroup(bCallingAgainForMexFreeMap)
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..'; tMexByPathingAndGrouping='..repru(tMexByPathingAndGrouping)..'; tMexPathingLabelOverride='..repru(tMexPathingLabelOverride)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordMexlessPlateau(iPlateau)
@@ -1333,7 +1339,6 @@ local function RecordAllPlateaus()
 
     local sFunctionRef = 'RecordAllPlateaus'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iCurPlateauMex
     local iMinSegmentX, iMinSegmentZ, iMaxSegmentX, iMaxSegmentZ, iCurSegmentGroup
@@ -1499,7 +1504,6 @@ local function RecordAllPlateaus()
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, listing tAllPlateaus='..repru(tAllPlateaus)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordPlateauReclaimSegmentsMidpointAndRadius(iPlateau, sPathing, tSegmentPositionMin, tSegmentPositionMax)
@@ -1538,7 +1542,6 @@ local function AddNewLandZoneReferenceToPlateau(iPlateau)
     --To get the land zone created by this immediately after it is created, use iLandZone = tAllPlateaus[iPlateau][subrefLandZoneCount]
     local sFunctionRef = 'AddNewLandZoneReferenceToPlateau'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -1576,7 +1579,6 @@ local function AddNewLandZoneReferenceToPlateau(iPlateau)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'Time='..GetGameTimeSeconds()..'; Finished setting up variables for iPlateau='..iPlateau..'; iLandZone='..iLandZone) end
 
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 
@@ -1616,7 +1618,6 @@ end
 local function ReorderLandZoneSegmentsForEachPlateau()
     local sFunctionRef = 'ReorderLandZoneSegmentsForEachPlateau'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Updates tAllPlateaus[iPlateau][subrefPlateauLandZones][iLandZone][subrefLZSegments] so it is sorted based on the distance to the middle of the zone
     local iMidSegmentX, iMidSegmentZ
@@ -1642,7 +1643,6 @@ local function ReorderLandZoneSegmentsForEachPlateau()
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished sorting for iPlateau='..iPlateau..'; iLandZone='..iLandZone..'; Segments after sorting='..repru(tLZSubtable[subrefLZSegments])) end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 
@@ -1653,7 +1653,6 @@ local function CreateNewLandZoneAtSegment(iBaseSegmentX, iBaseSegmentZ, iOptiona
     --iBaseSegmentX and Z are the land segment X and Z references
     local sFunctionRef = 'CreateNewLandZoneAtSegment'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --First check we dont have a zone assigned already (redundancy)
     if not(tLandZoneBySegment[iBaseSegmentX][iBaseSegmentZ]) then
@@ -1676,7 +1675,6 @@ local function CreateNewLandZoneAtSegment(iBaseSegmentX, iBaseSegmentZ, iOptiona
     else
         M28Utilities.ErrorHandler('Trying to create a new zone for base segment '..iBaseSegmentX..'-'..iBaseSegmentZ..' when it already has a land zone assigned '..tLandZoneBySegment[iBaseSegmentX][iBaseSegmentZ])
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 ---@param iPlateau number
@@ -1692,7 +1690,6 @@ local function AddMexToLandZone(iPlateau, iOptionalLandZone, iPlateauMexRef, tTe
 
     local sFunctionRef = 'AddMexToLandZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -1764,13 +1761,11 @@ local function AddMexToLandZone(iPlateau, iOptionalLandZone, iPlateauMexRef, tTe
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 local function AddMexToWaterZone(iPond, iWaterZone, tMex)
     local sFunctionRef = 'AddMexToWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Add the mex to this water zone
     local bAlreadyRecorded = false --(expect to be the case every time, but were getting issues with the same location appearing multiple itmes in unbuilt locations so adding as redundancy)
@@ -1815,7 +1810,6 @@ local function AddMexToWaterZone(iPond, iWaterZone, tMex)
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 ---@param sResourceType string
@@ -1827,7 +1821,6 @@ function RecordResourcePoint(sResourceType,x,y,z,size)
     --Whenever a resource location is created in the map, this is called, and will record the resource location into a table of mex points (tMassPoints) and hydro points (tHydroPoints) for referencing in later code
     local sFunctionRef = 'RecordResourcePoint'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': sResourceType='..sResourceType..'; x='..x..'; y='..y..'; z='..z..'; size='..repru(size)..'; Mass count pre update='..table.getn(tMassPoints)..'; Hydro points pre update='..table.getn(tHydroPoints)) end
 
     local bAlreadyRecorded = false
@@ -1863,7 +1856,6 @@ function RecordResourcePoint(sResourceType,x,y,z,size)
         LOG(sFunctionRef..': Mex position=X'..x..'Z'..z)
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of hook; Mass points post update='..table.getn(tMassPoints)..'; Hydro poitns post update='..table.getn(tHydroPoints)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 local function AssignTempSegmentsWithDistance()
@@ -1874,7 +1866,6 @@ local function AssignTempSegmentsWithDistance()
 
     local sFunctionRef = 'AssignTempSegmentsWithDistance'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
     local iLowestDistance
@@ -1913,7 +1904,6 @@ local function AssignTempSegmentsWithDistance()
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function AssignSegmentsNearMexesToLandZones()
@@ -1922,7 +1912,6 @@ function AssignSegmentsNearMexesToLandZones()
     --The below works on a segment by segment basis, so has issues where our segments are larger than the segments used by navmesh (since unpathable locations appear pathable), so uses a workaround of requiring the two segments to be pathable in a straight line between each other at a more granular level of detail
     local sFunctionRef = 'AssignSegmentsNearMexesToLandZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Polar depression for debugging
 
@@ -1939,7 +1928,7 @@ function AssignSegmentsNearMexesToLandZones()
     end--]]
 
 
-    function GetNeighbours(iSegmentX, iSegmentZ, tBasePosition)
+    local function GetNeighbours(iSegmentX, iSegmentZ, tBasePosition)
         --Get the adjacent segments to iSegmentX and Z, and the position of these adjacent segments (ntoe this is slightly different from the segment midpoint as it is based on tBasePosition for simplicity)
         local tTableBeforePositions = {{iSegmentX - 1, iSegmentZ, {{tBasePosition[1] - 1, 0, tBasePosition[3]}}}, {iSegmentX, iSegmentZ - 1, {{tBasePosition[1], 0, tBasePosition[3] - 1}}}, {iSegmentX, iSegmentZ + 1, {{tBasePosition[1], 0, tBasePosition[3] + 1}}}, {iSegmentX + 1, iSegmentZ, {{tBasePosition[1] + 1, 0, tBasePosition[3]}}}}
         if iLandZoneSegmentSize > 1 then
@@ -2161,7 +2150,6 @@ function AssignSegmentsNearMexesToLandZones()
     end
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'End of code') end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 ---@param iBaseSegmentX number
@@ -2178,7 +2166,6 @@ local function RecordTemporaryTravelDistanceForBaseSegment(iBaseSegmentX, iBaseS
     --bUseRoughPathingDistance - will rely on the default FAF pathfinding distance rather than manually recalculating all the distance values (runs quicker, but less accurate)
     local sFunctionRef = 'RecordTemporaryTravelDistanceForBaseSegment'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tCurPosition
     local iCurZone, iCurTravelDist
@@ -2189,7 +2176,7 @@ local function RecordTemporaryTravelDistanceForBaseSegment(iBaseSegmentX, iBaseS
     local iAbortThreshold --This is used so we can stop looking through nearby segments if we find one that is likely to be the closest we will find
 
     --Below sub-function will consider the segment iCurSegmentX-iCurSegmentZ, if it has a land zone assigned then will check how far it is to the base segment and if it satisfies the requirements then will record in the temporary table of distances
-    function CheckAndRecordTemporaryDistanceForCurSegment(iCurSegmentX, iCurSegmentZ)
+    local function CheckAndRecordTemporaryDistanceForCurSegment(iCurSegmentX, iCurSegmentZ)
         --Does the segment have a land zone assigned, and we haven't just assigned it in this loop?
         if bDebugMessages == true then
             LOG(sFunctionRef..': Considering curSegmentX-z='..iCurSegmentX..'-'..iCurSegmentZ..'; Will note if we have a landzone for this')
@@ -2261,7 +2248,6 @@ local function RecordTemporaryTravelDistanceForBaseSegment(iBaseSegmentX, iBaseS
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finsihed recording if we have any nearby zones that can path here, tTempZoneTravelDistanceBySegment for base segment '..iBaseSegmentX..'-'..iBaseSegmentZ..'='..repru(tTempZoneTravelDistanceBySegment[iBaseSegmentX][iBaseSegmentZ])..'; bAbort='..tostring(bAbort)) end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 ---@param iBaseSegmentX number
@@ -2273,7 +2259,6 @@ local function AssignNearbySegmentsToSameLandZone(iBaseSegmentX, iBaseSegmentZ, 
     --Cycles through every segment within iSegmentSearchRange of the base segment X-Z value, and if the pathing distance is within the distance cap iDistanceCap then will assign it to the same land zone as the base segment X and Z
     local sFunctionRef = 'AssignNearbySegmentsToSameLandZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iLandZone = tLandZoneBySegment[iBaseSegmentX][iBaseSegmentZ]
     local iCurTravelDist
@@ -2290,7 +2275,6 @@ local function AssignNearbySegmentsToSameLandZone(iBaseSegmentX, iBaseSegmentZ, 
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 local function AssignRemainingSegmentsToLandZones()
@@ -2298,7 +2282,6 @@ local function AssignRemainingSegmentsToLandZones()
     --then cycles through every segment on the map and if it has no land zone assigns it to the nearest existing land zone
     local sFunctionRef = 'AssignRemainingSegmentsToLandZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --rMapPotentialPlayableArea = {0,0, 256, 256} --{x1,z1, x2,z2}
     local iLandPathingGroupWanted
@@ -2330,7 +2313,7 @@ local function AssignRemainingSegmentsToLandZones()
     local iNearbyAssignmentSegmentRange = math.min(iMaxSegmentSearchDistance, math.ceil(iMaxSegmentSearchDistance * 0.5) + 1)
     local tiLZEntryByNavUtilsRef = {}
 
-    function GetNeighbours(iSegmentX, iSegmentZ, tBasePosition)
+    local function GetNeighbours(iSegmentX, iSegmentZ, tBasePosition)
         local tTableBeforePositions = {{iSegmentX - 1, iSegmentZ, {{tBasePosition[1] - 1, 0, tBasePosition[3]}}}, {iSegmentX, iSegmentZ - 1, {{tBasePosition[1], 0, tBasePosition[3] - 1}}}, {iSegmentX, iSegmentZ + 1, {{tBasePosition[1], 0, tBasePosition[3] + 1}}}, {iSegmentX + 1, iSegmentZ, {{tBasePosition[1] + 1, 0, tBasePosition[3]}}}}
         if iLandZoneSegmentSize > 1 then
             for iEntry, tSubtable in tTableBeforePositions do
@@ -2353,7 +2336,7 @@ local function AssignRemainingSegmentsToLandZones()
     end
 
     --Subfunction that checks nearby segments that we can path to with a land zone already assigned, and if there are none then creates a new land zone for the base position and assigns segments near it to the same land zone
-    function CheckForNearbyZonesAndCreateNewZoneIfNeeded(iBaseSegmentX, iBaseSegmentZ, iBasePositionX, iBasePositionZ, iMaxSearchCycle, iCopyZoneThreshold, bTryHardToFindExistingZone)
+    local function CheckForNearbyZonesAndCreateNewZoneIfNeeded(iBaseSegmentX, iBaseSegmentZ, iBasePositionX, iBasePositionZ, iMaxSearchCycle, iCopyZoneThreshold, bTryHardToFindExistingZone)
         --iCopyZoneThreshold - if come across segments with valid existing zone before this threshold is reached in the iSearchCount loop then will set everything to that zone
             --bTryHardToFindExistingZone - used for remaining segments that have no zone - want to avoid creating lots of 1 segment sized zones, so this is intended to try and search further than normal for an existing zone to join
         if not(tLandZoneBySegment[iBaseSegmentX]) or not(tLandZoneBySegment[iBaseSegmentX][iBaseSegmentZ]) then
@@ -2679,7 +2662,6 @@ local function AssignRemainingSegmentsToLandZones()
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished redundancy of checking every segment has a land zone if it is land pathable, system time='..GetSystemTimeSecondsOnlyForProfileUse()) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 
@@ -2688,7 +2670,6 @@ local function AssignMexesALandZone()
 
     local sFunctionRef = 'AssignMexesALandZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Key config values
     local iNearbyMexRange --Initially mexes will be grouped together based on this, i.e. will assign mexes within this distance of each other to the same land zone
@@ -2721,7 +2702,7 @@ local function AssignMexesALandZone()
     if M28Utilities.IsTableEmpty(tMexPathingLabelOverride) == false then bHaveLabelOverrides = true end
 
     --Subfunction - if we have a mex to assign to a land zone then this subfunction should be called to check for any nearby mexes without a zone and assign these to the same zone
-    function AddNearbyMexesToLandZone(iPlateau, iCurLandZone, tMex, iRecursiveCount, iCurMex)
+    local function AddNearbyMexesToLandZone(iPlateau, iCurLandZone, tMex, iRecursiveCount, iCurMex)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding nearby mexes to land zone, iPlateau='..(iPlateau or 'nil')..'; iCurLandZone='..(iCurLandZone or 'nil')..'; tMex='..repru(tMex)..'; iRecursiveCount='..(iRecursiveCount or 'nil')..'; Hover terrain label for tMex='..(NavUtils.GetTerrainLabel(refPathingTypeHover, tMex) or 'nil')) end
 
         local iLandGroupWanted
@@ -3240,21 +3221,19 @@ local function AssignMexesALandZone()
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function DrawSpecificPlateauLandZones(iPlateau)
     --For debug use - will draw each land zone in a plateau in a different colour to allow a visual check of how land zones have been created
     local sFunctionRef = 'DrawSpecificPlateauLandZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Create fixed colours per ref
     local iUniqueColourCount = 30
     local tColourTable = M28Utilities.GenerateUniqueColourTable(iUniqueColourCount)
 
     --Subfunction which assigns a unique colour to each land zone
-    function GetColourFromLandZoneNumber(iLandZoneRef)
+    local function GetColourFromLandZoneNumber(iLandZoneRef)
         local iColour = iLandZoneRef
         while iColour >= iUniqueColourCount do
             iColour = iColour - iUniqueColourCount
@@ -3272,7 +3251,6 @@ function DrawSpecificPlateauLandZones(iPlateau)
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function DrawSpecificLandZone(iPlateau, iLandZone, iColour)
@@ -3309,14 +3287,13 @@ function DrawLandZones()
     --For debug use - will draw each land zone in a plateau in a different colour to allow a visual check of how land zones have been created.  Can be called part-way through the process (e.g. to show land zones after the initial mex creation and nearby areas)
     local sFunctionRef = 'DrawLandZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Create fixed colours per ref
     local iUniqueColourCount = 30
     local tColourTable = M28Utilities.GenerateUniqueColourTable(iUniqueColourCount)
 
     --Subfunction which assigns a unique colour to each land zone
-    function GetColourFromLandZoneNumber(iLandZoneRef)
+    local function GetColourFromLandZoneNumber(iLandZoneRef)
         local iColour = iLandZoneRef
         while iColour >= iUniqueColourCount do
             iColour = iColour - iUniqueColourCount
@@ -3340,13 +3317,11 @@ function DrawLandZones()
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordMidpointAndOtherDataForZone(iPlateau, iZone, tLZData, tOptionalStartPositionsInZone)
     local sFunctionRef = 'RecordMidpointAndOtherDataForZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -3581,7 +3556,6 @@ function RecordMidpointAndOtherDataForZone(iPlateau, iZone, tLZData, tOptionalSt
         M28Utilities.DrawLocation(tLZData[subrefMidpoint], iColour, 1000)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Midpoint after adjustment for iPlateau='..iPlateau..' and zone='..iZone..' = '..repru(tLZData[subrefMidpoint])..'; iBaseIslandWanted='..(iBaseIslandWanted or 'nil')..'; NavUtils result for label='..(NavUtils.GetLabel(refPathingTypeAmphibious, tLZData[subrefMidpoint]) or 'nil')..'; Land terrain label for midpoint='..(NavUtils.GetLabel(refPathingTypeLand, tLZData[subrefMidpoint]) or 'nil')) end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 local function RecordLandZoneMidpointAndUnbuiltMexes()
@@ -3589,7 +3563,6 @@ local function RecordLandZoneMidpointAndUnbuiltMexes()
     --Also records which mexes can be built on initially
     local sFunctionRef = 'RecordLandZoneMidpointAndUnbuiltMexes'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tiStartPointsByPlateauAndZone = {}
     local iCurPlateau, iCurLandZone
@@ -3611,7 +3584,6 @@ local function RecordLandZoneMidpointAndUnbuiltMexes()
             RecordMidpointAndOtherDataForZone(iPlateau, iZone, tLZData, tiStartPointsByPlateauAndZone[iPlateau][iZone])
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordHydroInLandZone(tHydro, iPlateau, iLandZone, bNearStartPosition)
@@ -3631,7 +3603,6 @@ local function RecordAllHydroInLandZones()
     --Updates land zone data to include details of any hydro locations in the land zone
     local sFunctionRef = 'RecordAllHydroInLandZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if M28Utilities.IsTableEmpty(tHydroPoints) == false then
         local iPlateau, iLandZone
@@ -3660,14 +3631,12 @@ local function RecordAllHydroInLandZones()
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 local function RecordHydroInWaterZones()
     --Updates land zone data to include details of any hydro locations in the land zone
     local sFunctionRef = 'RecordHydroInWaterZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if M28Utilities.IsTableEmpty(tHydroPoints) == false then
         local iWaterZone
@@ -3700,14 +3669,12 @@ local function RecordHydroInWaterZones()
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordAdjacentLandZones()
     --Cycles through each land zone and identifies adjacent land zones
     local sFunctionRef = 'RecordAdjacentLandZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tiSegmentAdjust = {{-1,0}, {-1, -1}, {-1, 1}, {0, -1}, {0, 1}, {1, -1}, {1, 0}, {1,1}}
     local tiBorderSegmentAdjust = {}
@@ -3738,7 +3705,7 @@ function RecordAdjacentLandZones()
     local iIslandRefWanted
     local bHaveBorderSegment
 
-    function ConsiderAdjustmentSegment(iPlateau, iLandZone, iAltSegX, iAltSegZ)
+    local function ConsiderAdjustmentSegment(iPlateau, iLandZone, iAltSegX, iAltSegZ)
 
         iAltLandZone = tLandZoneBySegment[iAltSegX][iAltSegZ]
         if iAltLandZone and not(iAltLandZone == iLandZone) then
@@ -3803,14 +3770,12 @@ function RecordAdjacentLandZones()
 
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordAdjacentWaterZones()
     --Cycles through each water zone and identifies adjacent water zones
     local sFunctionRef = 'RecordAdjacentWaterZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tiSegmentAdjust = {{-1,0}, {-1, -1}, {-1, 1}, {0, -1}, {0, 1}, {1, -1}, {1, 0}, {1,1}}
     local iAltWaterZone
@@ -3851,13 +3816,11 @@ function RecordAdjacentWaterZones()
 
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function ConsiderAddingTargetLandZoneToDistanceFromBaseTable(iPlateau, iStartLandZone, iTargetLandZone, tStart, bWillUpdateLZEntryRefLater)
     local sFunctionRef = 'ConsiderAddingTargetLandZoneToDistanceFromBaseTable'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Have we not already considered this?
     if not(tbTempConsideredLandPathingForLZ[iPlateau][iStartLandZone][iTargetLandZone]) then
@@ -3970,13 +3933,11 @@ function ConsiderAddingTargetLandZoneToDistanceFromBaseTable(iPlateau, iStartLan
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have just finished updating pathing entry refs, iStartLandZone='..iStartLandZone..'; iTargetLandZone='..iTargetLandZone..'; subrefLZPathingToOtherLandZones for start='..repru(tAllPlateaus[iPlateau][subrefPlateauLandZones][iStartLandZone][subrefLZPathingToOtherLZEntryRef])..'; Same for target='..repru(repru(tAllPlateaus[iPlateau][subrefPlateauLandZones][iTargetLandZone][subrefLZPathingToOtherLZEntryRef]))..'; repru of pathing to other zones for start zone='..repru(repru(tAllPlateaus[iPlateau][subrefPlateauLandZones][iStartLandZone][subrefLZPathingToOtherLandZones]))) end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 local function RecordMaxAdjacencyTravelDistance()
     local sFunctionRef = 'RecordMaxAdjacencyTravelDistance'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iMaxAdjacentDistance
     for iPlateau, tPlateauSubtable in tAllPlateaus do
@@ -3991,13 +3952,11 @@ local function RecordMaxAdjacencyTravelDistance()
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function UpdateLZPathingEntryReferences(iPlateau, iLandZone)
     local sFunctionRef = 'UpdateLZPathingEntryReferences'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
     local tLZData = tAllPlateaus[iPlateau][subrefPlateauLandZones][iLandZone]
@@ -4009,7 +3968,6 @@ function UpdateLZPathingEntryReferences(iPlateau, iLandZone)
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code for iPlateau '..iPlateau..'; iLandZone '..iLandZone..'; Is table of pathing to other land zones empty='..tostring(M28Utilities.IsTableEmpty(tLZData[subrefLZPathingToOtherLandZones]))..'; Pathing entry ref repru='..repru(tLZData[subrefLZPathingToOtherLZEntryRef])..'; repru of pathing to other zones='..repru(tLZData[subrefLZPathingToOtherLandZones])) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 local function RecordPathingBetweenZones()
@@ -4018,7 +3976,6 @@ local function RecordPathingBetweenZones()
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
 
     WaitTicks(1) --To ensure all brains will be setup
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     RecordLandZonePathingToOtherLandZonesInSamePlateau()
     for iCurPlateau, tPlateauSubtable in tAllPlateaus do
         --[[for iCurLandZone, tLandZoneInfo in tPlateauSubtable[subrefPlateauLandZones] do
@@ -4090,7 +4047,6 @@ for iCurPlateau, tPlateauSubtable in tAllPlateaus do
         end
     end
 end--]]
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 local function RecordTravelDistBetweenZonesOverTime()
@@ -4098,7 +4054,6 @@ local function RecordTravelDistBetweenZonesOverTime()
     local sFunctionRef = 'RecordTravelDistBetweenZonesOverTime'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
     WaitTicks(1)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     local iCurCount = 0
     for iPlateau, tPlateauSubtable in tAllPlateaus do
         for iStartLZ, tLandZoneInfo in tPlateauSubtable[subrefPlateauLandZones] do
@@ -4109,9 +4064,7 @@ local function RecordTravelDistBetweenZonesOverTime()
                     iCurCount = iCurCount + 1
                     if iCurCount >= 10 then
                         iCurCount = 0
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                         WaitTicks(1)
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                     end
 
                     GetTravelDistanceBetweenLandZones(iPlateau, iStartLZ, iEndLZ)
@@ -4119,18 +4072,14 @@ local function RecordTravelDistBetweenZonesOverTime()
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function DelayedConsiderationOfWhetherToIgnoreEnemyBase(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, iDelayInSeconds)
     local sFunctionRef = 'DelayedConsiderationOfWhetherToIgnoreEnemyBase'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if not(tLZTeamData['DelayedConsiderNearestEnemyCheck']) then
         tLZTeamData['DelayedConsiderNearestEnemyCheck'] = true
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         WaitSeconds(iDelayInSeconds)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         tLZTeamData['DelayedConsiderNearestEnemyCheck'] = false
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..'; Time='..GetGameTimeSeconds()..'; iDelayInSeconds='..iDelayInSeconds..'; Mod dist%='..tLZTeamData[refiModDistancePercent]..'; Enemy mass='..(tLZTeamData[subrefThreatEnemyStructureTotalMass] or 0)..'; SValue='..tLZTeamData[subrefLZSValue]..'; Ally combat='..tLZTeamData[subrefLZTThreatAllyCombatTotal]..'; Enemy combat='..tLZTeamData[subrefTThreatEnemyCombatTotal]..'; Time since last update='..GetGameTimeSeconds() - (tLZTeamData[subrefiTimeOfLastEnemyUnitPosUpdate] or 0)) end
         if tLZTeamData[refiModDistancePercent] == 1 then
@@ -4142,41 +4091,30 @@ function DelayedConsiderationOfWhetherToIgnoreEnemyBase(tLZData, tLZTeamData, iT
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function DelayedConsiderationOfWhetherToIgnoreFriendlyBase(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, iDelayInSeconds)
     local sFunctionRef = 'DelayedConsiderationOfWhetherToIgnoreFriendlyBase'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if not(tLZTeamData['DelayedConsiderNearestFriendlyCheck']) then
         tLZTeamData['DelayedConsiderNearestFriendlyCheck'] = true
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         WaitSeconds(iDelayInSeconds)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         tLZTeamData['DelayedConsiderNearestFriendlyCheck'] = false
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..'; Time='..GetGameTimeSeconds()..'; iDelayInSeconds='..iDelayInSeconds..'; Mod dist%='..tLZTeamData[refiModDistancePercent]..'; S Value='..(tLZTeamData[subrefLZSValue] or 0)..'; Ally combat='..tLZTeamData[subrefLZTThreatAllyCombatTotal]..'; Enemy combat='..tLZTeamData[subrefTThreatEnemyCombatTotal]..'; Factories in zone='..M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryFactory)..'; Time since last update of enemy positions='..GetGameTimeSeconds() - (tLZTeamData[subrefiTimeOfLastEnemyUnitPosUpdate] or 0)) end
         local iConstructedFactories = M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryFactory)
         if iConstructedFactories == 0 and GetGameTimeSeconds() >= 180 then
             if tLZTeamData[subrefLZTThreatAllyCombatTotal] <= tLZTeamData[subrefTThreatEnemyCombatTotal] or (tLZTeamData[subrefThreatEnemyStructureTotalMass] or 0) > 30 and tLZTeamData[subrefMexCountByTech][1] + tLZTeamData[subrefMexCountByTech][2] + tLZTeamData[subrefMexCountByTech][3] < math.min(tLZData[subrefLZOrWZMexCount], 2)  then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will update closest ally and enemy and closest friendlybase in particular') end
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 RecordClosestAllyAndEnemyBaseForEachLandZone(iTeam, false, true)
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
             else
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will call delayed consideration again1') end
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 DelayedConsiderationOfWhetherToIgnoreFriendlyBase(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, math.min(30, iDelayInSeconds + 5))
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
             end
         elseif M28Team.tTeamData[iTeam][M28Team.subrefiOrigM28BrainCount] > M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] then --redundancy (have this condition earlier as well)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will call delayed consideration again2') end
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             DelayedConsiderationOfWhetherToIgnoreFriendlyBase(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, math.min(30, iDelayInSeconds + 5))
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 local function IsInPlayableArea(tLocation)
@@ -4189,12 +4127,9 @@ end
 function RecordClosestAllyAndEnemyBaseForEachLandZone(iTeam, bOnlyCheckIfEnemyBaseToIgnore, bOnlyCheckIfFriendlyBaseToIgnore)
     local sFunctionRef = 'RecordClosestAllyAndEnemyBaseForEachLandZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     while not(bMapLandSetupComplete) or not(bWaterZoneInitialCreation) do
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         WaitTicks(1)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if GetGameTimeSeconds() >= 5 and ((bMapLandSetupComplete and (M28Utilities.bFAFActive or GetGameTimeSeconds() >= 6)) or GetGameTimeSeconds() >= 10) then
             M28Utilities.ErrorHandler('Have been waiting too long for map setup to complete')
             break
@@ -4245,7 +4180,6 @@ function RecordClosestAllyAndEnemyBaseForEachLandZone(iTeam, bOnlyCheckIfEnemyBa
     end
     if bOnlyCheckIfEnemyBaseToIgnore and M28Utilities.IsTableEmpty(toIgnoredEnemyBrains) and bNearestEnemyBaseLZSetupComplete then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will abort as no brains to ignore') end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return nil
     end
 
@@ -4398,7 +4332,6 @@ function RecordClosestAllyAndEnemyBaseForEachLandZone(iTeam, bOnlyCheckIfEnemyBa
         end
     end
     bNearestEnemyBaseLZSetupComplete = true
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GetLandZoneEconomicExposure(tZone, tTeamZone, iPlateau, iTeam)
@@ -4492,7 +4425,7 @@ function CalculateZoneValue(iPlateau, iLandZone, iTeam)
     local tData = tZone[subrefLZTeamData][iTeam]
     local iValue = 0
     for _, oEnemy in tData[subrefTEnemyUnits] or {} do
-        if M28UnitInfo.IsUnitValid(oEnemy) and EntityCategoryContains(categories.STRUCTURE - categories.DEFENSE, oEnemy.UnitId) then
+        if M28UnitInfo.IsUnitValid(oEnemy) and EntityCategoryContains((_m28Cat and _m28Cat[2] or _m28InitCat and _m28InitCat()[2] or (categories.STRUCTURE - categories.DEFENSE)), oEnemy.UnitId) then
             iValue = iValue + M28UnitInfo.GetUnitMassCost(oEnemy)
         end
     end
@@ -4504,15 +4437,12 @@ end
 function RecordClosestAllyAndEnemyBaseForEachWaterZone(iTeam, bDontInitializeWZLogic)
     local sFunctionRef = 'RecordClosestAllyAndEnemyBaseForEachWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     --bDontInitializeWZLogic - set to true if we arent calling this at the start of the game but just want to update the closest ally and enemy base
 
     if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
 
         while not(bWaterZoneInitialCreation) do
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             WaitTicks(1)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
             if GetGameTimeSeconds() >= 5 and (M28Utilities.bFAFActive or GetGameTimeSeconds() >= 6) then
                 M28Utilities.ErrorHandler('Have been waiting too long for map setup to complete')
                 break
@@ -4637,7 +4567,6 @@ function RecordClosestAllyAndEnemyBaseForEachWaterZone(iTeam, bDontInitializeWZL
     else
         M28Utilities.ErrorHandler('No M28 active brain')
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function ReturnNthValidLocationInSameLandZoneClosestToTarget(iPlateau, iLandZoneWanted, tStartLZData, tTargetDestination, iDistanceInterval, iNthEntryWanted, iMaxDistance)
@@ -4706,7 +4635,6 @@ end
 function ReorderPathBasedOnAngleToFirstEntry(tUnorderedPatrolPaths, tFirstPointInPath, bAddFirstPoint)
     local sFunctionRef = 'ReorderPathBasedOnDistanceToFirstEntry'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -4762,14 +4690,12 @@ function ReorderPathBasedOnAngleToFirstEntry(tUnorderedPatrolPaths, tFirstPointI
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished reordering path, tReorderedPositions='..repru(tReorderedPositions)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tReorderedPositions
 end
 
 function ReorderPathBasedOnDistanceToFirstEntry(tUnorderedPatrolPaths, tFirstPointInPath, bAddFirstPoint)
     local sFunctionRef = 'ReorderPathBasedOnDistanceToFirstEntry'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -4802,17 +4728,15 @@ function ReorderPathBasedOnDistanceToFirstEntry(tUnorderedPatrolPaths, tFirstPoi
         if iLoopCount > iMaxLoop then M28Utilities.ErrorHandler('Infinite loop') break end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished reordering path, tReorderedPositions='..repru(tReorderedPositions)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tReorderedPositions
 end
 
 function RecordLandZonePatrolPaths()
     local sFunctionRef = 'RecordLandZonePatrolPaths'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iFailureCount
-    function GetFailureCountForLocation(iPlateau, tLocation)
+    local function GetFailureCountForLocation(iPlateau, tLocation)
         iFailureCount = 0
         for iAdjustX = -3, 3 do
             for iAdjustZ = -3, 3 do
@@ -4930,13 +4854,11 @@ function RecordLandZonePatrolPaths()
 
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordWaterZonePatrolPaths()
     local sFunctionRef = 'RecordWaterZonePatrolPaths'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     for iPond, tPondSubtable in tPondDetails do
         for iWaterZone, tWZData in tPondSubtable[subrefPondWaterZones] do
             --Are we interested in patrolling this water zone? Want to ignore very small water zones
@@ -5023,13 +4945,11 @@ function RecordWaterZonePatrolPaths()
 
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 local function RecordMinorPlateaus()
     local sFunctionRef = 'RecordMinorPlateaus'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local bIsMinor
     iPlateauCount = 0
@@ -5091,7 +5011,6 @@ local function RecordMinorPlateaus()
             M28Chat.SendMessage(oFirstM28Brain, 'MinorPlateau', 'This map has a lot of cliffs :(', 120, 100000, false, true)
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 local function SetupLandZones()
@@ -5106,29 +5025,22 @@ local function SetupLandZones()
 
     local sFunctionRef = 'SetupLandZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of land zone generation, system time='..GetSystemTimeSecondsOnlyForProfileUse()) end
 
     --First go through every mex on the map, and assign it a land zone (grouping mexes near each other together):
     AssignMexesALandZone()
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     WaitTicks(1)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Now add any areas that can easily be pathed to each mex to the same land zone as that mex:
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished assining mexes to a land zone, will now assign the area near mexes') end
 
     AssignSegmentsNearMexesToLandZones()
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     WaitTicks(1)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if bDebugMessages == true then
         LOG(sFunctionRef..': Finished assining area aound mexes, will now draw resulting land zones, system time='..GetSystemTimeSecondsOnlyForProfileUse())
         DrawLandZones()
 
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         WaitTicks(20)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     end
 
 
@@ -5173,9 +5085,7 @@ local function SetupLandZones()
             DrawSpecificLandZone(iSpecialPlateau, iLandZone)
             LOG(sFunctionRef..': Land zone count for plateau '..iSpecialPlateau..'='..tAllPlateaus[iSpecialPlateau][subrefLandZoneCount])
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         WaitTicks(5)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     end--]]
     ForkThread(RecordBackupGameEnderLocation)
     --If debug is enabled, draw land zones (different colour for each land zone on a plateau)
@@ -5184,7 +5094,6 @@ local function SetupLandZones()
         DrawLandZones()
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function AddLandZoneToIsland(iPlateau, iLandZone, iIsland, tLZData)
@@ -5203,7 +5112,6 @@ function RecordIslands()
     --Assumes have already setup every land zone on the map - will now record details of islands
     local sFunctionRef = 'RecordIslands'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if not(bRecordedIslands) then
         bRecordedIslands = true
@@ -5246,7 +5154,6 @@ function RecordIslands()
                     for iEntry, iLandZone in tLandZonesWithoutIslands do
                         local tLZData = tPlateauSubtable[subrefPlateauLandZones][iLandZone]
                         --Cycle through adjacent LZs to see if any of them have an island recorded
-                        M28Profiler.FunctionProfiler(sFunctionRef..': AjdLZ', M28Profiler.refProfilerStart)
                         if M28Utilities.IsTableEmpty(tLZData[subrefLZPathingToOtherLandZones]) == false then
                             for iEntry, tSubtable in tLZData[subrefLZPathingToOtherLandZones] do
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering adjacent LZs for iLandZone='..iLandZone..'; Adjacent LZ='..tSubtable[subrefLZNumber]..'; Island ref for this='..(tPlateauSubtable[subrefPlateauLandZones][tSubtable[subrefLZNumber]][subrefLZIslandRef] or 'nil')) end
@@ -5258,8 +5165,6 @@ function RecordIslands()
                                 end
                             end
                         end
-                        M28Profiler.FunctionProfiler(sFunctionRef..': AjdLZ', M28Profiler.refProfilerEnd)
-                        M28Profiler.FunctionProfiler(sFunctionRef..': MidpointSearch', M28Profiler.refProfilerStart)
                         --If still dont have an island ref then try searching around the midpoint until come across an island
                         if (tLZData[subrefLZIslandRef] or 0) == 0 then
                             local tAltMidpoint
@@ -5280,7 +5185,6 @@ function RecordIslands()
                             if (tLZData[subrefLZIslandRef] or 0) == 0 then tLZData[subrefLZIslandRef] = 0 end
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished searching nearby, tLZData[subrefLZIslandRef]='..(tLZData[subrefLZIslandRef] or 'nil')) end
                         end
-                        M28Profiler.FunctionProfiler(sFunctionRef..': MidpointSearch', M28Profiler.refProfilerEnd)
                     end
                 end
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished recording all islands in plateau '..iPlateau..'; Mex count by island='..repru(tPlateauSubtable[subrefPlateauIslandMexCount])..'; LZs by island='..repru(tPlateauSubtable[subrefPlateauIslandLandZones])) end
@@ -5302,7 +5206,6 @@ function RecordIslands()
 
 
 
-                M28Profiler.FunctionProfiler(sFunctionRef..': Pathing', M28Profiler.refProfilerStart)
                 for iLandZone, tLZData in tPlateauSubtable[subrefPlateauLandZones] do
                     --For performance reasons only record pathing for zones with mexes
                     if tLZData[subrefLZOrWZMexCount] > 0 then
@@ -5313,7 +5216,6 @@ function RecordIslands()
                             --Only consider islands with mexes (for performance reasons)
                             if tPlateauSubtable[subrefPlateauIslandMexCount][iIsland] > 0 and not(iIsland == tLZData[subrefLZIslandRef]) then
                                 --Get the land zone in this island that is closest to our current land zone
-                                M28Profiler.FunctionProfiler(sFunctionRef..': Excl land path', M28Profiler.refProfilerStart)
                                 local iClosestLZRef
                                 local iClosestTravelDist = 100000
                                 local iCurTravelDistance
@@ -5398,8 +5300,6 @@ function RecordIslands()
                                         end
                                     end
                                 end
-                                M28Profiler.FunctionProfiler(sFunctionRef..': Excl land path', M28Profiler.refProfilerEnd)
-                                M28Profiler.FunctionProfiler(sFunctionRef..': land path', M28Profiler.refProfilerStart)
                                 local tPathingLZFromStartToTarget = {}
                                 if bActuallyIgnoreTravelDistForShortlist then
                                     --Since we are only recording the land zones along the path, just check if both the target and destination land zones have an adjacent water zone in the same pond; if they do, have these as the start and end land zones
@@ -5477,12 +5377,10 @@ function RecordIslands()
                                     end
                                 end
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Plateau '..iPlateau..': Finished recording pathing to get from iLandZone='..iLandZone..' to iClosestLZRef='..(iClosestLZRef or 'nil')..' in island '..iIsland..'; tLZData[subrefLZPathingToOtherIslands]='..repru(tLZData[subrefLZPathingToOtherIslands])) end
-                                M28Profiler.FunctionProfiler(sFunctionRef..': land path', M28Profiler.refProfilerEnd)
                             end
                         end
                     end
                 end
-                M28Profiler.FunctionProfiler(sFunctionRef..': Pathing', M28Profiler.refProfilerEnd)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished recording for iPlateau='..iPlateau) end
             else
                 if not(tPlateauSubtable[subrefPlateauLandZones]) then
@@ -5492,7 +5390,6 @@ function RecordIslands()
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 ---@param tPosition table
@@ -5523,7 +5420,6 @@ local function GetMapWaterHeight()
     --Updates iMapWaterHeight to the water height on the map (if the map has water)
     local sFunctionRef = 'GetMapWaterHeight'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     --rMapPotentialPlayableArea = {0,0, 256, 256} --{x1,z1, x2,z2} - Set at start of the game, use instead of the scenarioinfo method
     local iWaterCount = 0
     local iWaterLevel = 10000
@@ -5554,7 +5450,6 @@ local function GetMapWaterHeight()
         iMapWaterHeight = iWaterLevel
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, iWaterCount='..iWaterCount..'; iMapWaterHeight='..iMapWaterHeight) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 local function CalculateMapWaterRatio()
@@ -5562,7 +5457,6 @@ local function CalculateMapWaterRatio()
     --Also sets bIsLowWaterMap if water coverage is below 10%
     local sFunctionRef = 'CalculateMapWaterRatio'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local brain = GetArmyBrain(1)
     if brain and brain.GetMapWaterRatio then
@@ -5573,13 +5467,11 @@ local function CalculateMapWaterRatio()
     bIsLowWaterMap = (iMapWaterRatio < 0.10)
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMapWaterRatio='..iMapWaterRatio..'; bIsLowWaterMap='..tostring(bIsLowWaterMap)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GetReclaimablesResourceValue(tReclaimables, bAlsoReturnLargestReclaimPosition, iIgnoreReclaimIfNotMoreThanThis, bAlsoReturnAmountOfHighestIndividualReclaim, bEnergyNotMass)
     local sFunctionRef = 'GetReclaimablesResourceValue'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if bAlsoReturnLargestReclaimPosition == nil then bAlsoReturnLargestReclaimPosition = false end
     if iIgnoreReclaimIfNotMoreThanThis == nil then iIgnoreReclaimIfNotMoreThanThis = 0 end
     if iIgnoreReclaimIfNotMoreThanThis < 0 then iIgnoreReclaimIfNotMoreThanThis = 0 end
@@ -5613,7 +5505,6 @@ function GetReclaimablesResourceValue(tReclaimables, bAlsoReturnLargestReclaimPo
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     if bAlsoReturnLargestReclaimPosition then
         if bAlsoReturnAmountOfHighestIndividualReclaim then return iTotalResourceValue, tReclaimPos, iLargestCurReclaim
         else return iTotalResourceValue, tReclaimPos end
@@ -5627,7 +5518,6 @@ function GetReclaimInRectangle(iReturnType, rRectangleToSearch, bForceDebug)
     --iReturnType: 1 = true/false; 2 = number of wrecks; 3 = total mass, 4 = valid wrecks, 5 = energy
     local sFunctionRef = 'GetReclaimInRectangle'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef, 0, bForceDebug)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     --NOTE: Best to try and debug via forcedebug, as dont want to run for everything due to how intensive the log of reclaim is
     --Have also commented out one of the logs to help with performance
 
@@ -5667,7 +5557,6 @@ function GetReclaimInRectangle(iReturnType, rRectangleToSearch, bForceDebug)
     elseif bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tReclaimables is empty')
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': rRectangleToSearch='..repru(rRectangleToSearch)..'; bHaveReclaim='..tostring(bHaveReclaim)..'; iWreckCount='..iWreckCount) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     if iReturnType == 1 then return bHaveReclaim
     elseif iReturnType == 2 then return iWreckCount
     elseif iReturnType == 3 or iReturnType == 5 then return iTotalResourceValue
@@ -5681,7 +5570,6 @@ function SetWhetherCanPathToEnemy(aiBrain)
     --Also updates other values that are based on the nearest enemy
     local sFunctionRef = 'SetWhetherCanPathToEnemy'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code for aiBrain index'..aiBrain:GetArmyIndex()..'; Nickname='..(aiBrain.Nickname or 'nil')..'; Team='..(aiBrain.M28Team or 'nil')..'; Air subteam='..(aiBrain.M28AirSubteam or 'nil')..'; Are all enemies defeated='..tostring(M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefbAllEnemiesDefeated] or false)..'; Time='..GetGameTimeSeconds()) end
     if not(M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefbAllEnemiesDefeated]) then
         local tEnemyStartPosition = GetPrimaryEnemyBaseLocation(aiBrain)
@@ -5704,7 +5592,6 @@ function SetWhetherCanPathToEnemy(aiBrain)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Set enemy base and whether we can path there, dist to nearest enem ybase='..(aiBrain[M28Overseer.refiDistanceToNearestEnemyBase] or 'nil')) end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code') end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GetOppositeLocation(tLocation)
@@ -5718,7 +5605,6 @@ function UpdateNewPrimaryBaseLocation(aiBrain, bIgnoreIfDefeated)
     --Updates reftPrimaryEnemyBaseLocation to the nearest enemy start position (unless there are no structures there in which case it searches for a better start position)
     local sFunctionRef = 'UpdateNewPrimaryBaseLocation'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --LOG(sFunctionRef..': aiBrain='..aiBrain:GetArmyIndex()..'; Start position='..(aiBrain:GetArmyIndex() or 'nil'))
     if bDebugMessages == true then
@@ -5915,7 +5801,6 @@ function UpdateNewPrimaryBaseLocation(aiBrain, bIgnoreIfDefeated)
     end
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, primary enemy base location='..repru(aiBrain[reftPrimaryEnemyBaseLocation])) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GetPrimaryEnemyBaseLocation(aiBrain)
@@ -5963,7 +5848,6 @@ function RecordNavalSegment(iPond, iBaseSegmentX, iBaseSegmentZ, tSegmentPositio
     --Called from logic for land creation that cycles through every segment on the map
     local sFunctionRef = 'RecordNavalSegment'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -5981,7 +5865,6 @@ function RecordNavalSegment(iPond, iBaseSegmentX, iBaseSegmentZ, tSegmentPositio
     tPondDetails[iPond][subrefPondMaxX] = math.max(tPondDetails[iPond][subrefPondMaxX], tSegmentPosition[1])
     tPondDetails[iPond][subrefPondMaxZ] = math.max(tPondDetails[iPond][subrefPondMaxZ], tSegmentPosition[3])
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished recording naval segment for pond '..iPond..'; Segment count for this point='..tPondDetails[iPond][subrefiSegmentCount]..'; Size of tPondDetails[iPond][subreftiWaterSegmentXZ]='..table.getn(tPondDetails[iPond][subreftiWaterSegmentXZ])..'; iBaseSegmentX='..(iBaseSegmentX or 'nil')..'; iBaseSegmentZ='..(iBaseSegmentZ or 'nil')) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordPondDetails()
@@ -5990,7 +5873,6 @@ function RecordPondDetails()
 
     local sFunctionRef = 'RecordPondDetails'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tbUnderwaterGroup = {}
     local tSegmentPosition
@@ -6177,14 +6059,12 @@ function RecordPondDetails()
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished recording all ponds, repr='..reprs(tPondDetails)) end
     end
     bHaveRecordedPonds = true
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordPondToExpandTo(aiBrain)
     --Calculates which pond we think is most important to hold; assumes we have already recorded all segments and ponds (but havent yet setup water zones)
     local sFunctionRef = 'RecordPondToExpandTo'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --NOTE - we call this before we have setup water zones, so we mustnt try and get nearest plateau information
 
@@ -6193,9 +6073,7 @@ function RecordPondToExpandTo(aiBrain)
     GetPrimaryEnemyBaseLocation(aiBrain)
     local iWaitCount = 0
     while not(bHaveRecordedPonds) do
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         WaitTicks(1)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         iWaitCount = iWaitCount + 1
         if iWaitCount >= 20 then break end
     end
@@ -6271,7 +6149,7 @@ function RecordPondToExpandTo(aiBrain)
         --Adjust the distance to search for ponds based on the closest dist to a teammate for larger ponds
         local iClosestTeammatePondDist = 10000
 
-        function GetAverageDistToPond(tPondSubtable, oBrain)
+        local function GetAverageDistToPond(tPondSubtable, oBrain)
             local iXVal
             local iZVal
             if (GetPlayerStartPosition(aiBrain)[1] >= tPondSubtable[subrefPondMinX] and GetPlayerStartPosition(aiBrain)[1] <= tPondSubtable[subrefPondMaxX]) then iXVal = 0
@@ -6607,13 +6485,11 @@ function RecordPondToExpandTo(aiBrain)
         elseif bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..'; Etiher dont have a pond to expand to, or the value is too low to want to expand')
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function DrawZonesInPond(iPond, iOptionalColour)
     local sFunctionRef = 'AddSegmentToWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if M28Utilities.IsTableEmpty(tPondDetails[iPond][subrefPondWaterZones]) == false then
         for iWaterZone, tZoneDetails in tPondDetails[iPond][subrefPondWaterZones] do
             LOG(sFunctionRef..': Drawing zone '..iWaterZone..' for pond '..iPond)
@@ -6622,13 +6498,11 @@ function DrawZonesInPond(iPond, iOptionalColour)
     else
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No water zones recorded for pond '..iPond) end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function AddSegmentToWaterZone(iPond, iWaterZone, iSegmentX, iSegmentZ)
     local sFunctionRef = 'AddSegmentToWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to add Segment X-Z'..iSegmentX..'-'..iSegmentZ..' to iPond='..iPond..' and water zone='..iWaterZone..'; iTotalWaterZoneRecordedSegmentCount prior to this='..iTotalWaterZoneRecordedSegmentCount) end
     table.insert(tPondDetails[iPond][subrefPondWaterZones][iWaterZone][subrefWZSegments], {iSegmentX, iSegmentZ})
     if not(tWaterZoneBySegment[iSegmentX]) then tWaterZoneBySegment[iSegmentX] = {} end
@@ -6636,7 +6510,6 @@ function AddSegmentToWaterZone(iPond, iWaterZone, iSegmentX, iSegmentZ)
     InvalidateClosestZoneSegmentCache(iSegmentX, iSegmentZ)
     iTotalWaterZoneRecordedSegmentCount = iTotalWaterZoneRecordedSegmentCount + 1
     tPondDetails[iPond][subrefiRecordedSegmentsInWaterZones] = (tPondDetails[iPond][subrefiRecordedSegmentsInWaterZones] or 0) + 1
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordWaterZoneAtPosition(tSegmentPosition)
@@ -6671,14 +6544,13 @@ function DrawWaterZones()
     --For debug use - will draw each land zone in a plateau in a different colour to allow a visual check of how land zones have been created.  Can be called part-way through the process (e.g. to show land zones after the initial mex creation and nearby areas)
     local sFunctionRef = 'DrawWaterZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Create fixed colours per ref
     local iUniqueColourCount = 30
     local tColourTable = M28Utilities.GenerateUniqueColourTable(iUniqueColourCount)
 
     --Subfunction which assigns a unique colour to each land zone
-    function GetColourFromWaterZoneNumber(iWaterZoneRef)
+    local function GetColourFromWaterZoneNumber(iWaterZoneRef)
         local iColour = iWaterZoneRef
         while iColour >= iUniqueColourCount do
             iColour = iColour - iUniqueColourCount
@@ -6702,14 +6574,12 @@ function DrawWaterZones()
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function CreateWaterZones()
     --Creates each separate water zones and assign segments to each water zone
     local sFunctionRef = 'CreateWaterZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -6732,7 +6602,7 @@ function CreateWaterZones()
     local bFoundForThisInterval
     --local bRecordAsWaterZone
 
-    function GetNeighbours(iSegmentX, iSegmentZ, tBasePosition)
+    local function GetNeighbours(iSegmentX, iSegmentZ, tBasePosition)
         --Get the adjacent segments to iSegmentX and Z, and the position of these adjacent segments (ntoe this is slightly different from the segment midpoint as it is based on tBasePosition for simplicity)
         local tTableBeforePositions = {{iSegmentX - 1, iSegmentZ, {{tBasePosition[1] - 1, 0, tBasePosition[3]}}}, {iSegmentX, iSegmentZ - 1, {{tBasePosition[1], 0, tBasePosition[3] - 1}}}, {iSegmentX, iSegmentZ + 1, {{tBasePosition[1], 0, tBasePosition[3] + 1}}}, {iSegmentX + 1, iSegmentZ, {{tBasePosition[1] + 1, 0, tBasePosition[3]}}}}
         if iLandZoneSegmentSize > 1 then --land and water zones use same segment size; if size is >1 then risk we are less detailed than navmesh so need to do more detailed calculation to ensure c orrect pathability results
@@ -6762,7 +6632,7 @@ function CreateWaterZones()
     local iMexLandZone, iMexLandLabel, bSameWaterLabel
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to start cycling through plateaus and mexes, iLandZoneSegmentSize='..iLandZoneSegmentSize..'; iMaxSegmentSearchDistance='..iMaxSegmentSearchDistance) end
     --Cycle through every plateau
-    function CycleThroughBaseTableAndRecordNearbyAreaAsSameWaterZone(tBaseTable, iMaxSearchCycle)
+    local function CycleThroughBaseTableAndRecordNearbyAreaAsSameWaterZone(tBaseTable, iMaxSearchCycle)
 
         --tBaseTable should contain each entry to be considered simultaneously, and be in the format {[1]={iBaseSegmentX, iBaseSegmentZ, tBasePosition, iWaterZone}, [2]={....} etc.}
         local tiAdjacentSegmentsForSearchCountByMex = {}
@@ -7024,7 +6894,7 @@ function CreateWaterZones()
     local tbConsideredOverride = {} --used to avoid repeating logic given are running several times now at different resolutions
     --local tDelayedNearbyWZAssignments = {} --If we find an unassigned segment, and assign it to a nearby water zone, then want to consider areas near to it as well, but only after running the main logic
 
-    function ConsiderUnassignedSegment(iCurSegmentX, iCurSegmentZ)
+    local function ConsiderUnassignedSegment(iCurSegmentX, iCurSegmentZ)
         if not(tbConsideredOverride[iCurSegmentX]) then
             tbConsideredOverride[iCurSegmentX] = {}
         elseif tbConsideredOverride[iCurSegmentX][iCurSegmentZ] then
@@ -7125,7 +6995,7 @@ function CreateWaterZones()
         local tbConsideredPondSegmentOverride = {}
         local iMaxAdjust = 4
         local iNewWaterZone, iCurPond
-        function ConsiderUnassignedPondSegment(iBaseSegmentX, iBaseSegmentZ)
+        local function ConsiderUnassignedPondSegment(iBaseSegmentX, iBaseSegmentZ)
             if not(tbConsideredPondSegmentOverride[iBaseSegmentX]) then
                 tbConsideredPondSegmentOverride[iBaseSegmentX] = {}
             elseif tbConsideredPondSegmentOverride[iBaseSegmentX][iBaseSegmentZ] then
@@ -7227,20 +7097,16 @@ function CreateWaterZones()
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function SetupWaterZones()
     local sFunctionRef = 'SetupWaterZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iTotalWaitTime = 0
     --Allow up to 1s to setup preferred pond location, otherwise iwll just create water zones ignoring preferred factory build locations
     while not(bHaveConsideredPreferredPondForM28AI) do
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         WaitTicks(1)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         iTotalWaitTime = iTotalWaitTime + 1
         if iTotalWaitTime >= 50 then M28Utilities.ErrorHandler('Havent setup preferred factory locations yet, will proceed with water zone creation anyway') break end
     end
@@ -7271,13 +7137,11 @@ function SetupWaterZones()
     end
     bWaterZoneInitialCreation = true
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, system time='..GetSystemTimeSecondsOnlyForProfileUse()) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordMidpointMinAndMaxSegmentForWaterZone(iWaterZone, iPond, tWZData)
     local sFunctionRef = 'RecordMidpointMinAndMaxSegmentForWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -7507,13 +7371,11 @@ function RecordMidpointMinAndMaxSegmentForWaterZone(iWaterZone, iPond, tWZData)
     if bDebugMessages == true then
         DrawSpecificWaterZone(iWaterZone, nil, 60)
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordWaterZoneMidpointAndMinMaxPositions()
     local sFunctionRef = 'RecordWaterZoneMidpointAndMinMaxPositions'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
     for iPond, tPondSubtable in tPondDetails do
@@ -7536,14 +7398,12 @@ function RecordWaterZoneMidpointAndMinMaxPositions()
             RecordMidpointMinAndMaxSegmentForWaterZone(iWaterZone, iPond, tWZData)
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordWaterZoneAdjacentLandZones()
     --Update land zones with details of adjacent water zones, and update water zones wit hdetails of adjacent land zones
     local sFunctionRef = 'RecordWaterZoneAdjacentLandZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iPlateau
     local iSegmentGapAllowed = math.max(3, math.ceil(24 / iLandZoneSegmentSize))
@@ -7563,7 +7423,7 @@ function RecordWaterZoneAdjacentLandZones()
     local iCurIntervalIgnoreCount --i.e. if we are moving from one midpoint to another, and come across a different land or water zone, it increases the ignorecount by 1 if the midpoints aren't too far apart
     local tiAdditionalWaterZonesAdjacentToPlateauLandZone = {} --[x]=plateau, [y]=LZ; [z] = WZ; returns a count of how many times it appeared
 
-    function RecordLandZoneAsAdjacentToWaterZone(tWZData, iWaterZone, tLZData, iPlateau, iLandZone, bCheckNotAlreadyRecorded)
+    local function RecordLandZoneAsAdjacentToWaterZone(tWZData, iWaterZone, tLZData, iPlateau, iLandZone, bCheckNotAlreadyRecorded)
         --Record water zone as adjacent to land zone
         local bNotRecorded = true
         if bCheckNotAlreadyRecorded then
@@ -7709,13 +7569,11 @@ function RecordWaterZoneAdjacentLandZones()
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordLandZonePathingToOtherLandZonesInSamePlateau()
     local sFunctionRef = 'RecordLandZonePathingToOtherLandZonesInSamePlateau'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tbTempConsideredLandPathingForLZ = {}
     local iLowestLZ, iHighestLZ
@@ -7733,7 +7591,7 @@ function RecordLandZonePathingToOtherLandZonesInSamePlateau()
 
     local tiTempLandPathingDistanceForLZ = {}
 
-    function CalculateLandZoneTravelDistance(iPlateau, iStartLandZone, tLZData, iTargetLandZone, tOtherLZData, iOptionalLandTravelDistance, tOptionalLandZoneTravelPath)
+    local function CalculateLandZoneTravelDistance(iPlateau, iStartLandZone, tLZData, iTargetLandZone, tOtherLZData, iOptionalLandTravelDistance, tOptionalLandZoneTravelPath)
 
         if iStartLandZone < iTargetLandZone then
             iLowestLZ = iStartLandZone
@@ -7747,9 +7605,8 @@ function RecordLandZonePathingToOtherLandZonesInSamePlateau()
         end
         if not(tiTempLandPathingDistanceForLZ[iPlateau][iLowestLZ][iHighestLZ]) then
             if tOptionalLandZoneTravelPath then
-                M28Profiler.FunctionProfiler(sFunctionRef..': Adj Method', M28Profiler.refProfilerStart)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Doing adj method, iPlateau='..iPlateau..'; iStartLandZone='..iStartLandZone..'; iOptionalLandTravelDistance='..(iOptionalLandTravelDistance or 'nil')..'; tOptionalLandZoneTravelPath='..repru(tOptionalLandZoneTravelPath)) end
-            else M28Profiler.FunctionProfiler(sFunctionRef..': Detailed Method', M28Profiler.refProfilerStart)
+            else M28Profiler.FunctionProfiler('RecordLandZonePathingToOtherLandZones: Detailed Method', M28Profiler.refProfilerStart)
             end
             if not(tiTempLandPathingDistanceForLZ[iPlateau][iLowestLZ]) then tiTempLandPathingDistanceForLZ[iPlateau][iLowestLZ] = {} end
             local tPathingLZFromStartToTarget, tFullPath, iInitialTravelDistance
@@ -7899,14 +7756,14 @@ function RecordLandZonePathingToOtherLandZonesInSamePlateau()
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finishrd subfunction, tLZData[subrefLZPathingToOtherLandZones][iPosition][subrefLZPath]='..repru(tLZData[subrefLZPathingToOtherLandZones][iPosition][subrefLZPath])..'; iPosition='..iPosition) end
 
             end
-            if tOptionalLandZoneTravelPath then M28Profiler.FunctionProfiler(sFunctionRef..': Adj Method', M28Profiler.refProfilerEnd)
-            else M28Profiler.FunctionProfiler(sFunctionRef..': Detailed Method', M28Profiler.refProfilerEnd)
+            if tOptionalLandZoneTravelPath then M28Profiler.FunctionProfiler('RecordLandZonePathingToOtherLandZones: Adj Method', M28Profiler.refProfilerEnd)
+            else M28Profiler.FunctionProfiler('RecordLandZonePathingToOtherLandZones: Detailed Method', M28Profiler.refProfilerEnd)
             end
         end
     end
 
     for iPlateau, tPlateauSubtable in tAllPlateaus do
-        if tPlateauSubtable[subrefLandZoneCount] >= 5 then M28Profiler.FunctionProfiler(sFunctionRef..': iPlateau '..iPlateau, M28Profiler.refProfilerStart) end
+        if M28Profiler.bFunctionCallDebugOverride and tPlateauSubtable[subrefLandZoneCount] >= 5 then M28Profiler.FunctionProfiler(sFunctionRef..': iPlateau '..iPlateau, M28Profiler.refProfilerStart) end
 
         tiTempLandPathingDistanceForLZ[iPlateau] = {}
         tAdjacencyEntriesByZoneAndLevel = {}
@@ -8010,15 +7867,13 @@ function RecordLandZonePathingToOtherLandZonesInSamePlateau()
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished considering all pathing for iStartLandZone='..iStartLandZone..'; tiTempLandPathingDistanceForLZ[iPlateau]='..repru(tiTempLandPathingDistanceForLZ[iPlateau])) end
         end
 
-        if tPlateauSubtable[subrefLandZoneCount] >= 5 then M28Profiler.FunctionProfiler(sFunctionRef..': iPlateau '..iPlateau, M28Profiler.refProfilerEnd) end
+        if M28Profiler.bFunctionCallDebugOverride and tPlateauSubtable[subrefLandZoneCount] >= 5 then M28Profiler.FunctionProfiler(sFunctionRef..': iPlateau '..iPlateau, M28Profiler.refProfilerEnd) end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordWaterZonePathingToOtherWaterZones()
     local sFunctionRef = 'RecordWaterZonePathingToOtherWaterZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tiWaterZonePairsConsideredByLowestWZ = {}
     local iLowestWZ, iHighestWZ
@@ -8028,7 +7883,7 @@ function RecordWaterZonePathingToOtherWaterZones()
     local bUseAdjacentApproach
     local bUseFastestApproach --even faster/more simplified than adjacent approach, done because on e.g. frostmill it was taking 15m and still not finishing with doing 415 water zones
 
-    function CalculateWaterZoneTravelDistance(iWaterZone, tWZData, iOtherWaterZone, tOtherWZData, iOptionalNavalTravelDistance)
+    local function CalculateWaterZoneTravelDistance(iWaterZone, tWZData, iOtherWaterZone, tOtherWZData, iOptionalNavalTravelDistance)
         if iWaterZone < iOtherWaterZone then
             iLowestWZ = iWaterZone
             iHighestWZ = iOtherWaterZone
@@ -8079,7 +7934,7 @@ function RecordWaterZonePathingToOtherWaterZones()
     end
 
     for iPond, tPondSubtable in tPondDetails do
-        M28Profiler.FunctionProfiler(sFunctionRef..': Pond '..iPond, M28Profiler.refProfilerStart)
+        if M28Profiler.bFunctionCallDebugOverride then M28Profiler.FunctionProfiler(sFunctionRef..': Pond '..iPond, M28Profiler.refProfilerStart) end
         bUseFastestApproach = false
         bUseAdjacentApproach = false
         if tPondSubtable[subrefPondWZCount] >= 21 then --Would take c.70s on a 56 size water zone pond, which is 3.1k squared, so reducing to 21 which is 441 squraed (i.e. hopefully means if would take >10s for this pond under default approach will use less accurate but faster method)
@@ -8215,15 +8070,13 @@ function RecordWaterZonePathingToOtherWaterZones()
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished considering all pathing for iWaterZone='..iWaterZone..'; tiWaterZonePairsConsideredByLowestWZ='..repru(tiWaterZonePairsConsideredByLowestWZ)..'; tWZData[subrefWZOtherWaterZones]='..repru(tWZData[subrefWZOtherWaterZones])) end
         end
 
-        M28Profiler.FunctionProfiler(sFunctionRef..': Pond '..iPond, M28Profiler.refProfilerEnd)
+        if M28Profiler.bFunctionCallDebugOverride then M28Profiler.FunctionProfiler(sFunctionRef..': Pond '..iPond, M28Profiler.refProfilerEnd) end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function CheckIfLowMexMap()
     local sFunctionRef = 'CheckIfLowMexMap'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if not(bLowMexMapCheck) then
         bLowMexMapCheck = true
@@ -8247,14 +8100,12 @@ function CheckIfLowMexMap()
 
 
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function SetupMap()
     --Sets up non-brain specific info on the map
     local sFunctionRef = 'SetupMap'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Send a message warning players this could take a while - moved to M28Overseer
     --[[for iBrain, oBrain in ArmyBrains do
@@ -8263,9 +8114,7 @@ function SetupMap()
         end
     end--]]
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     WaitTicks(4) --So chat message displays
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Decide how accurate map related functions are to be based on the map size:
     SetupPlayableAreaAndSegmentSizes()
@@ -8277,16 +8126,12 @@ function SetupMap()
         --NavGen.Generate()
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'Considering whether to generate map markers for map generation, GameTime='..GetGameTimeSeconds()..'; M28Overseer.bBeginSessionTriggered='..tostring(M28Overseer.bBeginSessionTriggered)) end
         while (not(M28Overseer.bBeginSessionTriggered) and GetGameTimeSeconds() < 4) do
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             WaitTicks(1)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         end
         NavUtils.Generate()
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     WaitTicks(1) --Redundancy so chat message displays
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     GetMapWaterHeight()
     CalculateMapWaterRatio()
@@ -8294,9 +8139,7 @@ function SetupMap()
     --Create table that stores details for each pathing group (e.g. land, amphibious) each mex in that group for easy reference later
     RecordMexForPathingGroup()
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     WaitTicks(1) --want to make sure our chat message displays (redundancy as moved to earlier now)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Create table with details on all plateaus (initially just those with mexes, although the land zone logic may add to this)
     RecordAllPlateaus() --Needed first since will organise land zones by plateau
@@ -8325,14 +8168,12 @@ function SetupMap()
     CheckIfLowMexMap()
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, Time='..GetGameTimeSeconds()) end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 --function GetDistanceFromStartAdjustedForDistanceFromMid()  end -- have replaced with GetModDistanceFromStart
 function GetModDistanceFromStart(aiBrain, tTarget, bUseEnemyStartInstead)
     local sFunctionRef = 'GetModDistanceFromStart'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if bDebugMessages == true then
         LOG(sFunctionRef .. ': Start of code, GameTime=' .. GetGameTimeSeconds() .. '; aiBrain army index=' .. aiBrain:GetArmyIndex() .. '; Nickname='..aiBrain.Nickname..'; tTarget=' .. repru(tTarget) .. '; bUseEnemyStartInstead=' .. tostring((bUseEnemyStartInstead or false)) .. '; will draw the location in white')
@@ -8354,14 +8195,12 @@ function GetModDistanceFromStart(aiBrain, tTarget, bUseEnemyStartInstead)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': tStartPos=' .. repru(tStartPos) .. '; iDistStartToTarget=' .. iDistStartToTarget .. '; iEmergencyRangeToUse=' .. iEmergencyRangeToUse..'; Dist from tEnemyBase to tTarget='..M28Utilities.GetDistanceBetweenPositions(tEnemyBase, tTarget)) end
 
     if iDistStartToTarget <= iEmergencyRangeToUse then
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Are within emergency range so will just return actual dist, iDistStartToTarget=' .. iDistStartToTarget .. '; if instead we only had 1 enemy and got mod dist for this the result would be ' .. math.cos(math.abs(M28Utilities.ConvertAngleToRadians(M28Utilities.GetAngleFromAToB(tStartPos, tTarget) - M28Utilities.GetAngleFromAToB(tStartPos, GetPrimaryEnemyBaseLocation(aiBrain))))) * iDistStartToTarget) end
 
         return iDistStartToTarget
     else
         --If only 1 enemy group then treat anywhere behind us as the emergency range
         if bUseEnemyStartInstead then
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': will ignore multiple enemies since have flagged to use enemy start instead, will return ' .. math.cos(M28Utilities.ConvertAngleToRadians(math.abs(M28Utilities.GetAngleFromAToB(tStartPos, tTarget) - M28Utilities.GetAngleFromAToB(tStartPos, GetPlayerStartPosition(aiBrain))))) * iDistStartToTarget) end
 
             return iEmergencyRangeToUse, math.cos(math.abs(M28Utilities.ConvertAngleToRadians(M28Utilities.GetAngleFromAToB(tStartPos, tTarget) - M28Utilities.GetAngleFromAToB(tStartPos, tEnemyBase)))) * iDistStartToTarget
@@ -8391,7 +8230,6 @@ function GetModDistanceFromStart(aiBrain, tTarget, bUseEnemyStartInstead)
             end
 
             if bIsBehindUs then
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Will return emergency range as enemy is behind us, so returning ' .. iEmergencyRangeToUse) end
 
                 return iEmergencyRangeToUse
@@ -8427,7 +8265,6 @@ function GetModDistanceFromStart(aiBrain, tTarget, bUseEnemyStartInstead)
                     --end
                 end
 
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': iLowestDist=' .. iLowestDist) end
 
                 return iLowestDist
@@ -8439,7 +8276,6 @@ end
 function RecordAvailableMassStorageLocationsForLandZone(iPlateau, iLandZone)
     local sFunctionRef = 'RecordAvailableMassStorageLocationsForLandZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -8468,7 +8304,6 @@ function RecordAvailableMassStorageLocationsForLandZone(iPlateau, iLandZone)
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, tLZData[subrefLZOrWZMassStorageLocationsAvailable]='..repru(tLZData[subrefLZOrWZMassStorageLocationsAvailable])) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordAvailableMassStorageLocationsForWaterZone(iWaterZone, tWZData)
@@ -8518,7 +8353,6 @@ function ReclaimManager()
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, Time='..GetGameTimeSeconds()) end
     if not(bReclaimManagerActive) then
         bReclaimManagerActive = true
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart) --Want the profile coutn to reflect the number of times actually running the core code
         while bReclaimManagerActive do
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of main active loop') end
 
@@ -8526,9 +8360,7 @@ function ReclaimManager()
             iUpdateCount = 0
             iWaitCount = 0
             if M28Utilities.IsTableEmpty(tReclaimSegmentsToUpdate) then
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 WaitTicks(10)
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
             else
                 --Copy table into tAreasToUpdateThisCycle
                 if bDebugMessages == true then
@@ -8547,9 +8379,7 @@ function ReclaimManager()
                 --Clear the table for the next cycle
                 tReclaimSegmentsToUpdate = {}
                 if iUpdateCount == 0 then
-                    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                     WaitTicks(10)
-                    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                 else
                     iMaxUpdatesPerTick = math.max(5, math.min(20, math.ceil(iUpdateCount / 10)))
                     if GetGameTimeSeconds() <= 10 then iMaxUpdatesPerTick = 50000 end
@@ -8559,10 +8389,8 @@ function ReclaimManager()
                         for iSegmentZ, tSubtable2 in tAreasToUpdateThisCycle[iSegmentX] do
                             iLoopCount = iLoopCount + 1
                             if iLoopCount > iMaxUpdatesPerTick then
-                                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                                 WaitTicks(1)
                                 iWaitCount = iWaitCount + 1
-                                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                                 iLoopCount = 1
                             end
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to update reclaim data for segments '..iSegmentX..'-'..iSegmentZ) end
@@ -8570,9 +8398,7 @@ function ReclaimManager()
                         end
                     end
                     if iWaitCount < 10 then
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                         WaitTicks(10 - iWaitCount)
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                     end
                 end
             end
@@ -8580,14 +8406,12 @@ function ReclaimManager()
             --Update any zones that received multiple updates (since we ewould have only updated the first time from the above)
             UpdateDelayedZoneData()
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
 function ReassignReclaimSegment(iReclaimSegmentX, iReclaimSegmentZ, tCurAssignedLZOrWZData)
     local sFunctionRef = 'ReassignReclaimSegment'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if M28Utilities.IsTableEmpty(tCurAssignedLZOrWZData[subrefReclaimSegments]) == false then
         for iEntry, tReclaimXZ in tCurAssignedLZOrWZData[subrefReclaimSegments] do
@@ -8600,13 +8424,11 @@ function ReassignReclaimSegment(iReclaimSegmentX, iReclaimSegmentZ, tCurAssigned
     end
     CreateReclaimSegment(iReclaimSegmentX, iReclaimSegmentZ)
     UpdateReclaimDataNearSegments(iReclaimSegmentX, iReclaimSegmentZ, 0)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function CreateReclaimSegment(iReclaimSegmentX, iReclaimSegmentZ)
     local sFunctionRef = 'CreateReclaimSegment'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -8673,13 +8495,11 @@ function CreateReclaimSegment(iReclaimSegmentX, iReclaimSegmentZ)
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function UpdateDelayedZoneData()
     local sFunctionRef = 'UpdateDelayedZoneData'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if M28Utilities.IsTableEmpty(tiPlateauAndZonesToRefreshReclaimAgain) == false then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': near start, about to refresh for the following entries at time='..GetGameTimeSeconds()..':'..repru(tiPlateauAndZonesToRefreshReclaimAgain)) end
         local iPlateauOrPond
@@ -8691,7 +8511,6 @@ function UpdateDelayedZoneData()
         end
         tiPlateauAndZonesToRefreshReclaimAgain = {}
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function AddZoneForDelayedRefresh(iPlateauOrZero, iLandOrWaterZone)
@@ -8720,7 +8539,6 @@ function RefreshLandOrWaterZoneReclaimValue(iPlateauOrPond, iLandOrWaterZone, bI
     --bAlsoUpdateIfNoMass - optional; if bUpdateAllReclaimSegmentsWithMass is true, then if thisi s true will ignore the 'must have mass value to update' condition - intended for start of game logic like deciding tarnsport drop start of game shortlist
     local sFunctionRef = 'RefreshLandOrWaterZoneReclaimValue'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -8758,7 +8576,6 @@ function RefreshLandOrWaterZoneReclaimValue(iPlateauOrPond, iLandOrWaterZone, bI
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, iMassReclaim='..iMassReclaim..'; LZ reclaim='..tLZOrWZData[subrefTotalMassReclaim]..'; subrefTotalSignificantMassReclaim='..(tLZOrWZData[subrefTotalSignificantMassReclaim] or 'nil')) end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GetReclaimablesMassAndEnergy(tReclaimables, iMinMass, iMinEnergy, bApplyDebug)
@@ -8767,7 +8584,6 @@ function GetReclaimablesMassAndEnergy(tReclaimables, iMinMass, iMinEnergy, bAppl
     local sFunctionRef = 'GetReclaimablesMassAndEnergy'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef, 0, bApplyDebug)
     --V14 and earlier would modify total mass value to reduce it by 25% if its small, and 50% if its medium; v15 removed this
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local sMassRef = 'MaxMassReclaim'
     local sEnergyRef = 'MaxEnergyReclaim'
@@ -8817,7 +8633,6 @@ function GetReclaimablesMassAndEnergy(tReclaimables, iMinMass, iMinEnergy, bAppl
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of tReclaimables empty='..tostring(M28Utilities.IsTableEmpty(tReclaimables))..'; iMinMass='..(iMinMass or 'nil')..'; iMinEnergy='..(iMinEnergy or 'nil')..'; iTotalMass='..iTotalMass..'; iLargestCurReclaim='..iLargestCurReclaim..'; iTotalEnergy='..iTotalEnergy..'; iTotalMassAboveThreshold='..iTotalMassAboveThreshold) end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iTotalMass, tReclaimPos, iLargestCurReclaim, iTotalEnergy, iTotalMassAboveThreshold
 end
 
@@ -8862,7 +8677,6 @@ function UpdateReclaimDataNearSegments(iBaseSegmentX, iBaseSegmentZ, iSegmentRan
 
     local sFunctionRef = 'UpdateReclaimDataNearSegments'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart) --Want the profile coutn to reflect the number of times actually running the core code
 
 
 
@@ -8988,14 +8802,12 @@ function UpdateReclaimDataNearSegments(iBaseSegmentX, iBaseSegmentZ, iSegmentRan
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, iCumulativeMassValue='..iCumulativeMassValue..'; SystemTime='..GetSystemTimeSecondsOnlyForProfileUse()) end
 
     --M28Profiler.tiProfilerEndCountByFunction[sFunctionRef] = (M28Profiler.tiProfilerStartCountByFunction[sFunctionRef] or 0) + 1 LOG(sFunctionRef..': M28Profiler.tiProfilerEndCountByFunction[sFunctionRef]='..M28Profiler.tiProfilerEndCountByFunction[sFunctionRef])
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iCumulativeMassValue
 end
 
 function RecordThatWeWantToUpdateReclaimAtLocation(tLocation, iNearbySegmentsToUpdate)
     local sFunctionRef = 'RecordThatWeWantToUpdateReclaimAtLocation'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if iReclaimSegmentSizeX == 0 then
         M28Utilities.ErrorHandler('Dont have a reclaim segment size specified, will set it to 8.5, but something else has likely gone wrong')
@@ -9019,7 +8831,6 @@ function RecordThatWeWantToUpdateReclaimAtLocation(tLocation, iNearbySegmentsToU
             RecordThatWeWantToUpdateReclaimSegment(iReclaimSegmentX, iReclaimSegmentZ)
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordThatWeWantToUpdateReclaimSegment(iReclaimSegmentX, iReclaimSegmentZ)
@@ -9030,7 +8841,6 @@ end
 function GetTravelDistanceBetweenLandZones(iPlateau, iStartLZ, iEndLZ, bOptionalUseDoubleStraightLineDistAsBackup)
     local sFunctionRef = 'GetTravelDistanceBetweenLandZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     --bOptionalUseDoubleStraightLineDistAsBackup - set to true if the logic calling this has already checked the two z ones are in the same island; otherwise dont set this to true due to risk we are calling locations on dif islands and end up saying they can travel to each other
 
     local tStartLZData = tAllPlateaus[iPlateau][subrefPlateauLandZones][iStartLZ]
@@ -9050,7 +8860,6 @@ function GetTravelDistanceBetweenLandZones(iPlateau, iStartLZ, iEndLZ, bOptional
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Travel distance from iStartLZ='..iStartLZ..' to iEndLZ='..iEndLZ..' is '..(tStartLZData[subrefLZTravelDistToOtherLandZones][iPlateau][iEndLZ] or 'nil')) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tStartLZData[subrefLZTravelDistToOtherLandZones][iPlateau][iEndLZ]
 end
 
@@ -9059,7 +8868,6 @@ function GetPositionAtOrNearTargetInPathingGroup(tStartPos, tTargetPos, iDistanc
     --Intended as a rewriting of GetPositionNearTargetInSamePathingGroup due to some inconsistencies arising with the below, to make use of new logic that allows any angle; introduced from v15
     local sFunctionRef = 'GetPositionAtOrNearTargetInPathingGroup'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -9165,7 +8973,6 @@ function GetPositionAtOrNearTargetInPathingGroup(tStartPos, tTargetPos, iDistanc
         --This could be due to a pathfinding error, will just use the potential target
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code; tPossibleTarget='..repru(tPossibleTarget or {'nil'})..'; bCanPathToTarget='..tostring(bCanPathToTarget)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tPossibleTarget
 end
 
@@ -9180,7 +8987,6 @@ end
 function GetLandOrWaterZoneData(tLocation, bReturnTeamDataAsWell, iOptionalTeam, iResolvedPlateauOrZero, iResolvedZone)
     local sFunctionRef = 'GetLandOrWaterZoneData'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     -- Callers that just resolved this position can reuse those references;
     -- zone/team tables are still read live, without caching map state.
@@ -9192,18 +8998,14 @@ function GetLandOrWaterZoneData(tLocation, bReturnTeamDataAsWell, iOptionalTeam,
         if iPlateauOrZero == 0 then
             --Water zone
             if bReturnTeamDataAsWell then
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 return tPondDetails[tiPondByWaterZone[iLandOrWaterZone]][subrefPondWaterZones][iLandOrWaterZone], tPondDetails[tiPondByWaterZone[iLandOrWaterZone]][subrefPondWaterZones][iLandOrWaterZone][subrefWZTeamData][iOptionalTeam]
             else
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 return tPondDetails[tiPondByWaterZone[iLandOrWaterZone]][subrefPondWaterZones][iLandOrWaterZone]
             end
         else
             if bReturnTeamDataAsWell then
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 return tAllPlateaus[iPlateauOrZero][subrefPlateauLandZones][iLandOrWaterZone], tAllPlateaus[iPlateauOrZero][subrefPlateauLandZones][iLandOrWaterZone][subrefLZTeamData][iOptionalTeam]
             else
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 return tAllPlateaus[iPlateauOrZero][subrefPlateauLandZones][iLandOrWaterZone]
             end
         end
@@ -9217,7 +9019,6 @@ end
 function RecordBrainStartPoint(oBrain, bReplaceWithFactoryLocation)
     local sFunctionRef = 'RecordBrainStartPoint'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     --bReplaceWithFactoryLocation - campaign missions - will check if we have a factory anywhere, in which case will choose the midpoitn of the zone that looks like our main base if we lack a factory in our normal start point
 
     local iStartPositionX, iStartPositionZ = oBrain:GetArmyStartPos() --(Nb: For most references use M28Map.GetPlayerStartPosition(aiBrain, true) to get this instead)
@@ -9228,15 +9029,9 @@ function RecordBrainStartPoint(oBrain, bReplaceWithFactoryLocation)
     if not(NavUtils.IsGenerated()) then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'Considering whether to generate map markers for oBrain='..oBrain.Nickname..'; GameTime='..GetGameTimeSeconds()) end
         while (not(M28Overseer.bBeginSessionTriggered) and GetGameTimeSeconds() < 4) do
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             WaitTicks(1)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
-        M28Profiler.FunctionProfiler('NavUtilsGenerate', M28Profiler.refProfilerStart)
         NavUtils.Generate()
-        M28Profiler.FunctionProfiler('NavUtilsGenerate', M28Profiler.refProfilerEnd)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         SetupPlayableAreaAndSegmentSizes()
     end
     if not(bPlayableAreaSetup) then
@@ -9246,7 +9041,7 @@ function RecordBrainStartPoint(oBrain, bReplaceWithFactoryLocation)
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished waiting until land zones and playable area are setup, bMapLandSetupComplete='..tostring(bMapLandSetupComplete)..'; bWaterZoneInitialCreation='..tostring(bWaterZoneInitialCreation)..'; Checking if start point is in a valid plateau and zone for brain '..oBrain.Nickname..'; tStartPoint='..repru(tStartPoint)..'; time='..GetGameTimeSeconds()) end
     local iLocationSegmentX, iLocationSegmentZ, tLocationSegmentMidpoint
-    function IsLocationPathable(tLocation)
+    local function IsLocationPathable(tLocation)
         --Returns true if the location can be pathed by either navy or land
         if (NavUtils.GetTerrainLabel(refPathingTypeHover, tLocation) or -1) > 0 then
             iLocationSegmentX, iLocationSegmentZ = GetPathingSegmentFromPosition(tLocation)
@@ -9313,7 +9108,7 @@ function RecordBrainStartPoint(oBrain, bReplaceWithFactoryLocation)
         if M28Utilities.IsTableEmpty(tStartLZOrWZTeamData[subreftoLZOrWZAlliedUnits]) == false and M28Conditions.IsLocationInPlayableArea(tStartPoint) then
             for iUnit, oUnit in tStartLZOrWZTeamData[subreftoLZOrWZAlliedUnits] do
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit in start zone, oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)) end
-                if EntityCategoryContains(M28UnitInfo.refCategoryEngineer + categories.COMMAND + categories.SUBCOMMANDER + M28UnitInfo.refCategoryFactory, oUnit.UnitId) then
+                if EntityCategoryContains((_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (M28UnitInfo.refCategoryEngineer + categories.COMMAND + categories.SUBCOMMANDER + M28UnitInfo.refCategoryFactory)), oUnit.UnitId) then
                     bHaveFactoryOrACUOrEngineerAndInPlayableArea = true
                     break
                 end
@@ -9321,7 +9116,7 @@ function RecordBrainStartPoint(oBrain, bReplaceWithFactoryLocation)
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of allied units in the start position zone empty='..tostring(M28Utilities.IsTableEmpty(tStartLZOrWZTeamData[subreftoLZOrWZAlliedUnits]))..'; bHaveFactoryOrACUOrEngineerAndInPlayableArea='..tostring(bHaveFactoryOrACUOrEngineerAndInPlayableArea)) end
         if not(bHaveFactoryOrACUOrEngineerAndInPlayableArea) then
-            local tiCategoriesToSearch = {categories.COMMAND, categories.SUBCOMMANDER, M28UnitInfo.refCategoryAirHQ * categories.TECH3, M28UnitInfo.refCategoryLandHQ * categories.TECH3, M28UnitInfo.refCategoryAirHQ + M28UnitInfo.refCategoryLandHQ, M28UnitInfo.refCategoryFactory, M28UnitInfo.refCategoryEngineer}
+            local tiCategoriesToSearch = {categories.COMMAND, categories.SUBCOMMANDER, (_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (M28UnitInfo.refCategoryAirHQ * categories.TECH3)), (_m28Cat and _m28Cat[5] or _m28InitCat and _m28InitCat()[5] or (M28UnitInfo.refCategoryLandHQ * categories.TECH3)), (_m28Cat and _m28Cat[6] or _m28InitCat and _m28InitCat()[6] or (M28UnitInfo.refCategoryAirHQ + M28UnitInfo.refCategoryLandHQ)), M28UnitInfo.refCategoryFactory, M28UnitInfo.refCategoryEngineer}
             local iSearchSize = iMapSize * 1.5
             local bHaveMatch = false
             local toMatchingUnits = {}
@@ -9382,13 +9177,11 @@ function RecordBrainStartPoint(oBrain, bReplaceWithFactoryLocation)
     PlayerStartPoints[oBrain:GetArmyIndex()] = {tStartPoint[1], tStartPoint[2], tStartPoint[3]}
     M28Overseer.tAllAIBrainsByArmyIndex[oBrain:GetArmyIndex()] = oBrain
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, start point for brain='..repru(PlayerStartPoints[oBrain:GetArmyIndex()])) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GetNearestWaterToBuildNavalFactoryInPlayableArea(aiBrain, tStartPosition, iDistInterval, iOptionalPond, iOptionalAngleAdjust, bCheckInPlayableArea)
     local sFunctionRef = 'GetNearestWaterToBuildNavalFactoryInPlayableArea'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -9452,7 +9245,6 @@ function GetNearestWaterToBuildNavalFactoryInPlayableArea(aiBrain, tStartPositio
         if bHaveValidLocation then break end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, tNavalBuildArea='..repru(tNavalBuildArea)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tNavalBuildArea
 end
 
@@ -9461,7 +9253,6 @@ function ConsiderUnitAddingPositionToWaterZone(oUnit)
 
     local sFunctionRef = 'ConsiderUnitAddingPositionToWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Is this a naval unit that is on water?
     if EntityCategoryContains(M28UnitInfo.refCategoryAllNavy, oUnit.UnitId) then
@@ -9500,7 +9291,6 @@ function ConsiderUnitAddingPositionToWaterZone(oUnit)
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function DrawLandZonePath(iPlateau, iStartLandZone, iEndLandZone)
@@ -9520,7 +9310,6 @@ function RefreshCampaignStartPositionsAfterDelay(iDelayInSeconds)
     --Intended to be called after the map is resized
     local sFunctionRef = 'RefreshCampaignStartPositionsAfterDelay'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     WaitSeconds(iDelayInSeconds)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to update positions, bIsCampaignMap='..tostring(bIsCampaignMap)..'; CampAI setting='..(ScenarioInfo.Options.CampAI or 'nil')..'; Time='..GetGameTimeSeconds()) end
@@ -9533,7 +9322,7 @@ function RefreshCampaignStartPositionsAfterDelay(iDelayInSeconds)
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Teams to update='..repru(tbTeamsToUpdate)) end
         if M28Utilities.IsTableEmpty(tbTeamsToUpdate) == false then
-            function DoesZoneContainHQ(tLZData, iTeam)
+            local function DoesZoneContainHQ(tLZData, iTeam)
                 local tCurZoneTeamData = tLZData[subrefLZTeamData][iTeam]
                 if M28Utilities.IsTableEmpty(tCurZoneTeamData[subreftoLZOrWZAlliedUnits]) == false then
                     local tFriendlyFactoryHQs = EntityCategoryFilterDown(M28UnitInfo.refCategoryAllHQFactories, tCurZoneTeamData[subreftoLZOrWZAlliedUnits])
@@ -9643,7 +9432,6 @@ function RefreshCampaignStartPositionsAfterDelay(iDelayInSeconds)
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GetPlayerStartPosition(aiBrain, bJustReturnXAndZ)
@@ -9729,7 +9517,6 @@ end
 function AddGameEnderTemplateInfoToTable(tMidpoint, iPreferredSize)
     local sFunctionRef = 'AddGameEnderTemplateInfoToTable'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iPreferredSegX, iPreferredSegZ = GetPathingSegmentFromPosition(tMidpoint)
     local tBaseTable = {[subrefiSize]=iPreferredSize, [subrefiSegX] = iPreferredSegX, [subrefiSegZ] = iPreferredSegZ, [subrefiSmallArtiLocationCount]=1,[subrefiSmallArtiMaxSize]=10,[subrefiSmallShieldLocationCount]=1,[subreftSmallArtiLocations]=0,[subreftSmallShieldLocations]=0,[subrefiLargeArtiLocationCount]=1,[subrefiLargeArtiMaxSize]=10,[subrefiLargeShieldLocationCount]=1,[subreftLargeArtiLocations]=0,[subreftLargeShieldLocations]=0}
@@ -9740,7 +9527,7 @@ function AddGameEnderTemplateInfoToTable(tMidpoint, iPreferredSize)
         M28Utilities.DrawRectangle(M28Utilities.GetRectAroundLocation(tMidpoint, iPreferredSize*0.5), 5, 400)
     end
 
-    function RecordSmallShieldTemplate(tBaseTable, tMidpoint)
+    local function RecordSmallShieldTemplate(tBaseTable, tMidpoint)
         tBaseTable[subrefiSmallArtiLocationCount] = 1
         tBaseTable[subrefiSmallArtiMaxSize] = 10
         tBaseTable[subrefiSmallShieldLocationCount] = 7
@@ -9895,7 +9682,6 @@ function AddGameEnderTemplateInfoToTable(tMidpoint, iPreferredSize)
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code ,tBaseTable='..repru(tBaseTable)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tBaseTable
 end
 
@@ -9904,7 +9690,6 @@ function RecordBackupGameEnderLocation()
     WaitSeconds(20)
     local sFunctionRef = 'RecordBackupGameEnderLocation'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local aiBrain
     if M28Utilities.IsTableEmpty(M28Overseer.tAllActiveM28Brains) == false then
@@ -9931,9 +9716,7 @@ function RecordBackupGameEnderLocation()
                 if tLZData[subrefLZOrWZMexCount] >= 1 and tLZData[subrefLZTotalSegmentCount] >= 250 / iLandZoneSegmentSize  then
                     iCurCount = iCurCount + 1
                     if iCurCount >= 25 then
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                         WaitTicks(1)
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                         iCurCount = 0
                     end
                     iSegmentsToSearch = 50
@@ -10027,13 +9810,11 @@ function RecordBackupGameEnderLocation()
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, Time='..GetGameTimeSeconds()) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function MarkZoneForFortification(iPlateauOrZero, iLandOrWaterZone, iTeam)
     local sFunctionRef = 'MarkZoneForFortification'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will mark P'..iPlateauOrZero..'Z'..iLandOrWaterZone..' for fortification for team '..iTeam..' at time='..GetGameTimeSeconds()) end
     if not(iPlateauOrZero) or not(iLandOrWaterZone) then M28Utilities.ErrorHandler('Trying to mark a zone for fortification but it has a nil plateau or LZ, iPlateauOrZero='..(iPlateauOrZero or 'nil')..'; iLandOrWaterZone='..(iLandOrWaterZone or 'nil')) end
@@ -10053,14 +9834,12 @@ function MarkZoneForFortification(iPlateauOrZero, iLandOrWaterZone, iTeam)
         M28Team.tTeamData[iTeam][M28Team.reftiFortifyZonesByPlateau][iPlateauOrZero] = {}
     end
     M28Team.tTeamData[iTeam][M28Team.reftiFortifyZonesByPlateau][iPlateauOrZero][iLandOrWaterZone] = true
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function ReassessPositionsForPlayerDeath(aiBrain)
     --Intended when a aiBrain's base is destroyed along with that player - i.e. if not in full share, and are in assassination (ACU death) or demoralisation (ACU+SACU death)
     local sFunctionRef = 'ReassessPositionsForPlayerDeath'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     for iTeam = 1, M28Team.iTotalTeamCount do
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering team '..iTeam..'; Active M28 count='..M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]..'; Is table of enemy brains empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoEnemyBrains]))) end
@@ -10125,7 +9904,6 @@ end
 function RecordLurkerZonesForIsland(iPlateau, iIsland, iTeam)
     local sFunctionRef = 'RecordLurkerZonesForIsland'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tPlateauSubtable = tAllPlateaus[iPlateau]
     if not(tAllPlateaus[iPlateau][subrefPlateauIslandLurkerZones]) then tAllPlateaus[iPlateau][subrefPlateauIslandLurkerZones] = {} end
@@ -10146,7 +9924,6 @@ function RecordLurkerZonesForIsland(iPlateau, iIsland, iTeam)
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function ConsiderManualNavalPrioritisationFlag(oBrain)
@@ -10174,7 +9951,6 @@ function ReassessCivilianAIStartPositions()
     --Intended to be called whenever playable area changes
     local sFunctionRef = 'ReassessCivilianAIStartPositions'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --If near start of game in campaign then wait for cutscene to end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, ScenarioInfo.OpEnded='..tostring(ScenarioInfo.OpEnded or false)..'; Time='..GetGameTimeSeconds()) end
@@ -10198,7 +9974,6 @@ function CreateMexPositionsInLandZones()
     --Intended for mods like metal world which make mexes buildable anywhere
     local sFunctionRef = 'CreateMexPositionsInLandZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     tbIslandHasStartPositionInIt = {}
     ttPlayerStartPositions = {}
@@ -10207,7 +9982,7 @@ function CreateMexPositionsInLandZones()
     local iMexDistFromOtherMex = 4
     tiBaseMexGroupings = {}
     local iCurTerrainHeight
-    function CreateMexGroupingAroundPosition(iIsland, iBaseX, iBaseZ, bBasePosition)
+    local function CreateMexGroupingAroundPosition(iIsland, iBaseX, iBaseZ, bBasePosition)
         table.insert(tiBaseMexGroupings, {iBaseX, iBaseZ})
         local iMaxAdjust
         if bBasePosition then iMaxAdjust = iMexDistFromOtherMex * 2 else iMaxAdjust = iMexDistFromOtherMex end
@@ -10301,7 +10076,6 @@ function CreateMexPositionsInLandZones()
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GetMaxZoneRadiusSize(tLZOrWZData)

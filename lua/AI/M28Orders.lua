@@ -66,6 +66,18 @@ local M28Diagnostics = import('/mods/M28AI/lua/AI/M28Diagnostics.lua')
 local M28Team = import('/mods/M28AI/lua/AI/M28Team.lua')
 local M28Air = import('/mods/M28AI/lua/AI/M28Air.lua')
 
+_m28Cat = false
+function _m28InitCat()
+    if not(categories) then return nil end
+    local t = {
+        [1] = categories.LAND + categories.NAVAL,
+        [2] = categories.EXPERIMENTAL * categories.INDIRECTFIRE,
+        [3] = categories.LAND * categories.MOBILE,
+    }
+    _m28Cat = t
+    return t
+end
+
 function UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc)
     --local sBaseOrder = 'Clear'
     --if oUnit[reftiLastOrders] then
@@ -74,7 +86,7 @@ function UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc)
     local sExtraOrder = ''
     if sOptionalOrderDesc then sExtraOrder = ' '..sOptionalOrderDesc end
     local sPlateauAndZoneDesc = ''
-    if EntityCategoryContains(categories.LAND + categories.NAVAL, oUnit.UnitId) then
+    if EntityCategoryContains((_m28Cat and _m28Cat[1] or _m28InitCat and _m28InitCat()[1] or (categories.LAND + categories.NAVAL)), oUnit.UnitId) then
         local iPlateauOrZero, iLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oUnit:GetPosition())
         sPlateauAndZoneDesc = 'P'..(iPlateauOrZero or 0)..'Z'..(iLandOrWaterZone or 0)
     end
@@ -261,7 +273,7 @@ local tCategoryAttackMoveUnits = false --MML, Sniper Bots, T3 Mobile Artillery
 function ShouldUseAttackMove(oUnit)
     --Returns true if this unit type benefits from attack-move orders
     if not(tCategoryAttackMoveUnits) then
-        tCategoryAttackMoveUnits = M28UnitInfo.refCategoryMML + M28UnitInfo.refCategorySniperBot + M28UnitInfo.refCategoryT3MobileArtillery + (categories.EXPERIMENTAL * categories.INDIRECTFIRE)
+        tCategoryAttackMoveUnits = M28UnitInfo.refCategoryMML + M28UnitInfo.refCategorySniperBot + M28UnitInfo.refCategoryT3MobileArtillery + ((_m28Cat and _m28Cat[2] or _m28InitCat and _m28InitCat()[2] or (categories.EXPERIMENTAL * categories.INDIRECTFIRE)))
     end
     return EntityCategoryContains(tCategoryAttackMoveUnits, oUnit.UnitId)
 end
@@ -310,7 +322,7 @@ function GetSpreadPositionForUnit(oUnit, tTargetPosition, iSpreadRadius, tSpread
     local iFinalRadius = iSpreadRadius * (iRadiusFactor + iJitter)
 
     local sPathing, iSourceLabel
-    if EntityCategoryContains(categories.LAND * categories.MOBILE, oUnit.UnitId) then
+    if EntityCategoryContains((_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (categories.LAND * categories.MOBILE)), oUnit.UnitId) then
         sPathing = M28UnitInfo.GetUnitPathingType(oUnit)
         if sPathing ~= M28Map.refPathingTypeAir and sPathing ~= M28Map.refPathingTypeNone then
             iSourceLabel = M28Utilities.NavUtils.GetTerrainLabel(sPathing, oUnit:GetPosition())
@@ -459,7 +471,6 @@ function PatrolPath(oUnit, tPath, bAddToExistingQueue, sOptionalOrderDesc, bOver
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         local sFunctionRef = 'PatrolPath'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOrders, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Last orders='..repru(oUnit[reftiLastOrders])..'; First point on path='..repru(tPath[1])..'; Will now refresh last orders') end
         UpdateRecordedOrders(oUnit)
@@ -549,7 +560,6 @@ function PatrolPath(oUnit, tPath, bAddToExistingQueue, sOptionalOrderDesc, bOver
         elseif bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want to refresh unit patrol orders')
         end
         if M28Config.M28ShowUnitNames then UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc) end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -985,7 +995,6 @@ function IssueTrackedEnhancement(oUnit, sUpgradeRef, bAddToExistingQueue, sOptio
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         local sFunctionRef = 'IssueTrackedEnhancement'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOrders, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         if bDebugMessages == true then
             LOG(sFunctionRef..': Start of code for oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' at time='..GetGameTimeSeconds())
@@ -1104,7 +1113,6 @@ function IssueTrackedEnhancement(oUnit, sUpgradeRef, bAddToExistingQueue, sOptio
         end
         if M28Config.M28ShowUnitNames then UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc) end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code for oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' at time='..GetGameTimeSeconds()) end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -1115,13 +1123,11 @@ function DestroyUnitAfterDelay(oUnit, iSecondsToWait)
 
 
         WaitSeconds(1)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if M28UnitInfo.IsUnitValid(oUnit) then
 
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Failed to kill unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' with unit state '..M28UnitInfo.GetUnitState(oUnit)) end
             oUnit:DestroyUnit(0)
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -1352,16 +1358,13 @@ function DelayedTransportReloadCheck(oUnit, oOrderTarget)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         local sFunctionRef = 'DelayedTransportReloadCheck'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOrders, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         local tTransportPositionAtStart = {oOrderTarget:GetPosition()[1], oOrderTarget:GetPosition()[2], oOrderTarget:GetPosition()[3]}
         local tUnitPositionAtStart = {oUnit:GetPosition()[1], oUnit:GetPosition()[2], oUnit:GetPosition()[3]}
 
 
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         WaitSeconds(5)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
-        function AreUnitsStillValidAndNotClose(tLastUnitPosition)
+        local function AreUnitsStillValidAndNotClose(tLastUnitPosition)
             if M28UnitInfo.IsUnitValid(oUnit) and M28UnitInfo.IsUnitValid(oOrderTarget) and not(oUnit:IsUnitState('Attached')) and oUnit[M28Engineer.refiAssignedAction] == M28Engineer.refActionLoadOntoTransport and oOrderTarget[M28Air.refoTransportUnitTryingToLoad] == oUnit and M28Utilities.GetRoughDistanceBetweenPositions(oUnit:GetPosition(), oOrderTarget:GetPosition()) >= 4 and M28Utilities.GetRoughDistanceBetweenPositions(oUnit:GetPosition(), tLastUnitPosition) <= 1 then
                 return true
             end
@@ -1371,9 +1374,7 @@ function DelayedTransportReloadCheck(oUnit, oOrderTarget)
         local bSuspectedFailedLoad = false
         while AreUnitsStillValidAndNotClose(tUnitPositionAtStart) do
             tUnitPositionAtStart = {oUnit:GetPosition()[1], oUnit:GetPosition()[2], oUnit:GetPosition()[3]}
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             WaitSeconds(1)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
             iTotalLoopWait = iTotalLoopWait + 1
             if iTotalLoopWait >= 5 then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iTotalLoopWait='..iTotalLoopWait..'; Transport position='..repru(oOrderTarget:GetPosition())) end
@@ -1394,7 +1395,6 @@ function DelayedTransportReloadCheck(oUnit, oOrderTarget)
             end
         end
 
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -1403,7 +1403,6 @@ function IssueTrackedTransportLoad(oUnit, oOrderTarget, bAddToExistingQueue, sOp
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         local sFunctionRef = 'IssueTrackedTransportLoad'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOrders, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -1618,7 +1617,6 @@ function IssueTrackedTeleport(oUnit, tOrderPosition, iDistanceToReissueOrder, bA
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         local sFunctionRef = 'IssueTrackedTeleport'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOrders, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         UpdateRecordedOrders(oUnit)
         --If we are close enough then issue the order again - consider the first order given if not to add to existing queue
@@ -1644,6 +1642,5 @@ function IssueTrackedTeleport(oUnit, tOrderPosition, iDistanceToReissueOrder, bA
 
         end
         if M28Config.M28ShowUnitNames and oUnit[reftiLastOrders][1] and (not(oUnit[M28UnitInfo.refbSpecialMicroActive]) or bOverrideMicroOrder) then UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc) end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end

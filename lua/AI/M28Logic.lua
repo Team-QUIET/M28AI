@@ -12,6 +12,31 @@ local M28Map = import('/mods/M28AI/lua/AI/M28Map.lua')
 local M28Overseer = import('/mods/M28AI/lua/AI/M28Overseer.lua')
 local M28Building = import('/mods/M28AI/lua/AI/M28Building.lua')
 
+_m28Cat = false
+function _m28InitCat()
+    if not(categories) then return nil end
+    local t = {
+        [10] = categories.AIR * categories.MOBILE,
+    }
+    if M28UnitInfo and rawget(M28UnitInfo, 'bRefCategoriesReady') then
+        t[1] = categories.DIRECTFIRE + M28UnitInfo.refCategoryFatboy
+        t[2] = M28UnitInfo.refCategoryMobileLandShield + M28UnitInfo.refCategoryFixedShield
+        t[3] = categories.WALL + M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy
+        t[4] = M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy
+        t[5] = M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy + M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL - categories.TECH1 - M28UnitInfo.refCategoryMobileLand * categories.TECH2 + categories.COMMAND
+        t[6] = M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy + M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL - M28UnitInfo.refCategoryMobileLand * categories.TECH1 + categories.COMMAND
+        t[7] = M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy + M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL
+        t[8] = M28UnitInfo.refCategoryGunship - categories.HIGHALTAIR - categories.EXPERIMENTAL
+        t[9] = categories.ALLUNITS - categories.BENIGN - M28UnitInfo.refCategorySatellite
+        t[11] = categories.MASSEXTRACTION + M28UnitInfo.refCategoryVolatile
+        t[12] = M28UnitInfo.refCategorySML - M28UnitInfo.refCategoryBattleship
+        if rawget(M28UnitInfo, 'bRefCategoriesFinalized') then
+            _m28Cat = t
+        end
+    end
+    return t
+end
+
 
 refiNearestEnemyIndex = 'M28NearestEnemyIndex'
 
@@ -32,11 +57,10 @@ function GetDirectFireWeaponPosition(oFiringUnit)
     --for ACU, returns this for the overcharge weapon
     local sFunctionRef = 'GetDirectFireWeaponPosition'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelLogic, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local oBPFiringUnit = oFiringUnit:GetBlueprint()
     local tShotStartPosition
-    if EntityCategoryContains(categories.DIRECTFIRE + M28UnitInfo.refCategoryFatboy, oBPFiringUnit.BlueprintId) == true then
+    if EntityCategoryContains((_m28Cat and _m28Cat[1] or _m28InitCat and _m28InitCat()[1] or (categories.DIRECTFIRE + M28UnitInfo.refCategoryFatboy)), oBPFiringUnit.BlueprintId) == true then
         local bIsACU = EntityCategoryContains(categories.COMMAND, oBPFiringUnit.BlueprintId)
 
         local sFiringBone
@@ -79,7 +103,6 @@ function GetDirectFireWeaponPosition(oFiringUnit)
         tShotStartPosition = oFiringUnit:GetPosition()
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': end of code, tShotStartPosition='..repru(tShotStartPosition)..'; Surface height at this position='..GetSurfaceHeight(tShotStartPosition[1], tShotStartPosition[3])) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tShotStartPosition
 end
 
@@ -94,7 +117,6 @@ function IsLineBlocked(aiBrain, tShotStartPosition, tShotEndPosition, iAOE, bRet
 
     local sFunctionRef = 'IsLineBlocked'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelLogic, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local bShotIsBlocked = false
     local iStartX, iStartY, iStartZ = tShotStartPosition[1], tShotStartPosition[2], tShotStartPosition[3]
@@ -125,7 +147,6 @@ function IsLineBlocked(aiBrain, tShotStartPosition, tShotEndPosition, iAOE, bRet
                     end
                     bShotIsBlocked = true
                     if bReturnDistanceThatBlocked then
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                         return iPointToTarget
                     end
 
@@ -141,7 +162,6 @@ function IsLineBlocked(aiBrain, tShotStartPosition, tShotEndPosition, iAOE, bRet
         end
     else bShotIsBlocked = false
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     if bReturnDistanceThatBlocked and not(bShotIsBlocked) then return iFlatDistance + 1
     else
         return bShotIsBlocked
@@ -153,7 +173,6 @@ function IsShotBlocked(oFiringUnit, oTargetUnit, bAntiNavyAttack, tAltMoveFirstT
     --intended for direct fire units only
     local sFunctionRef = 'IsShotBlocked'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelLogic, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local bShotIsBlocked = false
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, oFiringUnit='..oFiringUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFiringUnit)..'; oTargetUnit='..oTargetUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTargetUnit)..'; refiDFAOE='..(oTargetUnit[M28UnitInfo.refiDFAOE] or 'nil')) end
@@ -251,14 +270,12 @@ function IsShotBlocked(oFiringUnit, oTargetUnit, bAntiNavyAttack, tAltMoveFirstT
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return bShotIsBlocked
 end
 
 function IsTargetUnderShield(aiBrain, oTarget, iIgnoreShieldsWithLessThanThisCurHealth, bReturnShieldHealthInstead, bIgnoreMobileShields, bTreatPartCompleteAsComplete, bCumulativeShieldHealth, bReturnShieldsCovringTargetInstead)
     local sFunctionRef = 'IsTargetUnderShield'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelLogic, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     --Determines if target is under a shield
     --bCumulativeShieldHealth - if this is true, then will treat as being under a shield if all shields combined have health of at least iIgnoreShieldsWithLessThanThisCurHealth
 
@@ -275,7 +292,6 @@ function IsTargetUnderShield(aiBrain, oTarget, iIgnoreShieldsWithLessThanThisCur
             if bTreatPartCompleteAsComplete then iRef = iRef + 13 end
             if bCumulativeShieldHealth then iRef = iRef + 29 end
             if GetGameTimeSeconds() - (oTarget[reftiTimeOfLastShieldCheck][iRef] or -100) <= 0.9 then
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 return oTarget[reftbLastShieldCheckResult][iRef]
             end
         end
@@ -308,7 +324,7 @@ function IsTargetUnderShield(aiBrain, oTarget, iIgnoreShieldsWithLessThanThisCur
         local tTargetPos = oTarget:GetPosition()
         local iShieldCategory
         if bIgnoreMobileShields then iShieldCategory = M28UnitInfo.refCategoryFixedShield
-        else iShieldCategory = M28UnitInfo.refCategoryMobileLandShield + M28UnitInfo.refCategoryFixedShield
+        else iShieldCategory = (_m28Cat and _m28Cat[2] or _m28InitCat and _m28InitCat()[2] or (M28UnitInfo.refCategoryMobileLandShield + M28UnitInfo.refCategoryFixedShield))
         end
 
         local tNearbyShields
@@ -406,7 +422,6 @@ function IsTargetUnderShield(aiBrain, oTarget, iIgnoreShieldsWithLessThanThisCur
         else
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tNearbyShields is empty') end
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         if bReturnShieldHealthInstead then
             return (iTotalShieldCurHealth or 0), (iTotalShieldMaxHealth or 0)
         elseif bReturnShieldsCovringTargetInstead then  return tShieldsCoveringTarget
@@ -425,14 +440,13 @@ function GetDamageFromOvercharge(aiBrain, oTargetUnit, iAOE, iDamage, bTargetWal
     --Originally copied from the 'getdamagefrombomb' function, but adjusted since OC doesnt deal full damage to ACU or structures
     local sFunctionRef = 'GetDamageFromOvercharge'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelLogic, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
     local iTotalDamage = 0
 
     local tEnemiesInRange
-    if bTargetWalls then tEnemiesInRange =  aiBrain:GetUnitsAroundPoint(categories.WALL + M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy, oTargetUnit:GetPosition(), iAOE, 'Enemy')
-    else tEnemiesInRange = aiBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy, oTargetUnit:GetPosition(), iAOE, 'Enemy')
+    if bTargetWalls then tEnemiesInRange =  aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (categories.WALL + M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy)), oTargetUnit:GetPosition(), iAOE, 'Enemy')
+    else tEnemiesInRange = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy)), oTargetUnit:GetPosition(), iAOE, 'Enemy')
     end
 
     local iMassFactor
@@ -460,12 +474,12 @@ function GetDamageFromOvercharge(aiBrain, oTargetUnit, iAOE, iDamage, bTargetWal
                         iCurShield, iMaxShield = M28UnitInfo.GetCurrentAndMaximumShield(oUnit)
                         iCurHealth = iCurShield + oUnit:GetHealth()
                         iMaxHealth = iMaxShield + oUnit:GetMaxHealth()
-                        --Set base mass value based on health
-                        if iDamage >= iMaxHealth or iDamage >= math.min(iCurHealth * 3, iCurHealth + 1000) then
+                        --Set base mass value based on health (using capped iActualDamage and avoiding double-counting shield)
+                        if iActualDamage >= iMaxHealth or iActualDamage >= math.min(iCurHealth * 3, iCurHealth + 1000) then
                             iMassFactor = 1
                             iKillsExpected = iKillsExpected + 1
                             --Was the unit almost dead already?
-                            if (iCurShield + iCurHealth) <= iMaxHealth * 0.4 then iMassFactor = math.max(0.25, (iCurShield + iCurHealth) / iMaxHealth) end
+                            if iCurHealth <= iMaxHealth * 0.4 then iMassFactor = math.max(0.25, iCurHealth / iMaxHealth) end
                         else
                             --Still some value in damaging a unit (as might get a second strike), but far less than killing it
                             iMassFactor = 0.4
@@ -483,12 +497,11 @@ function GetDamageFromOvercharge(aiBrain, oTargetUnit, iAOE, iDamage, bTargetWal
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished going through units in the aoe, iTotalDamage in mass='..iTotalDamage..'; iAOE='..iAOE..'; iDamage='..iDamage) end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iTotalDamage, iKillsExpected
 end
 
 
-function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitDamageReductionFactor, iFriendlyUnitAOEFactor, bCumulativeShieldHealthCheck, iOptionalSizeAdjust, iOptionalModIfNeedMultipleShots, iMobileValueOverrideFactorWithin75Percent, bT3ArtiShotReduction, iOptionalShieldReductionFactor, bIncludePreviouslySeenEnemies, iOptionalSpecialCategoryDamageFactor, iOptionalSpecialCategory, iOptionalReclaimFactor, bCheckIfUnderwater, iOptionalGunshipFactor)
+function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitDamageReductionFactor, iFriendlyUnitAOEFactor, bCumulativeShieldHealthCheck, iOptionalSizeAdjust, iOptionalModIfNeedMultipleShots, iMobileValueOverrideFactorWithin75Percent, bT3ArtiShotReduction, iOptionalShieldReductionFactor, bIncludePreviouslySeenEnemies, iOptionalSpecialCategoryDamageFactor, iOptionalSpecialCategory, iOptionalReclaimFactor, bCheckIfUnderwater, iOptionalGunshipFactor, tOptionalEnemyPool, tOptionalAllyPool)
     --Below is largely a copy of M27 logic
     --iFriendlyUnitDamageReductionFactor - optional, assumed to be 0 if not specified; will reduce the damage from the bomb by any friendly units in the aoe
     --iFriendlyUnitAOEFactor - e.g. if 2, then will search for friendly units in 2x the aoe
@@ -502,7 +515,6 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
 
     local sFunctionRef = 'GetDamageFromBomb'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelLogic, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -512,19 +524,36 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
     local iCategoryToSearch
     if iDamage >= 10000 then
         if M28Overseer.refiRoughTotalUnitsInGame >= 800 then
-            iCategoryToSearch = M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy + M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL - categories.TECH1 - M28UnitInfo.refCategoryMobileLand * categories.TECH2 + categories.COMMAND
+            iCategoryToSearch = (_m28Cat and _m28Cat[5] or _m28InitCat and _m28InitCat()[5] or (M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy + M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL - categories.TECH1 - M28UnitInfo.refCategoryMobileLand * categories.TECH2 + categories.COMMAND))
         else
-            iCategoryToSearch = M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy + M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL - M28UnitInfo.refCategoryMobileLand * categories.TECH1 + categories.COMMAND
+            iCategoryToSearch = (_m28Cat and _m28Cat[6] or _m28InitCat and _m28InitCat()[6] or (M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy + M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL - M28UnitInfo.refCategoryMobileLand * categories.TECH1 + categories.COMMAND))
         end
     else
-        iCategoryToSearch = M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy + M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL
+        iCategoryToSearch = (_m28Cat and _m28Cat[7] or _m28InitCat and _m28InitCat()[7] or (M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy + M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL))
         if M28Overseer.refiRoughTotalUnitsInGame >= 1000 then iCategoryToSearch = iCategoryToSearch - M28UnitInfo.refCategoryMobileLand * categories.TECH1 + categories.COMMAND end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Near start, Time='..GetGameTimeSeconds()..'; bCheckForShields='..tostring(bCheckForShields)..'; tBaseLocation='..repru(tBaseLocation)..'; iAOE='..iAOE..'; iDamage='..iDamage..'; bCumulativeShieldHealthCheck='..tostring(bCumulativeShieldHealthCheck or false)..'; iOptionalSizeAdjust='..(iOptionalSizeAdjust or 'nil')..'; iOptionalModIfNeedMultipleShots='..(iOptionalModIfNeedMultipleShots or 'nil')..'; iMobileValueOverrideFactorWithin75Percent='..(iMobileValueOverrideFactorWithin75Percent or 'nil')..'; bT3ArtiShotReduction='..tostring(bT3ArtiShotReduction or false)..'; iOptionalShieldReductionFactor='..(iOptionalShieldReductionFactor or 'nil')) end
     local bCheckForCaptureTarget = M28Map.bIsCampaignMap
     local iSearchRangeIncrease = 0
     if bCheckForCaptureTarget then iSearchRangeIncrease = 4 end --incase when tested the campaign this was an issue (as originally used a value of iAOE + 4 prior to changing in v74)
-    local tEnemiesInRange = aiBrain:GetUnitsAroundPoint(iCategoryToSearch, tBaseLocation, iAOE + iSearchRangeIncrease, 'Enemy')
+    local tEnemiesInRange
+    if tOptionalEnemyPool then
+        tEnemiesInRange = {}
+        local iR = iAOE + iSearchRangeIncrease
+        local iRSq = iR * iR
+        local bx, bz = tBaseLocation[1], tBaseLocation[3]
+        for _, oUnit in tOptionalEnemyPool do
+            if oUnit and not(oUnit.Dead) and oUnit.GetPosition then
+                local tPos = oUnit:GetPosition()
+                local dx, dz = tPos[1] - bx, tPos[3] - bz
+                if dx * dx + dz * dz <= iRSq then
+                    table.insert(tEnemiesInRange, oUnit)
+                end
+            end
+        end
+    else
+        tEnemiesInRange = aiBrain:GetUnitsAroundPoint(iCategoryToSearch, tBaseLocation, iAOE + iSearchRangeIncrease, 'Enemy')
+    end
     local tLZOrWZData, tLZOrWZTeamData
 
     --Expand enemies in range with any unseen enemies (e.g. these will be enemies that are firing at us or we have intel of previously but have now lost)
@@ -583,7 +612,7 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
             end
         end
         if tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] >= 100 and M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) == false then
-            local tEnemyGunships = EntityCategoryFilterDown(M28UnitInfo.refCategoryGunship - categories.HIGHALTAIR - categories.EXPERIMENTAL, tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits])
+            local tEnemyGunships = EntityCategoryFilterDown((_m28Cat and _m28Cat[8] or _m28InitCat and _m28InitCat()[8] or (M28UnitInfo.refCategoryGunship - categories.HIGHALTAIR - categories.EXPERIMENTAL)), tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits])
             if M28Utilities.IsTableEmpty(tEnemyGunships) == false then
                 local iGunshipDistThreshold = math.min(iAOE * 0.5, iAOE - 15)
                 local iGunshipDist
@@ -616,7 +645,7 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
 
     end
 
-    function GetBuildingSizeFactor(sBlueprint)
+    local function GetBuildingSizeFactor(sBlueprint)
         if iSizeAdjustFactor == 1 then
             return 1
         else
@@ -632,8 +661,23 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
 
     if iFriendlyUnitDamageReductionFactor then
         --Reduce damage dealt based on nearby friendly units
-
-        tFriendlyUnits = aiBrain:GetUnitsAroundPoint(categories.ALLUNITS - categories.BENIGN - M28UnitInfo.refCategorySatellite, tBaseLocation, iAOE * (iFriendlyUnitAOEFactor or 1), 'Ally')
+        if tOptionalAllyPool then
+            tFriendlyUnits = {}
+            local iAllyR = iAOE * (iFriendlyUnitAOEFactor or 1)
+            local iAllyRSq = iAllyR * iAllyR
+            local bx, bz = tBaseLocation[1], tBaseLocation[3]
+            for _, oUnit in tOptionalAllyPool do
+                if oUnit and not(oUnit.Dead) and oUnit.GetPosition then
+                    local tPos = oUnit:GetPosition()
+                    local dx, dz = tPos[1] - bx, tPos[3] - bz
+                    if dx * dx + dz * dz <= iAllyRSq then
+                        table.insert(tFriendlyUnits, oUnit)
+                    end
+                end
+            end
+        else
+            tFriendlyUnits = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[9] or _m28InitCat and _m28InitCat()[9] or (categories.ALLUNITS - categories.BENIGN - M28UnitInfo.refCategorySatellite)), tBaseLocation, iAOE * (iFriendlyUnitAOEFactor or 1), 'Ally')
+        end
         if M28Utilities.IsTableEmpty(tFriendlyUnits) == false then
             for iUnit, oUnit in tFriendlyUnits do
                 if oUnit.GetBlueprint and not(oUnit.Dead) then
@@ -657,9 +701,10 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
                     local iReclaimSegmentSearchRange = math.floor(math.min(iAOE / M28Map.iReclaimSegmentSizeX, iAOE / M28Map.iReclaimSegmentSizeZ))
                     local iBaseReclaimSegX, iBaseReclaimSegZ = M28Map.GetReclaimSegmentsFromLocation(tBaseLocation)
                     for iCurReclaimSegX = iBaseReclaimSegX - iReclaimSegmentSearchRange, iBaseReclaimSegX + iReclaimSegmentSearchRange, 1 do
+                        local iDX = math.abs(iCurReclaimSegX - iBaseReclaimSegX)
                         for iCurReclaimSegZ = iBaseReclaimSegZ - iReclaimSegmentSearchRange, iBaseReclaimSegZ + iReclaimSegmentSearchRange, 1 do
-                            --Exclude corners
-                            if not(iCurReclaimSegX == iCurReclaimSegZ) or iCurReclaimSegX == 0 then
+                            --Exclude the four box corners when searching a multi-segment radius
+                            if iReclaimSegmentSearchRange == 0 or not(iDX == iReclaimSegmentSearchRange and math.abs(iCurReclaimSegZ - iBaseReclaimSegZ) == iReclaimSegmentSearchRange) then
                                 if M28Map.tReclaimAreas[iCurReclaimSegX] and M28Map.tReclaimAreas[iCurReclaimSegX][iCurReclaimSegZ] then
                                     iTotalReclaim = iTotalReclaim + (M28Map.tReclaimAreas[iCurReclaimSegX][iCurReclaimSegZ][M28Map.refReclaimTotalSignificantMass] or 0)
                                 end
@@ -726,10 +771,10 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
         for iUnit, oUnit in tEnemiesInRange do
             if bDebugMessages == true then
                 if M28UnitInfo.IsUnitValid(oUnit) then
-                    LOG(sFunctionRef..': Considering enemy unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Fraction complete='..oUnit:GetFractionComplete()..'; Is unit mobile air='..tostring(EntityCategoryContains(categories.AIR * categories.MOBILE, oUnit.UnitId))..'; Distance to tBaseLocation='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tBaseLocation))
+                    LOG(sFunctionRef..': Considering enemy unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Fraction complete='..oUnit:GetFractionComplete()..'; Is unit mobile air='..tostring(EntityCategoryContains((_m28Cat and _m28Cat[10] or _m28InitCat and _m28InitCat()[10] or (categories.AIR * categories.MOBILE)), oUnit.UnitId))..'; Distance to tBaseLocation='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tBaseLocation))
                 end
             end
-            if oUnit.GetBlueprint and not(oUnit.Dead) and (oUnit:GetFractionComplete() < 1 or not(EntityCategoryContains(categories.AIR * categories.MOBILE, oUnit.UnitId))) then
+            if oUnit.GetBlueprint and not(oUnit.Dead) and (oUnit:GetFractionComplete() < 1 or not(EntityCategoryContains((_m28Cat and _m28Cat[10] or _m28InitCat and _m28InitCat()[10] or (categories.AIR * categories.MOBILE)), oUnit.UnitId))) then
                 iMassFactor = 1
                 --Is the unit within range of the aoe?
                 iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tBaseLocation)
@@ -789,7 +834,7 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
                                     end
                                 end
                                 --Is it a mex that will be killed outright and/or a volatile structure? Then increase the value of killing it
-                            elseif iMassFactor >= 1 and EntityCategoryContains(categories.MASSEXTRACTION + M28UnitInfo.refCategoryVolatile, oUnit.UnitId) then iMassFactor = iMassFactor * 1.75
+                            elseif iMassFactor >= 1 and EntityCategoryContains((_m28Cat and _m28Cat[11] or _m28InitCat and _m28InitCat()[11] or (categories.MASSEXTRACTION + M28UnitInfo.refCategoryVolatile)), oUnit.UnitId) then iMassFactor = iMassFactor * 1.75
                             end
                         end
                         if bT3ArtiShotReduction then
@@ -805,7 +850,7 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
 
                         iTotalDamage = iTotalDamage + (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) * oUnit:GetFractionComplete() * iMassFactor
                         --Increase further for SML and SMD that might have a missile
-                        if EntityCategoryContains(M28UnitInfo.refCategorySML - M28UnitInfo.refCategoryBattleship, oUnit.UnitId) then
+                        if EntityCategoryContains((_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategorySML - M28UnitInfo.refCategoryBattleship)), oUnit.UnitId) then
                             if oUnit:GetFractionComplete() == 1 then
                                 iTotalDamage = iTotalDamage + 12000 * math.min(iMassFactor, 1)
                             end
@@ -814,8 +859,8 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
                                 iTotalDamage = iTotalDamage + 3600 * math.min(iMassFactor, 1)
                                 --Also increase if we have a nuke launcher more than 35% complete
 
-                                function HaveSML(oBrain)
-                                    local tFriendlyNukes = aiBrain:GetListOfUnits(M28UnitInfo.refCategorySML, false, true)
+                                local function HaveSML(oBrain)
+                                    local tFriendlyNukes = oBrain:GetListOfUnits(M28UnitInfo.refCategorySML, false, true)
                                     if M28Utilities.IsTableEmpty(tFriendlyNukes) == false then
                                         for iUnit, oUnit in tFriendlyNukes do
                                             if oUnit:GetFractionComplete() == 1 then
@@ -829,7 +874,7 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
                                     end
                                     return false
                                 end
-                                local bHaveFriendlySMLNearlyLoaded = false
+                                local bHaveFriendlySMLNearlyLoaded = HaveSML(aiBrain)
                                 if not(bHaveFriendlySMLNearlyLoaded) then
                                     for iBrain, oBrain in M28Team.tTeamData[aiBrain.M28Team][M28Team.subreftoFriendlyActiveM28Brains] do
                                         if not(oBrain == aiBrain) then
@@ -868,7 +913,6 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished going through units in the aoe, iTotalDamage in mass='..iTotalDamage..'; tBaseLocation='..repru(tBaseLocation)..'; iAOE='..iAOE..'; iDamage='..iDamage) end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iTotalDamage
 end
 
@@ -880,7 +924,6 @@ function GetBestAOETarget(aiBrain, tBaseLocation, iAOE, iDamage, bOptionalCheckF
     --iOptionalShieldReductionFactor - instead of igivng shielded targets 0 value this assigns this % of value
     local sFunctionRef = 'GetBestAOETarget'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelLogic, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to find the best target for bomb, tBaseLocation='..repru(tBaseLocation)..'; iAOE='..(iAOE or 'nil')..'; iDamage='..(iDamage or 'nil')..'; bOptionalCheckForSMD='..tostring(bOptionalCheckForSMD or false)..'; iOptionalTimeSMDNeedsToHaveBeenBuiltFor='..(iOptionalTimeSMDNeedsToHaveBeenBuiltFor or 'nil')..'; iFriendlyUnitAOEFactor='..(iFriendlyUnitAOEFactor or 'nil')..'; iOptionalMaxDistanceCheckOptions='..(iOptionalMaxDistanceCheckOptions or 'nil')..'; iMobileValueOverrideFactorWithin75Percent='..(iMobileValueOverrideFactorWithin75Percent or 'nil')..'; iOptionalShieldReductionFactor='..(iOptionalShieldReductionFactor or 'nil')..'; iOptionalReclaimFactor='..(iOptionalReclaimFactor or 'nil')) end
 
@@ -890,9 +933,24 @@ function GetBestAOETarget(aiBrain, tBaseLocation, iAOE, iDamage, bOptionalCheckF
         iMaxTargetDamage = GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitDamageReductionFactor, iFriendlyUnitAOEFactor, nil, nil, nil, iMobileValueOverrideFactorWithin75Percent, nil, iOptionalShieldReductionFactor, bIncludePreviouslySeenEnemies, nil, nil, iOptionalReclaimFactor)
         if bOptionalCheckForSMD and M28Building.IsSMDBlockingTarget(aiBrain, tBaseLocation, tSMLLocationForSMDCheck, (iOptionalTimeSMDNeedsToHaveBeenBuiltFor or 200), iSMDRangeAdjust) then iMaxTargetDamage = math.min(4000, iMaxTargetDamage) end
     else
-        --GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage)
-        --GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitDamageReductionFactor, iFriendlyUnitAOEFactor, bCumulativeShieldHealthCheck, iOptionalSizeAdjust, iOptionalModIfNeedMultipleShots, iMobileValueOverrideFactorWithin75Percent, bT3ArtiShotReduction, iOptionalShieldReductionFactor)
-        local iCurTargetDamage = GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitDamageReductionFactor, iFriendlyUnitAOEFactor, nil, nil, nil, iMobileValueOverrideFactorWithin75Percent, nil, iOptionalShieldReductionFactor, bIncludePreviouslySeenEnemies, nil, nil, iOptionalReclaimFactor)
+        local iPoolCat
+        if iDamage >= 10000 then
+            if M28Overseer.refiRoughTotalUnitsInGame >= 800 then
+                iPoolCat = (_m28Cat and _m28Cat[5] or _m28InitCat and _m28InitCat()[5] or (M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy + M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL - categories.TECH1 - M28UnitInfo.refCategoryMobileLand * categories.TECH2 + categories.COMMAND))
+            else
+                iPoolCat = (_m28Cat and _m28Cat[6] or _m28InitCat and _m28InitCat()[6] or (M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy + M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL - M28UnitInfo.refCategoryMobileLand * categories.TECH1 + categories.COMMAND))
+            end
+        else
+            iPoolCat = (_m28Cat and _m28Cat[7] or _m28InitCat and _m28InitCat()[7] or (M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryAllNavy + M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL))
+            if M28Overseer.refiRoughTotalUnitsInGame >= 1000 then iPoolCat = iPoolCat - M28UnitInfo.refCategoryMobileLand * categories.TECH1 + categories.COMMAND end
+        end
+        local iPoolSearchPad = M28Map.bIsCampaignMap and 4 or 0
+        local tEnemyPool = aiBrain:GetUnitsAroundPoint(iPoolCat, tBaseLocation, iAOE * 2 + iPoolSearchPad, 'Enemy') or {}
+        local tAllyPool
+        if iFriendlyUnitDamageReductionFactor then
+            tAllyPool = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[9] or _m28InitCat and _m28InitCat()[9] or (categories.ALLUNITS - categories.BENIGN - M28UnitInfo.refCategorySatellite)), tBaseLocation, iAOE + iAOE * (iFriendlyUnitAOEFactor or 1), 'Ally') or {}
+        end
+        local iCurTargetDamage = GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitDamageReductionFactor, iFriendlyUnitAOEFactor, nil, nil, nil, iMobileValueOverrideFactorWithin75Percent, nil, iOptionalShieldReductionFactor, bIncludePreviouslySeenEnemies, nil, nil, iOptionalReclaimFactor, nil, nil, tEnemyPool, tAllyPool)
         iMaxTargetDamage = iCurTargetDamage
         local iMaxDistanceChecks = math.min(4, math.ceil(iAOE / 2))
         if iOptionalMaxDistanceCheckOptions then iMaxDistanceChecks = math.min(iOptionalMaxDistanceCheckOptions, iMaxDistanceChecks) end
@@ -905,10 +963,9 @@ function GetBestAOETarget(aiBrain, tBaseLocation, iAOE, iDamage, bOptionalCheckF
         end
         for iCurDistanceCheck = iMaxDistanceChecks, 1, -1 do
             iDistanceFromBase = iAOE / iCurDistanceCheck
-            for iAngle = 0, 360, 45 do
+            for iAngle = 0, 315, 45 do
                 tPossibleTarget = M28Utilities.MoveInDirection(tBaseLocation, iAngle, iDistanceFromBase)
-                --GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitDamageReductionFactor, iFriendlyUnitAOEFactor, bCumulativeShieldHealthCheck, iOptionalSizeAdjust, iOptionalModIfNeedMultipleShots, iMobileValueOverrideFactorWithin75Percent, bT3ArtiShotReduction, iOptionalShieldReductionFactor)
-                iCurTargetDamage = GetDamageFromBomb(aiBrain, tPossibleTarget, iAOE, iDamage, iFriendlyUnitDamageReductionFactor, iFriendlyUnitAOEFactor, nil, nil, nil, iMobileValueOverrideFactorWithin75Percent, nil, iOptionalShieldReductionFactor, bIncludePreviouslySeenEnemies, nil, nil, iOptionalReclaimFactor)
+                iCurTargetDamage = GetDamageFromBomb(aiBrain, tPossibleTarget, iAOE, iDamage, iFriendlyUnitDamageReductionFactor, iFriendlyUnitAOEFactor, nil, nil, nil, iMobileValueOverrideFactorWithin75Percent, nil, iOptionalShieldReductionFactor, bIncludePreviouslySeenEnemies, nil, nil, iOptionalReclaimFactor, nil, nil, tEnemyPool, tAllyPool)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurDistanceCheck='..iCurDistanceCheck..'; iAngle='..iAngle..'; iCurTargetDamage='..iCurTargetDamage) end
                 if iCurTargetDamage > iMaxTargetDamage then
                     if bOptionalCheckForSMD and M28Building.IsSMDBlockingTarget(aiBrain, tPossibleTarget, tSMLLocationForSMDCheck, (iOptionalTimeSMDNeedsToHaveBeenBuiltFor or 200), iSMDRangeAdjust) then iCurTargetDamage = math.min(4000, iCurTargetDamage) end
@@ -926,6 +983,5 @@ function GetBestAOETarget(aiBrain, tBaseLocation, iAOE, iDamage, bOptionalCheckF
         LOG(sFunctionRef..': Best target for bomb='..repru(tBestTarget)..'; iMaxTargetDamage='..iMaxTargetDamage)
         M28Utilities.DrawLocation(tBestTarget)
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tBestTarget, iMaxTargetDamage
 end

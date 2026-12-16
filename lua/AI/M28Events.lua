@@ -28,6 +28,99 @@ local M28Air = import('/mods/M28AI/lua/AI/M28Air.lua')
 local M28Navy = import('/mods/M28AI/lua/AI/M28Navy.lua')
 local M28Chat = import('/mods/M28AI/lua/AI/M28Chat.lua')
 
+_m28Cat = false
+function _m28InitCat()
+    if not(categories) then return nil end
+    local t = {
+        [1] = categories.ALLUNITS - categories.UNSELECTABLE - categories.COMMAND,
+        [2] = categories.ALLUNITS - categories.INSIGNIFICANTUNIT,
+        [3] = categories.COMMAND + categories.SUBCOMMANDER,
+        [4] = categories.LAND * categories.MOBILE,
+        [18] = categories.UEF * categories.SUBCOMMANDER,
+        [28] = categories.LAND - categories.COMMAND,
+        [39] = categories.EXPERIMENTAL * categories.MASSFABRICATION,
+        [43] = categories.STRUCTURE - categories.ENGINEER,
+        [47] = categories.STRUCTURE + categories.EXPERIMENTAL,
+        [57] = categories.MOBILE * categories.SUBMERSIBLE,
+        [61] = categories.MOBILE - categories.AIR,
+        [64] = categories.SUPPORTFACTORY * categories.TECH3,
+        [65] = categories.AIR - categories.EXPERIMENTAL,
+    }
+    if M28UnitInfo and rawget(M28UnitInfo, 'bRefCategoriesReady') then
+        t[5] = M28UnitInfo.refCategoryPD * categories.TECH3
+        t[6] = M28UnitInfo.refCategoryBomber * categories.TECH3
+        t[7] = M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryT3Power + M28UnitInfo.refCategoryT2Power
+        t[8] = M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber - M28UnitInfo.refCategoryTorpBomber - categories.EXPERIMENTAL
+        t[9] = M28UnitInfo.refCategoryT3Mex + M28UnitInfo.refCategoryT3Power + M28UnitInfo.refCategoryExperimentalLevel
+        t[10] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti
+        t[11] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryGameEnder
+        t[12] = M28UnitInfo.refCategoryMex + categories.MOBILE
+        t[13] = M28UnitInfo.refCategoryAllShieldUnits + categories.MOBILE
+        t[14] = M28UnitInfo.refCategoryMAA * categories.TECH3
+        t[15] = M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategoryTML
+        t[16] = M28UnitInfo.refCategoryLandExperimental * categories.SERAPHIM
+        t[17] = categories.STRUCTURE + categories.EXPERIMENTAL - M28UnitInfo.refCategoryMex - M28UnitInfo.refCategoryHydro
+        t[19] = M28UnitInfo.refCategoryAllHQFactories - categories.TECH1
+        t[20] = M28UnitInfo.refCategoryFixedShield - categories.TECH2 - categories.TECH1
+        t[21] = M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryMex
+        t[22] = M28UnitInfo.refCategoryGunship - categories.CANNOTUSEAIRSTAGING
+        t[23] = M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryIndirect
+        t[24] = M28UnitInfo.refCategoryGunship * categories.CYBRAN * categories.EXPERIMENTAL
+        t[25] = M28UnitInfo.refCategoryBomber + M28UnitInfo.refCategoryTorpBomber
+        t[26] = categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber
+        t[27] = categories.TECH1 * M28UnitInfo.refCategoryBomber + categories.TECH2 * M28UnitInfo.refCategoryBomber
+        t[29] = categories.MOBILE - M28UnitInfo.refCategoryScathis
+        t[30] = M28UnitInfo.refCategoryMobileDFLand + M28UnitInfo.refCategoryNavalSurface * categories.DIRECTFIRE + M28UnitInfo.refCategorySeraphimDestroyer + categories.uas0401 - M28UnitInfo.refCategoryMissileShip
+        t[31] = M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryMobileDFLand + M28UnitInfo.refCategoryCombatScout + M28UnitInfo.refCategoryLightAttackBot + M28UnitInfo.refCategoryNavalSurface * categories.DIRECTFIRE + M28UnitInfo.refCategorySeraphimDestroyer + categories.uas0401 - M28UnitInfo.refCategoryMissileShip
+        t[32] = M28UnitInfo.refCategorySML + M28UnitInfo.refCategorySMD + M28UnitInfo.refCategoryTML
+        t[33] = M28UnitInfo.refCategoryHydro + M28UnitInfo.refCategoryMex
+        t[34] = M28UnitInfo.refCategoryStealthGenerator + M28UnitInfo.refCategoryMobileLandStealth
+        t[35] = M28UnitInfo.refCategoryEngineer + categories.COMMAND
+        t[36] = M28UnitInfo.refCategoryGroundAA + M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryPD
+        t[37] = M28UnitInfo.refCategoryFactory + categories.EXTERNALFACTORYUNIT
+        t[38] = M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryExperimentalLevel
+        t[40] = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti
+        t[41] = M28UnitInfo.refCategoryStructure + categories.MOBILE - M28UnitInfo.refCategoryMex - M28UnitInfo.refCategoryHydro
+        t[42] = M28UnitInfo.refCategoryStructure - categories.MOBILE
+        t[44] = M28UnitInfo.refCategorySML * categories.EXPERIMENTAL
+        t[45] = M28UnitInfo.refCategoryAllAir - M28UnitInfo.refCategoryEngineer
+        t[46] = M28UnitInfo.refCategoryAirFactory * categories.TECH1
+        t[48] = M28UnitInfo.refCategoryLandFactory - categories.TECH3
+        t[49] = M28UnitInfo.refCategoryPD * categories.TECH1 + M28UnitInfo.refCategoryWall
+        t[50] = M28UnitInfo.refCategoryPower * categories.TECH2
+        t[51] = M28UnitInfo.refCategoryFixedShield * categories.BUILTBYTIER2ENGINEER * categories.CYBRAN
+        t[52] = M28UnitInfo.refCategoryEnergyStorage + M28UnitInfo.refCategoryParagon + M28UnitInfo.refCategoryQuantumOptics
+        t[53] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE + M28UnitInfo.refCategorySML * categories.TECH3 + M28UnitInfo.refCategoryAirFactory * categories.TECH3 + M28UnitInfo.refCategoryMassFab * categories.TECH3 + M28UnitInfo.refCategoryT3Radar
+        t[54] = M28UnitInfo.refCategoryLandCombat - M28UnitInfo.refCategoryLandScout - M28UnitInfo.refCategoryMAA
+        t[55] = M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3
+        t[56] = M28UnitInfo.refCategoryEngineer * categories.TECH3
+        t[58] = M28UnitInfo.refCategoryBomber * categories.TECH1
+        t[59] = M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway + M28UnitInfo.refCategoryMobileLandFactory + M28UnitInfo.refCategorySpecialFactory + M28UnitInfo.refCategoryMobileAircraftFactory + categories.EXTERNALFACTORYUNIT
+        t[60] = M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryNavalFactory + M28UnitInfo.refCategoryMobileLandFactory
+        t[62] = M28UnitInfo.refCategoryLandFactory - categories.MOBILE
+        t[63] = M28UnitInfo.refCategoryMAA * categories.TECH2
+        t[66] = M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway - M28UnitInfo.refCategoryAllHQFactories
+        t[67] = M28UnitInfo.refCategoryPower + M28UnitInfo.refCategoryT3Mex
+        t[68] = M28UnitInfo.refCategoryEngineer + categories.SUBCOMMANDER
+        t[69] = M28UnitInfo.refCategoryT1Mex + M28UnitInfo.refCategoryT2Mex
+        t[70] = M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategorySML
+        t[71] = M28UnitInfo.refCategoryLandCombat - categories.COMMAND - categories.SUBCOMMANDER - M28UnitInfo.refCategoryLandScout
+        t[72] = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre + M28UnitInfo.refCategoryFixedShield
+        t[73] = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre + M28UnitInfo.refCategoryFixedShield + M28UnitInfo.refCategorySMD + M28UnitInfo.refCategoryGroundAA * categories.TECH3 + M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryPD - categories.FACTORY - categories.EXTERNALFACTORYUNIT - categories.TECH1
+        t[74] = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre
+        t[75] = M28UnitInfo.refCategorySML + M28UnitInfo.refCategoryTML
+        t[76] = M28UnitInfo.refCategoryLandHQ + M28UnitInfo.refCategoryAirHQ + categories.COMMAND
+        t[77] = M28UnitInfo.refCategoryExperimentalLevel - M28UnitInfo.refCategorySatellite
+        t[78] = M28UnitInfo.refCategoryLandExperimental - categories.STEALTHFIELD - categories.url0402
+        t[79] = M28UnitInfo.refCategoryMissileShip + M28UnitInfo.refCategoryCruiser
+        t[80] = M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL
+        if rawget(M28UnitInfo, 'bRefCategoriesFinalized') then
+            _m28Cat = t
+        end
+    end
+    return t
+end
+
 refiLastWeaponEvent = 'M28LastWep' --Gametimeseconds that last updated onweapon
 refbAlreadyRunUnitKilled = 'M28EventsOnKilledRun'
 local refiLastWeaponDispatchTick = 'M28WepDispatchTick'
@@ -247,7 +340,6 @@ function OnPlayerDefeated(aiBrain)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnPlayerDefeated'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Player has been defeated, brain='..aiBrain.Nickname..'; Was this an M28AI='..tostring(aiBrain.M28AI or false)..'; ScenarioInfo.Options.Share='..(ScenarioInfo.Options.Share or 'nil')) end
         local iTeam = aiBrain.M28Team
@@ -278,7 +370,7 @@ function OnPlayerDefeated(aiBrain)
                 M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastM28PlayerDefeat] = GetGameTimeSeconds()
                 if oFirstM28Brain or oFirstOtherBrain then
                     local oBrainToTransfer = oFirstM28Brain or oFirstOtherBrain
-                    local tFriendlyUnits = aiBrain:GetListOfUnits(categories.ALLUNITS - categories.UNSELECTABLE - categories.COMMAND, false, true)
+                    local tFriendlyUnits = aiBrain:GetListOfUnits((_m28Cat and _m28Cat[1] or _m28InitCat and _m28InitCat()[1] or (categories.ALLUNITS - categories.UNSELECTABLE - categories.COMMAND)), false, true)
                     if M28Utilities.IsTableEmpty(tFriendlyUnits) == false then
                         ForkThread(M28Team.TransferUnitsToPlayer, tFriendlyUnits, oBrainToTransfer:GetArmyIndex(), false)
                     end
@@ -306,11 +398,10 @@ function OnPlayerDefeated(aiBrain)
         --Update tables tracking the various brains
         ForkThread(M28Team.RefreshActiveBrainListForBrainDeath, aiBrain)
         --if the base will have been destroyed, or there isn't a base anyway, then rerecord positions
-        if not(ScenarioInfo.Options.Share == 'FullShare') or aiBrain:GetCurrentUnits(categories.ALLUNITS - categories.INSIGNIFICANTUNIT) <= 2 then
+        if not(ScenarioInfo.Options.Share == 'FullShare') or aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[2] or _m28InitCat and _m28InitCat()[2] or (categories.ALLUNITS - categories.INSIGNIFICANTUNIT))) <= 2 then
             ForkThread(M28Map.ReassessPositionsForPlayerDeath, aiBrain)
         end
         ForkThread(M28Chat.ConsiderEndOfGameMessage, aiBrain)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -318,12 +409,11 @@ function OnACUKilled(oUnit)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnACUKilled'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         if bDebugMessages == true then
             local oKilledBrain = oUnit:GetAIBrain()
             if oKilledBrain then
-                LOG(sFunctionRef..': ACU '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' has just died, and its brain is '..oKilledBrain.Nickname..'; ScenarioInfo.Options.Victory='..(ScenarioInfo.Options.Victory or 'nil')..'; Cur ACU and SACU units='..oUnit:GetAIBrain():GetCurrentUnits(categories.COMMAND + categories.SUBCOMMANDER))
+                LOG(sFunctionRef..': ACU '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' has just died, and its brain is '..oKilledBrain.Nickname..'; ScenarioInfo.Options.Victory='..(ScenarioInfo.Options.Victory or 'nil')..'; Cur ACU and SACU units='..oUnit:GetAIBrain():GetCurrentUnits((_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (categories.COMMAND + categories.SUBCOMMANDER))))
             else
                 LOG(sFunctionRef..': ACU '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' has just died, and it doesnt have a brain')
             end
@@ -359,7 +449,7 @@ function OnACUKilled(oUnit)
                     end
                 end
             else
-                local tCurUnits = oKilledBrain:GetListOfUnits(categories.COMMAND + categories.SUBCOMMANDER, false, true)
+                local tCurUnits = oKilledBrain:GetListOfUnits((_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (categories.COMMAND + categories.SUBCOMMANDER)), false, true)
                 if M28Utilities.IsTableEmpty(tCurUnits) then
                     bDefeated = true
                 else
@@ -410,7 +500,6 @@ function OnACUKilled(oUnit)
             ForkThread(M28Map.DelayedConsiderationOfWhetherToIgnoreFriendlyBase, tLZOrWZData, tLZOrWZTeamData, aiBrain.M28Team, iStartPlateauOrZero, iStartZone, M28Land.iTicksPerLandCycle * 0.1 + 0.1)
         end
 
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -421,19 +510,18 @@ function OnKilled(oUnitKilled, instigator, type, overkillRatio)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnKilled'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': event triggered for unit '..(oUnitKilled.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnitKilled) or 'nil')..' owned by brain '..oUnitKilled:GetAIBrain().Nickname..'; Have already run='..tostring(oUnitKilled[refbAlreadyRunUnitKilled] or false)) end
 
         if not(oUnitKilled[refbAlreadyRunUnitKilled]) then
             oUnitKilled[refbAlreadyRunUnitKilled] = true
 
-            if M28Diagnostics.Enabled('Events') and EntityCategoryContains(categories.LAND * categories.MOBILE, oUnitKilled.UnitId) then
+            if M28Diagnostics.Enabled('Events') and EntityCategoryContains((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (categories.LAND * categories.MOBILE)), oUnitKilled.UnitId) then
                 local aiVictim = GetEntityBrain(oUnitKilled)
                 if aiVictim and aiVictim.M28AI then
                     local oKiller = GetInstigatorOwner(instigator)
                     local sKiller = oKiller and oKiller.UnitId
-                    local bT3PD = sKiller and EntityCategoryContains(M28UnitInfo.refCategoryPD * categories.TECH3, sKiller) or false
+                    local bT3PD = sKiller and EntityCategoryContains((_m28Cat and _m28Cat[5] or _m28InitCat and _m28InitCat()[5] or (M28UnitInfo.refCategoryPD * categories.TECH3)), sKiller) or false
                     local bp = __blueprints[oUnitKilled.UnitId]
                     local iMass = oUnitKilled[M28UnitInfo.refiUnitMassCost] or (bp and bp.Economy.BuildCostMass) or 0
                     M28Diagnostics.CountLandLoss(aiVictim:GetArmyIndex(), iMass, bT3PD, not(sKiller))
@@ -467,7 +555,7 @@ function OnKilled(oUnitKilled, instigator, type, overkillRatio)
 
                         --Non-M28 specific killer logic:
 
-                        if EntityCategoryContains(M28UnitInfo.refCategoryBomber * categories.TECH3, oKillerUnit.UnitId) and EntityCategoryContains(M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryT3Power + M28UnitInfo.refCategoryT2Power, oUnitKilled.UnitId) then
+                        if EntityCategoryContains((_m28Cat and _m28Cat[6] or _m28InitCat and _m28InitCat()[6] or (M28UnitInfo.refCategoryBomber * categories.TECH3)), oKillerUnit.UnitId) and EntityCategoryContains((_m28Cat and _m28Cat[7] or _m28InitCat and _m28InitCat()[7] or (M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryT3Power + M28UnitInfo.refCategoryT2Power)), oUnitKilled.UnitId) then
                             ForkThread(M28Air.ConsiderRecordingStratBomberToSuicideInto, oKillerUnit, true)
                         end
 
@@ -477,7 +565,7 @@ function OnKilled(oUnitKilled, instigator, type, overkillRatio)
                             --Tracking for certain units that are killed - T2 arti and gunships:
                             if EntityCategoryContains(M28UnitInfo.refCategoryFixedT2Arti, oKillerUnit.UnitId) then M28Land.ConsiderIfHaveEnemyFirebase(iTeam, oKillerUnit) end
                             --Track non-experimental air units
-                            if EntityCategoryContains(M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber - M28UnitInfo.refCategoryTorpBomber - categories.EXPERIMENTAL, oUnitKilled.UnitId) then
+                            if EntityCategoryContains((_m28Cat and _m28Cat[8] or _m28InitCat and _m28InitCat()[8] or (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber - M28UnitInfo.refCategoryTorpBomber - categories.EXPERIMENTAL)), oUnitKilled.UnitId) then
                                 if EntityCategoryContains(M28UnitInfo.refCategoryBomber, oUnitKilled.UnitId) then
                                     M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] = M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] + M28UnitInfo.GetUnitMassCost(oUnitKilled)
                                 else
@@ -546,7 +634,7 @@ function OnKilled(oUnitKilled, instigator, type, overkillRatio)
 
                                 end
                                 --Gunship and strat bomber tracking (non-experimental)
-                            elseif EntityCategoryContains(M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber - M28UnitInfo.refCategoryTorpBomber - categories.EXPERIMENTAL, oKillerUnit.UnitId) then
+                            elseif EntityCategoryContains((_m28Cat and _m28Cat[8] or _m28InitCat and _m28InitCat()[8] or (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber - M28UnitInfo.refCategoryTorpBomber - categories.EXPERIMENTAL)), oKillerUnit.UnitId) then
                                 local iTeam = oKillerBrain.M28Team
                                 if EntityCategoryContains(M28UnitInfo.refCategoryBomber, oKillerUnit.UnitId) then
                                     M28Team.tTeamData[iTeam][M28Team.refiBomberKills] = M28Team.tTeamData[iTeam][M28Team.refiBomberKills] + M28UnitInfo.GetUnitMassCost(oKillerUnit)
@@ -560,13 +648,13 @@ function OnKilled(oUnitKilled, instigator, type, overkillRatio)
                             end
 
                             --Logic based on the category of the unit killed
-                            if EntityCategoryContains(M28UnitInfo.refCategoryT3Mex + M28UnitInfo.refCategoryT3Power + M28UnitInfo.refCategoryExperimentalLevel, oUnitKilled.UnitId) then
+                            if EntityCategoryContains((_m28Cat and _m28Cat[9] or _m28InitCat and _m28InitCat()[9] or (M28UnitInfo.refCategoryT3Mex + M28UnitInfo.refCategoryT3Power + M28UnitInfo.refCategoryExperimentalLevel)), oUnitKilled.UnitId) then
                                 if M28Orders.bDontConsiderCombinedArmy or oKillerUnit.M28Active then
                                     --Scathis special message if killed by UEF
                                     if oKillerUnit and EntityCategoryContains(M28UnitInfo.refCategoryScathis, oUnitKilled.UnitId) and EntityCategoryContains(categories.UEF, oKillerUnit.UnitId) and oKillerBrain[M28Chat.refiAssignedPersonality] == M28Chat.refiFletcher then
                                         ForkThread(M28Chat.SendMessage, oKillerBrain, 'UEFKilledScathis', LOC('<LOC X05_M02_050_010>[{i Fletcher}]: Scratch one Scathis. Fletcher out.'), 1, 600, false, true, 'X05_Fletcher_M02_03831', 'X05_VO')
                                         --Killed T3 arti or experimental arti and there are no other friendly T3/Exp arti units on that team
-                                    elseif oKillerUnit and EntityCategoryContains(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti, oUnitKilled.UnitId) and M28Chat.IsTeamCoalition(oKillerBrain.M28Team) and M28Utilities.IsTableEmpty(oUnitKilled:GetAIBrain():GetUnitsAroundPoint(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti, oUnitKilled:GetPosition(), M28Map.iMapSize * 2, 'Ally')) then
+                                    elseif oKillerUnit and EntityCategoryContains((_m28Cat and _m28Cat[10] or _m28InitCat and _m28InitCat()[10] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti)), oUnitKilled.UnitId) and M28Chat.IsTeamCoalition(oKillerBrain.M28Team) and M28Utilities.IsTableEmpty(oUnitKilled:GetAIBrain():GetUnitsAroundPoint((_m28Cat and _m28Cat[10] or _m28InitCat and _m28InitCat()[10] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti)), oUnitKilled:GetPosition(), M28Map.iMapSize * 2, 'Ally')) then
                                         local bSendToTeam = false
                                         if math.random(1,2) == 1 and M28Utilities.IsTableEmpty(M28Team.tTeamData[oKillerBrain.M28Team][M28Team.subreftoFriendlyHumanAndAIBrains]) == false and table.getn(M28Team.tTeamData[oKillerBrain.M28Team][M28Team.subreftoFriendlyHumanAndAIBrains]) >= 2 then bSendToTeam = true end
                                         --SendMessage(aiBrain, sMessageType,        sMessage,                                                                       iOptionalDelayBeforeSending, iOptionalTimeBetweenMessageType, bOnlySendToTeam, bWaitUntilHaveACU, sOptionalSoundCue, sOptionalSoundBank, oOptionalOnlyBrainToSendTo)
@@ -583,7 +671,7 @@ function OnKilled(oUnitKilled, instigator, type, overkillRatio)
                                             end
                                         end
                                         if bConsiderMessage then
-                                            if (oUnitKilled.VetExperience or oUnitKilled.Sync.totalMassKilled or 0) < (oUnitKilled[M28UnitInfo.refiUnitMassCost] or 0) * 0.5 or EntityCategoryContains(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryGameEnder, oUnitKilled.UnitId) then
+                                            if (oUnitKilled.VetExperience or oUnitKilled.Sync.totalMassKilled or 0) < (oUnitKilled[M28UnitInfo.refiUnitMassCost] or 0) * 0.5 or EntityCategoryContains((_m28Cat and _m28Cat[11] or _m28InitCat and _m28InitCat()[11] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryGameEnder)), oUnitKilled.UnitId) then
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to call chat for valuable unit killed, oUnitKilled='..oUnitKilled.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnitKilled)..', owned by brain '..oUnitKilled:GetAIBrain().Nickname..'; oKillerUnit='..oKillerUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oKillerUnit)..' owned by brain '..(oKillerBrain.Nickname or 'nil')) end
                                                 ForkThread(M28Chat.JustKilledEnemyValuableUnit, oUnitKilled.UnitId, oUnitKilled:GetAIBrain(), oKillerBrain) --If dont do as forked thread then any error breaks the game
                                             end
@@ -595,14 +683,14 @@ function OnKilled(oUnitKilled, instigator, type, overkillRatio)
                     end
                 end
                 --Consider message if this was a significant unit
-                if EntityCategoryContains(M28UnitInfo.refCategoryT3Mex + M28UnitInfo.refCategoryT3Power + M28UnitInfo.refCategoryExperimentalLevel, oUnitKilled.UnitId) then
+                if EntityCategoryContains((_m28Cat and _m28Cat[9] or _m28InitCat and _m28InitCat()[9] or (M28UnitInfo.refCategoryT3Mex + M28UnitInfo.refCategoryT3Power + M28UnitInfo.refCategoryExperimentalLevel)), oUnitKilled.UnitId) then
                     if oUnitKilled:GetFractionComplete() == 1 or (EntityCategoryContains(M28UnitInfo.refCategoryExperimentalLevel, oUnitKilled.UnitId) and oUnitKilled:GetFractionComplete() >= 0.6) then
                         local bConsideredNormalMessage = false
                         --Send distress message
                         if oUnitKilled:GetAIBrain().M28AI and (M28Orders.bDontConsiderCombinedArmy or oUnitKilled.M28Active) then
                             local tUnitLZData, tUnitLZTeamData = M28Map.GetLandOrWaterZoneData(oUnitKilled:GetPosition(), true, oUnitKilled:GetAIBrain().M28Team)
                             --Was the unit in a mod dist of <=0.4 (so getting close to base or in base)?
-                            if tUnitLZTeamData[M28Map.refiModDistancePercent] <= 0.4 and (tUnitLZTeamData[M28Map.refiModDistancePercent] <= 0.3 or not(EntityCategoryContains(M28UnitInfo.refCategoryMex + categories.MOBILE, oUnitKilled.UnitId))) then
+                            if tUnitLZTeamData[M28Map.refiModDistancePercent] <= 0.4 and (tUnitLZTeamData[M28Map.refiModDistancePercent] <= 0.3 or not(EntityCategoryContains((_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryMex + categories.MOBILE)), oUnitKilled.UnitId))) then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just lost unit '..oUnitKilled.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnitKilled)..', owned by brain'..oUnitKilled:GetAIBrain().Nickname..'; Mod dist='..(tUnitLZTeamData[M28Map.refiModDistancePercent] or 'nil')..'; oKillerUnit='..(oKillerUnit.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oKillerUnit) or 'nil')..'; will send taunt if havent sent one recently, Time='..GetGameTimeSeconds()) end
                                 ForkThread(M28Chat.JustLostValuableUnit, oUnitKilled.UnitId, oUnitKilled:GetAIBrain(), oKillerBrain) --If dont do as forked thread then any error breaks the game
                                 bConsideredNormalMessage = true
@@ -633,7 +721,6 @@ function OnKilled(oUnitKilled, instigator, type, overkillRatio)
             elseif bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit killed doesnt have a brain')
             end
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -642,9 +729,7 @@ function OnPropDestroyed(oProp)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnPropDestroyed'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -653,7 +738,6 @@ function OnYthothaDeath(oUnit)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnYthothaDeath'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         local refbYthothaDeath = 'M28EventYthothaDeath'
 
@@ -673,7 +757,7 @@ function OnYthothaDeath(oUnit)
                             if M28UnitInfo.IsUnitValid(oFriendlyUnit, true) then
                                 if not(oFriendlyUnit[M28UnitInfo.refbEasyBrain]) then
                                     bRunCurrentUnit = true
-                                    if EntityCategoryContains(M28UnitInfo.refCategoryEngineer, oFriendlyUnit.UnitId) and (oFriendlyUnit:IsUnitState('Building') or oFriendlyUnit:IsUnitState('Repairing')) and oFriendlyUnit:GetWorkProgress() >= 0.94 and (oFriendlyUnit:GetWorkProgress() >= 0.97 or oFriendlyUnit:GetFocusUnit().UnitId and EntityCategoryContains(M28UnitInfo.refCategoryAllShieldUnits + categories.MOBILE, oFriendlyUnit:GetFocusUnit().UnitId)) then
+                                    if EntityCategoryContains(M28UnitInfo.refCategoryEngineer, oFriendlyUnit.UnitId) and (oFriendlyUnit:IsUnitState('Building') or oFriendlyUnit:IsUnitState('Repairing')) and oFriendlyUnit:GetWorkProgress() >= 0.94 and (oFriendlyUnit:GetWorkProgress() >= 0.97 or oFriendlyUnit:GetFocusUnit().UnitId and EntityCategoryContains((_m28Cat and _m28Cat[13] or _m28InitCat and _m28InitCat()[13] or (M28UnitInfo.refCategoryAllShieldUnits + categories.MOBILE)), oFriendlyUnit:GetFocusUnit().UnitId)) then
                                         bRunCurrentUnit = false
                                     end
                                     if bRunCurrentUnit then
@@ -689,7 +773,6 @@ function OnYthothaDeath(oUnit)
                 end
             end
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -699,7 +782,6 @@ function OnUnitDeath(oUnit)
     if M28Utilities.bM28AIInGame and M28Map.bWaterZoneInitialCreation then --No point running on death logic for units at start of the game
         local sFunctionRef = 'OnUnitDeath'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -711,7 +793,7 @@ function OnUnitDeath(oUnit)
         if EntityCategoryContains(categories.COMMAND, oUnit.UnitId) or (ScenarioInfo.Options.Victory == 'decapitation' and EntityCategoryContains(categories.SUBCOMMANDER, oUnit.UnitId)) then
             OnACUKilled(oUnit)
         else
-            if oUnit.CachePosition and (not(oUnit.UnitId) or not(EntityCategoryContains(categories.ALLUNITS - categories.INSIGNIFICANTUNIT, oUnit.UnitId))) then --Redundancy to check not dealing with a unit, not sure this will actually trigger as looks like wreck deaths are picked up by the prop logic above
+            if oUnit.CachePosition and (not(oUnit.UnitId) or not(EntityCategoryContains((_m28Cat and _m28Cat[2] or _m28InitCat and _m28InitCat()[2] or (categories.ALLUNITS - categories.INSIGNIFICANTUNIT)), oUnit.UnitId))) then --Redundancy to check not dealing with a unit, not sure this will actually trigger as looks like wreck deaths are picked up by the prop logic above
                 if bDebugMessages == true then
                     LOG(sFunctionRef..': Unit killed has a cache position, will draw in blue around it')
                     M28Utilities.DrawLocation(oUnit.CachePosition, nil, 1, 100, nil)
@@ -726,7 +808,7 @@ function OnUnitDeath(oUnit)
                         M28Overseer.refiRoughTotalUnitsInGame = M28Overseer.refiRoughTotalUnitsInGame - 1
 
                         --Adjust T3 MAA count
-                        if M28Utilities.IsTableEmpty(oUnit[M28UnitInfo.reftbConsideredForAssignmentByTeam]) == false and EntityCategoryContains(M28UnitInfo.refCategoryMAA * categories.TECH3, oUnit.UnitId) then
+                        if M28Utilities.IsTableEmpty(oUnit[M28UnitInfo.reftbConsideredForAssignmentByTeam]) == false and EntityCategoryContains((_m28Cat and _m28Cat[14] or _m28InitCat and _m28InitCat()[14] or (M28UnitInfo.refCategoryMAA * categories.TECH3)), oUnit.UnitId) then
                             for iRecordedTeam, bRecorded in oUnit[M28UnitInfo.reftbConsideredForAssignmentByTeam] do
                                 M28Team.tTeamData[iRecordedTeam][M28Team.iEnemyT3MAAActiveCount] = math.max(0, (M28Team.tTeamData[iRecordedTeam][M28Team.iEnemyT3MAAActiveCount] or 0) - 1)
                             end
@@ -808,7 +890,7 @@ function OnUnitDeath(oUnit)
                         elseif EntityCategoryContains(M28UnitInfo.refCategoryFixedT2Arti, oUnit.UnitId) then
                             --For each M28 team with active M28AI consider if we have a firebase
                             M28Land.ConsiderIfAnyEnemyTeamsStillHaveFirebaseOnT2ArtiDeath(oUnit)
-                        elseif EntityCategoryContains(M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategoryTML, oUnit.UnitId) then
+                        elseif EntityCategoryContains((_m28Cat and _m28Cat[15] or _m28InitCat and _m28InitCat()[15] or (M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategoryTML)), oUnit.UnitId) then
                             if EntityCategoryContains(M28UnitInfo.refCategoryTMD, oUnit.UnitId) then
                                 M28Building.TMDDied(oUnit)
                             else
@@ -866,10 +948,10 @@ function OnUnitDeath(oUnit)
                         --Ythotha deathball avoidance
                         --Note -seraphimunits.lua contains SEnergyBallUnit which looks like it is for when the death ball is spawned; ID is XSL0402; SpawnElectroStorm is in the ythotha script
                         --Sandbox test - have c.36s from ythotha dying to energy ball dying, so want to run away for half of this (18s) plus extra time based on how far away we already were
-                        if EntityCategoryContains(M28UnitInfo.refCategoryLandExperimental * categories.SERAPHIM, oUnit.UnitId) then
+                        if EntityCategoryContains((_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryLandExperimental * categories.SERAPHIM)), oUnit.UnitId) then
                             OnYthothaDeath(oUnit)
                         end
-                        if EntityCategoryContains(categories.STRUCTURE + categories.EXPERIMENTAL -M28UnitInfo.refCategoryMex -M28UnitInfo.refCategoryHydro, oUnit.UnitId) and (EntityCategoryContains(categories.STRUCTURE, oUnit.UnitId) or oUnit:GetFractionComplete() < 1) then
+                        if EntityCategoryContains((_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (categories.STRUCTURE + categories.EXPERIMENTAL -M28UnitInfo.refCategoryMex -M28UnitInfo.refCategoryHydro)), oUnit.UnitId) and (EntityCategoryContains(categories.STRUCTURE, oUnit.UnitId) or oUnit:GetFractionComplete() < 1) then
                             if oUnit[M28Engineer.reftUnitBlacklistSegmentXZ] then --EntityCategoryContains(categories.EXPERIMENTAL * categories.MOBILE - M28UnitInfo.refCategoryExperimentalArti, oJustBuilt.UnitId) then
                                 --Treat area around experimental under construction as available again
                                 M28Engineer.ClearBlacklistForUnitConstructed(oUnit)
@@ -943,7 +1025,7 @@ function OnUnitDeath(oUnit)
                                         M28Utilities.DelayChangeVariable(tArtiTemplate, M28Map.subrefGEbDontNeedEngineers, false, 5)
                                     end
                                     --Update shieldSACUs if this is a UEF SACU
-                                elseif EntityCategoryContains(categories.UEF * categories.SUBCOMMANDER, oUnit.UnitId) then
+                                elseif EntityCategoryContains((_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (categories.UEF * categories.SUBCOMMANDER)), oUnit.UnitId) then
                                     local tArtiTemplate = M28Map.tAllPlateaus[oUnit[M28Building.reftArtiTemplateRefs][1]][M28Map.subrefPlateauLandZones][oUnit[M28Building.reftArtiTemplateRefs][2]][M28Map.subrefLZTeamData][oUnit:GetAIBrain().M28Team][M28Map.reftActiveGameEnderTemplates][oUnit[M28Building.reftArtiTemplateRefs][3]]
                                     if tArtiTemplate and M28Utilities.IsTableEmpty(tArtiTemplate[M28Map.subreftoGEShieldSACUs]) == false then
                                         for iSACU, oSACU in tArtiTemplate[M28Map.subreftoGEShieldSACUs] do
@@ -1018,11 +1100,11 @@ function OnUnitDeath(oUnit)
                                         --Update upgrading mexes
                                         M28Economy.UpdateTableOfUpgradingMexesForTeam(oUnit:GetAIBrain().M28Team)
                                         --Losing HQ but have a teammate of the relevant faction with better tech
-                                    elseif EntityCategoryContains(M28UnitInfo.refCategoryAllHQFactories - categories.TECH1, oUnit.UnitId) then
+                                    elseif EntityCategoryContains((_m28Cat and _m28Cat[19] or _m28InitCat and _m28InitCat()[19] or (M28UnitInfo.refCategoryAllHQFactories - categories.TECH1)), oUnit.UnitId) then
                                         if M28Team.tTeamData[oUnit:GetAIBrain().M28Team][M28Team.subrefiActiveM28BrainCount] > 1 then
                                             ForkThread(M28Team.ConsiderGiftingSupportFactoriesToTeammateWithBetterHQ, oUnit:GetAIBrain(), oUnit.UnitId)
                                         end
-                                    elseif EntityCategoryContains(M28UnitInfo.refCategoryFixedShield - categories.TECH2 - categories.TECH1, oUnit.UnitId) then
+                                    elseif EntityCategoryContains((_m28Cat and _m28Cat[20] or _m28InitCat and _m28InitCat()[20] or (M28UnitInfo.refCategoryFixedShield - categories.TECH2 - categories.TECH1)), oUnit.UnitId) then
                                         --Shield tracking
                                         local tLZData, tLZTeamData = M28Map.GetLandOrWaterZoneData(oUnit:GetPosition(), true, oUnit:GetAIBrain().M28Team)
                                         if tLZTeamData then
@@ -1096,7 +1178,7 @@ function OnUnitDeath(oUnit)
                             end
                         else
                             --Specific logic to apply only if the unit is not owned by M28
-                            if oUnit[M28UnitInfo.reftiTeamsRecordedAsNonM28Ally] and EntityCategoryContains(M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryMex, oUnit.UnitId) then
+                            if oUnit[M28UnitInfo.reftiTeamsRecordedAsNonM28Ally] and EntityCategoryContains((_m28Cat and _m28Cat[21] or _m28InitCat and _m28InitCat()[21] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryMex)), oUnit.UnitId) then
                                 local sTeamDataRef
                                 if EntityCategoryContains(M28UnitInfo.refCategoryFactory, oUnit.UnitId) then
                                     sTeamDataRef = M28Map.refiNonM28TeammateFactoryCount
@@ -1154,7 +1236,6 @@ function OnUnitDeath(oUnit)
                 end
             end
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         end
     end
 
@@ -1169,7 +1250,6 @@ function OnEnhancementStarted(self, work)
     if M28Utilities.bM28AIInGame and self:GetBlueprint().Enhancements and self:GetBlueprint().Enhancements[work] then
         local sFunctionRef = 'OnEnhancementStarted'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': start, self.UnitId=='..(self.UnitId or 'nil')..'; work='..reprs(work)..'; owner='..self:GetAIBrain().Nickname..' on team='..self:GetAIBrain().M28Team) end
         self[M28UnitInfo.refsLastEnhancementStarted] = work
@@ -1192,7 +1272,6 @@ function OnEnhancementStarted(self, work)
             self[M28ACU.reftiUpgradingHealthData] = {}
             M28ACU.UpdateACUUpgradingHealth(self)
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -1210,7 +1289,6 @@ function OnEnhancementComplete(oUnit, sEnhancement)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnEnhancementComplete'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         if not(oUnit[M28UnitInfo.reftiTimeOfLastEnhancementComplete]) then oUnit[M28UnitInfo.reftiTimeOfLastEnhancementComplete] = {} end
         --Check we haven't just run this
@@ -1226,7 +1304,6 @@ function OnEnhancementComplete(oUnit, sEnhancement)
             if EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then
                 WaitTicks(3)
                 if not(M28UnitInfo.IsUnitValid(oUnit)) then
-                    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                     return
                 end
             end
@@ -1249,7 +1326,7 @@ function OnEnhancementComplete(oUnit, sEnhancement)
 
             --Update upgrade count
             oUnit[M28ACU.refiUpgradeCount] = (oUnit[M28ACU.refiUpgradeCount] or 0) + 1
-            if EntityCategoryContains(categories.COMMAND + categories.SUBCOMMANDER, oUnit.UnitId) then
+            if EntityCategoryContains((_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (categories.COMMAND + categories.SUBCOMMANDER)), oUnit.UnitId) then
                 if sEnhancement == 'Teleporter' then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Flagging that unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' has got teleporter upgrade and setting weapon prioritisation accordingly') end
                     oUnit[M28ACU.refbACUHasTeleport] = true
@@ -1342,7 +1419,7 @@ function OnEnhancementComplete(oUnit, sEnhancement)
                 CloakedUnitIdentified(oUnit)
             end
             --Update eco for RAS
-            if EntityCategoryContains(categories.COMMAND + categories.SUBCOMMANDER, oUnit.UnitId) then
+            if EntityCategoryContains((_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (categories.COMMAND + categories.SUBCOMMANDER)), oUnit.UnitId) then
                 M28Economy.UpdateGrossIncomeForUnit(oUnit)
             end
 
@@ -1373,7 +1450,6 @@ function OnEnhancementComplete(oUnit, sEnhancement)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit DF range after updating recorded range='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')) end
         end
         --if not(oUnit.Dead) and oUnit.SetAutoOvercharge and oUnit:GetAIBrain().M28AI and (M28Orders.bDontConsiderCombinedArmy or oUnit.M28Active) then oUnit:SetAutoOvercharge(false) end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -1381,7 +1457,6 @@ function CloakedUnitIdentified(oUnit)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'CloakedUnitIdentified'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         local iUnitBrainIndex = oUnit:GetAIBrain():GetArmyIndex()
         local tbTeamsConsidered = {}
@@ -1407,7 +1482,6 @@ function CloakedUnitIdentified(oUnit)
             end
         end
         oUnit[M28UnitInfo.refbUnitIsCloaked] = true
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -1451,7 +1525,7 @@ function OnShieldBubbleDamaged(self, instigator)
                             end
                             --LOG('Flagging that we have had missiles intercepted by TMD or shield for iShieldLandZone and MML zone, iShieldLandZone='..(iShieldLandZone or 'nil')..'; iMMLZone='..(iMMLZone or 'nil')..'; iMMLPlateau='..(iMMLPlateau or 'nil'))
                         end
-                    elseif EntityCategoryContains(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti, instigator.UnitId) then
+                    elseif EntityCategoryContains((_m28Cat and _m28Cat[10] or _m28InitCat and _m28InitCat()[10] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti)), instigator.UnitId) then
                         --LOG('Cur shield health='..oShield.MyShield:GetHealth())
                         if oShield.MyShield.GetHealth and oShield.MyShield:GetHealth() <= 750 then
                             --Record shield in table of recently failed shields for if we have a novax
@@ -1522,7 +1596,6 @@ function OnDamaged(self, instigator) --This doesnt trigger when a shield bubble 
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnDamaged'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if self.IsWreckage then
             --Will only update when props and wrecks are destroyed for performance reasons
         else
@@ -1556,7 +1629,7 @@ function OnDamaged(self, instigator) --This doesnt trigger when a shield bubble 
 
                     --Unit category specific:
                         --T3/experimental arti specific
-                    if EntityCategoryContains(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti, oUnitCausingDamage.UnitId) then
+                    if EntityCategoryContains((_m28Cat and _m28Cat[10] or _m28InitCat and _m28InitCat()[10] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti)), oUnitCausingDamage.UnitId) then
                         --Reset the arti shot count if damaged a high value unit
                         if M28UnitInfo.IsUnitValid(self) then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': T3/Exp arti owned by M28 brain '..oUnitCausingDamage:GetAIBrain().Nickname..', arti unit='..oUnitCausingDamage.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnitCausingDamage)..' has just damaged unit '..self.UnitId..M28UnitInfo.GetUnitLifetimeCount(self)..' which is valid') end
@@ -1599,15 +1672,22 @@ function OnDamaged(self, instigator) --This doesnt trigger when a shield bubble 
                             ForkThread(M28Chat.PartCompleteExperimentalDamaged, self, oUnitCausingDamage)
                         end
                     end
-                    --If damaging enemy ACU consider all-in attack to kill it
+                    --If damaging enemy ACU consider all-in attack to kill it (throttled per attacker team)
                     if not(self.Dead) and EntityCategoryContains(categories.COMMAND, self.UnitId) and EntityCategoryContains(M28UnitInfo.refCategoryMobileDFLand, oUnitCausingDamage.UnitId) and self:GetHealth() <= 12500 then
-                        ForkThread(M28Micro.ConsiderAllInLandPushOnACU, oUnitCausingDamage:GetAIBrain(), self)
+                        local oAttackerBrain = oUnitCausingDamage:GetAIBrain()
+                        local iPushTeam = oAttackerBrain and oAttackerBrain.M28Team
+                        local tPushTeamData = iPushTeam and M28Team.tTeamData[iPushTeam]
+                        local iNowPush = GetGameTimeSeconds()
+                        if not(tPushTeamData) or iNowPush - (tPushTeamData.M28LastAllInACUPushTime or -10) >= 2 then
+                            if tPushTeamData then tPushTeamData.M28LastAllInACUPushTime = iNowPush end
+                            ForkThread(M28Micro.ConsiderAllInLandPushOnACU, oAttackerBrain, self)
+                        end
                     end
                 end
 
                 --Logic specific to M28 units dealt damage
                 if self:GetAIBrain().M28AI then
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': M28AI owned unit just taken damage, unit='..self.UnitId..M28UnitInfo.GetUnitLifetimeCount(self)..'; Is this a gunship that can refuel='..tostring(EntityCategoryContains(M28UnitInfo.refCategoryGunship - categories.CANNOTUSEAIRSTAGING, self.UnitId) and not(self.MyShield) and not(self[M28UnitInfo.refbProjectilesMeanShouldRefuel]))..'; self.MyShield==nil='..tostring(self.MyShield == nil)..'; self[M28UnitInfo.refbProjectilesMeanShouldRefuel]='..tostring(self[M28UnitInfo.refbProjectilesMeanShouldRefuel] or false)..'; oUnitCausingDamage='..(oUnitCausingDamage.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnitCausingDamage) or 'nil')) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': M28AI owned unit just taken damage, unit='..self.UnitId..M28UnitInfo.GetUnitLifetimeCount(self)..'; Is this a gunship that can refuel='..tostring(EntityCategoryContains((_m28Cat and _m28Cat[22] or _m28InitCat and _m28InitCat()[22] or (M28UnitInfo.refCategoryGunship - categories.CANNOTUSEAIRSTAGING)), self.UnitId) and not(self.MyShield) and not(self[M28UnitInfo.refbProjectilesMeanShouldRefuel]))..'; self.MyShield==nil='..tostring(self.MyShield == nil)..'; self[M28UnitInfo.refbProjectilesMeanShouldRefuel]='..tostring(self[M28UnitInfo.refbProjectilesMeanShouldRefuel] or false)..'; oUnitCausingDamage='..(oUnitCausingDamage.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnitCausingDamage) or 'nil')) end
                     if EntityCategoryContains(categories.COMMAND, self.UnitId) then
                         if self:IsUnitState('Upgrading') then
                             --Do we want to cancel the upgrade? If were hit by a TML then want to
@@ -1621,17 +1701,17 @@ function OnDamaged(self, instigator) --This doesnt trigger when a shield bubble 
                                 end
                             end
                         end
-                    elseif EntityCategoryContains(M28UnitInfo.refCategoryPD, self.UnitId) and M28UnitInfo.IsUnitValid(self) and (self:GetFractionComplete() <= 0.7 or (self:GetFractionComplete() <= 0.85 and M28UnitInfo.GetUnitHealthPercent(self) <= 0.5)) and EntityCategoryContains(M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryIndirect, oUnitCausingDamage.UnitId) then
+                    elseif EntityCategoryContains(M28UnitInfo.refCategoryPD, self.UnitId) and M28UnitInfo.IsUnitValid(self) and (self:GetFractionComplete() <= 0.7 or (self:GetFractionComplete() <= 0.85 and M28UnitInfo.GetUnitHealthPercent(self) <= 0.5)) and EntityCategoryContains((_m28Cat and _m28Cat[23] or _m28InitCat and _m28InitCat()[23] or (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryIndirect)), oUnitCausingDamage.UnitId) then
                         M28Engineer.ConsiderClearingEngineersForUnitJustDamagedOrDestroyed(self,  M28Engineer.refActionBuildEmergencyPD)
                         --Special voice message for fletcher fatboy damaged by soulripper
                     elseif self[M28Air.refiTargetZoneForDrop] and EntityCategoryContains(M28UnitInfo.refCategoryTransport, self.UnitId) then
                         self[M28UnitInfo.refiTimeLastDamaged] = GetGameTimeSeconds()
-                    elseif oUnitCausingDamage.UnitId and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, self.UnitId) and EntityCategoryContains(M28UnitInfo.refCategoryGunship * categories.CYBRAN * categories.EXPERIMENTAL, oUnitCausingDamage.UnitId) and self:GetAIBrain()[M28Chat.refiAssignedPersonality] == M28Chat.refiFletcher then
+                    elseif oUnitCausingDamage.UnitId and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, self.UnitId) and EntityCategoryContains((_m28Cat and _m28Cat[24] or _m28InitCat and _m28InitCat()[24] or (M28UnitInfo.refCategoryGunship * categories.CYBRAN * categories.EXPERIMENTAL)), oUnitCausingDamage.UnitId) and self:GetAIBrain()[M28Chat.refiAssignedPersonality] == M28Chat.refiFletcher then
                         if M28Orders.bDontConsiderCombinedArmy or oUnitCausingDamage.M28Active then
                             ForkThread(M28Chat.SendMessage, self:GetAIBrain(), 'SoulripperDmgFatboy', LOC('<LOC X05_M02_240_010>[{i Fletcher}]: Soul Rippers are tearing up my Fatboy! I need air cover, now!'), 1, 600, false, true, 'X05_Fletcher_M02_04945', 'X05_VO')
                         end
                         --Gunships - consider retreating early
-                    elseif EntityCategoryContains(M28UnitInfo.refCategoryGunship - categories.CANNOTUSEAIRSTAGING, self.UnitId) and not(self.MyShield) and not(self[M28UnitInfo.refbProjectilesMeanShouldRefuel]) then
+                    elseif EntityCategoryContains((_m28Cat and _m28Cat[22] or _m28InitCat and _m28InitCat()[22] or (M28UnitInfo.refCategoryGunship - categories.CANNOTUSEAIRSTAGING)), self.UnitId) and not(self.MyShield) and not(self[M28UnitInfo.refbProjectilesMeanShouldRefuel]) then
                         if M28UnitInfo.IsUnitValid(self) then
                             local iCurHealth = self:GetHealth()
                             local iMaxHealth = self:GetMaxHealth()
@@ -1690,7 +1770,6 @@ function OnDamaged(self, instigator) --This doesnt trigger when a shield bubble 
             end
 
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -1699,7 +1778,6 @@ function OnBombFired(oWeapon, projectile, bIgnoreProjectileCheck)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnBombFired'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code') end
         local oUnit = oWeapon.unit
         if oUnit and oUnit.GetUnitId and (projectile or bIgnoreProjectileCheck or GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastDodgeBombEvent] or 0) >= 2) then
@@ -1715,7 +1793,7 @@ function OnBombFired(oWeapon, projectile, bIgnoreProjectileCheck)
                 LOG(sFunctionRef..': [AirSub'..oUnit:GetAIBrain().M28AirSubteam..'] BOMB_FIRED - '..sBomberType..'='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..', Pos='..math.floor(oUnit:GetPosition()[1])..','..math.floor(oUnit:GetPosition()[3])..', Target='..sTargetInfo..', HP='..math.floor(oUnit:GetHealth())..'/'..math.floor(oUnit:GetMaxHealth())..', Time='..string.format('%.1f', GetGameTimeSeconds()))
             end
 
-            if EntityCategoryContains(M28UnitInfo.refCategoryBomber + M28UnitInfo.refCategoryTorpBomber, sUnitID) then
+            if EntityCategoryContains((_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategoryBomber + M28UnitInfo.refCategoryTorpBomber)), sUnitID) then
                 --if not(EntityCategoryContains(categories.EXPERIMENTAL, sUnitID)) then
                 if GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastDodgeBombEvent] or 0) >= 2 then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try and dodge the bomb fired by unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)) end
@@ -1729,7 +1807,7 @@ function OnBombFired(oWeapon, projectile, bIgnoreProjectileCheck)
                 --Logic relating to the bomber itself:
                 if not(bHandledUnifiedStrike) and not(oUnit.Dead) then
                     --Ahwassa and strats - micro the bomber so they turn around and retreat to rally point/nearest base, but dont micro the first couple of strats as the enemy is less likely to have T3 AA (and slowing down to micro could cause them to die to flak)
-                    if EntityCategoryContains(categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber, sUnitID) and ((not(oUnit[M28UnitInfo.refbSpecialMicroActive]) and not(oUnit[M28Air.rebEarlyBomberTargetBase]) and not(oUnit[M28Air.refiBomberTargetNavalEngiWZ])) or not(EntityCategoryContains(categories.TECH1, sUnitID))) then
+                    if EntityCategoryContains((_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber)), sUnitID) and ((not(oUnit[M28UnitInfo.refbSpecialMicroActive]) and not(oUnit[M28Air.rebEarlyBomberTargetBase]) and not(oUnit[M28Air.refiBomberTargetNavalEngiWZ])) or not(EntityCategoryContains(categories.TECH1, sUnitID))) then
                         --bombers - micro to turn around and go to rally point
                         if oUnit:GetAIBrain().M28AI then
                             local tLastOrder = oUnit[M28Orders.reftiLastOrders] and oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount] or 1]
@@ -1773,7 +1851,7 @@ function OnBombFired(oWeapon, projectile, bIgnoreProjectileCheck)
                             M28Micro.FriendlyGunshipsAvoidBomb(oUnit, oWeapon, projectile)
                         end
                         --T1 bombers targeting enemy ACU when not in snipe mode - consider reassigning/retreating if groundAA or AirAA threat nearby
-                    elseif EntityCategoryContains(categories.TECH1 * M28UnitInfo.refCategoryBomber + categories.TECH2 * M28UnitInfo.refCategoryBomber, oUnit.UnitId) and M28Utilities.IsTableEmpty(M28Team.tTeamData[oUnit:GetAIBrain().M28Team][M28Team.toActiveSnipeTargets]) then
+                    elseif EntityCategoryContains((_m28Cat and _m28Cat[27] or _m28InitCat and _m28InitCat()[27] or (categories.TECH1 * M28UnitInfo.refCategoryBomber + categories.TECH2 * M28UnitInfo.refCategoryBomber)), oUnit.UnitId) and M28Utilities.IsTableEmpty(M28Team.tTeamData[oUnit:GetAIBrain().M28Team][M28Team.toActiveSnipeTargets]) then
                         local tLastOrder = oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]]
                         local oLastTarget = tLastOrder[M28Orders.subrefoOrderUnitTarget]
                         if M28UnitInfo.IsUnitValid(oLastTarget) and EntityCategoryContains(categories.COMMAND, oLastTarget.UnitId) then
@@ -1786,7 +1864,6 @@ function OnBombFired(oWeapon, projectile, bIgnoreProjectileCheck)
                 end
             end
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -1796,12 +1873,9 @@ function OnWeaponFired(oWeapon)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnWeaponFired'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if not(M28Map.bWaterZoneInitialCreation) then
             while GetGameTimeSeconds() < 5 do
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 WaitTicks(1)
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                 if M28Map.bWaterZoneInitialCreation then break end
             end
         end
@@ -1816,7 +1890,7 @@ function OnWeaponFired(oWeapon)
             --M28 torp bomber micro (done here as want to make sure we pick up the last weapon event)
             if oParentBrain.M28AI then
                 local tDamageReservation = oUnit.M28DamageReservation
-                if tDamageReservation and not(tDamageReservation.fired) and EntityCategoryContains(categories.LAND - categories.COMMAND, oUnit.UnitId)
+                if tDamageReservation and not(tDamageReservation.fired) and EntityCategoryContains((_m28Cat and _m28Cat[28] or _m28InitCat and _m28InitCat()[28] or (categories.LAND - categories.COMMAND)), oUnit.UnitId)
                         and oWeapon:GetCurrentTarget() == tDamageReservation.target then
                     M28UnitInfo.MarkDamageReservationFired(oUnit, 3)
                 end
@@ -1849,10 +1923,10 @@ function OnWeaponFired(oWeapon)
                         if M28Utilities.IsTableEmpty(tTeam[M28Team.subreftoFriendlyActiveM28Brains]) == false then
                             for iBrain, oBrain in tTeam[M28Team.subreftoFriendlyActiveM28Brains] do
                                 --If is M28Easy then only add if unit is relatively nearby
-                                if not(oBrain.M28Easy) or EntityCategoryContains(categories.MOBILE - M28UnitInfo.refCategoryScathis, oUnit.UnitId) or (oUnit[M28UnitInfo.refiCombatRange] or 0) <= 80 then
+                                if not(oBrain.M28Easy) or EntityCategoryContains((_m28Cat and _m28Cat[29] or _m28InitCat and _m28InitCat()[29] or (categories.MOBILE - M28UnitInfo.refCategoryScathis)), oUnit.UnitId) or (oUnit[M28UnitInfo.refiCombatRange] or 0) <= 80 then
                                     M28Team.ConsiderAssigningUnitToZoneForBrain(oBrain, oUnit) --This function includes check of whether this is an M28 brain, and updates last known position
                                     break
-                                elseif EntityCategoryContains(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti, oUnit.UnitId) then
+                                elseif EntityCategoryContains((_m28Cat and _m28Cat[10] or _m28InitCat and _m28InitCat()[10] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti)), oUnit.UnitId) then
                                     M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti] = true
                                 end
                             end
@@ -1902,9 +1976,9 @@ function OnWeaponFired(oWeapon)
                 --M28 owned unit specific logic
                 if oUnit:GetAIBrain().M28AI then
                     --Shot is blocked logic
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': COnsidering if unit shot is blocked Time='..GetGameTimeSeconds()..', range category='..((oWeapon.Blueprint or oWeapon.bp).RangeCategory or 'nil')..'; reprs of .RangeCategory='..reprs((oWeapon.Blueprint or oWeapon.bp).RangeCategory)..'; Is unit a relevant DF category='..tostring(EntityCategoryContains(M28UnitInfo.refCategoryMobileDFLand + M28UnitInfo.refCategoryNavalSurface * categories.DIRECTFIRE + M28UnitInfo.refCategorySeraphimDestroyer + categories.uas0401 - M28UnitInfo.refCategoryMissileShip, oUnit.UnitId))..'; repr of oWeapon.Blueproint='..reprs((oWeapon.Blueprint or oWeapon.bp))) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': COnsidering if unit shot is blocked Time='..GetGameTimeSeconds()..', range category='..((oWeapon.Blueprint or oWeapon.bp).RangeCategory or 'nil')..'; reprs of .RangeCategory='..reprs((oWeapon.Blueprint or oWeapon.bp).RangeCategory)..'; Is unit a relevant DF category='..tostring(EntityCategoryContains((_m28Cat and _m28Cat[30] or _m28InitCat and _m28InitCat()[30] or (M28UnitInfo.refCategoryMobileDFLand + M28UnitInfo.refCategoryNavalSurface * categories.DIRECTFIRE + M28UnitInfo.refCategorySeraphimDestroyer + categories.uas0401 - M28UnitInfo.refCategoryMissileShip)), oUnit.UnitId))..'; repr of oWeapon.Blueproint='..reprs((oWeapon.Blueprint or oWeapon.bp))) end
                     local iWeaponRangeCategory = ((oWeapon.Blueprint or oWeapon.bp).RangeCategory)
-                    if (iWeaponRangeCategory == 'UWRC_DirectFire' and EntityCategoryContains(M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryMobileDFLand + M28UnitInfo.refCategoryCombatScout + M28UnitInfo.refCategoryLightAttackBot + M28UnitInfo.refCategoryNavalSurface * categories.DIRECTFIRE + M28UnitInfo.refCategorySeraphimDestroyer + categories.uas0401 - M28UnitInfo.refCategoryMissileShip, oUnit.UnitId)) or (iWeaponRangeCategory == 'UWRC_AntiNavy' and EntityCategoryContains(M28UnitInfo.refCategorySubmarine, oUnit.UnitId)) then
+                    if (iWeaponRangeCategory == 'UWRC_DirectFire' and EntityCategoryContains((_m28Cat and _m28Cat[31] or _m28InitCat and _m28InitCat()[31] or (M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryMobileDFLand + M28UnitInfo.refCategoryCombatScout + M28UnitInfo.refCategoryLightAttackBot + M28UnitInfo.refCategoryNavalSurface * categories.DIRECTFIRE + M28UnitInfo.refCategorySeraphimDestroyer + categories.uas0401 - M28UnitInfo.refCategoryMissileShip)), oUnit.UnitId)) or (iWeaponRangeCategory == 'UWRC_AntiNavy' and EntityCategoryContains(M28UnitInfo.refCategorySubmarine, oUnit.UnitId)) then
                         --Get weapon target if it is a DF weapon or sub torpedo
                         local oTarget
                         if oWeapon.GetCurrentTarget and not(oWeapon:BeenDestroyed()) then oTarget = oWeapon:GetCurrentTarget() end
@@ -1932,7 +2006,7 @@ function OnWeaponFired(oWeapon)
                             end
                         end
                         if EntityCategoryContains(M28UnitInfo.refCategorySMD, oUnit.UnitId) then
-                            if oUnit:GetNukeSiloAmmoCount() >= 1 then
+                            if oUnit.GetTacticalSiloAmmoCount and oUnit:GetTacticalSiloAmmoCount() >= 1 then
                                 oUnit[M28UnitInfo.refiTimeOfLastCheck] = GetGameTimeSeconds() - 240 - M28Building.iTimeForSMDToBeConstructed
                             else
                                 oUnit[M28UnitInfo.refiTimeOfLastCheck] = GetGameTimeSeconds() - M28Building.iTimeForSMDToBeConstructed --For an SMD this will effectively mean we think the SMD isnt loaded anymore; below acts as a basic check to approximate scenarios where SMD has been around a while (ideally if improving on this would just use a dif variable to refiTimeOfLastCheck so can track the actual values wanted)
@@ -1944,7 +2018,7 @@ function OnWeaponFired(oWeapon)
                         end
                     end
                     --T3 arti targeting logic; TML missile tracking
-                    if EntityCategoryContains(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti, oUnit.UnitId) then
+                    if EntityCategoryContains((_m28Cat and _m28Cat[10] or _m28InitCat and _m28InitCat()[10] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti)), oUnit.UnitId) then
                         ForkThread(M28Building.GetT3ArtiTarget, oUnit)
                     elseif EntityCategoryContains(M28UnitInfo.refCategoryTML, oUnit.UnitId) then
                         if M28UnitInfo.IsUnitValid(oUnit[M28Building.refoLastTMLTarget]) then
@@ -1953,7 +2027,7 @@ function OnWeaponFired(oWeapon)
                         end
                     end
                     --SML, TML and SMD - unpause (if paused)
-                    if EntityCategoryContains(M28UnitInfo.refCategorySML + M28UnitInfo.refCategorySMD + M28UnitInfo.refCategoryTML, oUnit.UnitId) then
+                    if EntityCategoryContains((_m28Cat and _m28Cat[32] or _m28InitCat and _m28InitCat()[32] or (M28UnitInfo.refCategorySML + M28UnitInfo.refCategorySMD + M28UnitInfo.refCategoryTML)), oUnit.UnitId) then
                         M28UnitInfo.PauseOrUnpauseEnergyUsage(oUnit, false)
                         --TML and nuke - consider launching missile if have any remaining
                         ForkThread(M28Building.JustFiredMissile, oUnit)
@@ -1967,7 +2041,6 @@ function OnWeaponFired(oWeapon)
                 end
             end
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 
     end
 end
@@ -1982,7 +2055,6 @@ end--]]
 function ProjectileFiredAtGunship(oTarget, oProjectile)
     local sFunctionRef = 'ProjectileFiredAtGunship'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if not(oTarget[M28UnitInfo.reftoEnemyProjectiles]) then
         oTarget[M28UnitInfo.reftoEnemyProjectiles] = {}
@@ -2009,7 +2081,6 @@ function ProjectileFiredAtGunship(oTarget, oProjectile)
 
     --LOG('TEMP oProjectile targeting gunship reprs='..reprs(oProjectile)..'; reprs of damage data='..reprs(oProjectile.DamageData)..'; damageData.DamageAmount='..(oProjectile.DamageData.DamageAmount or 'nil'))
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': projectile target='..(oTarget.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oTarget) or 'nil')..'; Cur projectile damage='..(oProjectile.DamageData.DamageAmount or 'nil')..'; iTotalDamage='..iTotalDamage..'; iCurHealth='..iCurHealth..'; iMaxHealth='..iMaxHealth..'; oTarget[M28UnitInfo.refbProjectilesMeanShouldRefuel]='..tostring(oTarget[M28UnitInfo.refbProjectilesMeanShouldRefuel] or false)..'; Time='..GetGameTimeSeconds()) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function ProjectileCreated(oProjectile, inWater)
@@ -2030,13 +2101,11 @@ function ProjectileCreated(oProjectile, inWater)
                 if oTarget:GetAIBrain().M28AI and not(oTarget:GetAIBrain().M28Easy) then
                     local sFunctionRef = 'ProjectileCreated'
                     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-                    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
                     --Gunships - consider retreating early
-                    if EntityCategoryContains(M28UnitInfo.refCategoryGunship - categories.CANNOTUSEAIRSTAGING, oTarget.UnitId) and not(oTarget.MyShield) and not(oTarget[M28UnitInfo.refbProjectilesMeanShouldRefuel]) then
+                    if EntityCategoryContains((_m28Cat and _m28Cat[22] or _m28InitCat and _m28InitCat()[22] or (M28UnitInfo.refCategoryGunship - categories.CANNOTUSEAIRSTAGING)), oTarget.UnitId) and not(oTarget.MyShield) and not(oTarget[M28UnitInfo.refbProjectilesMeanShouldRefuel]) then
                         ProjectileFiredAtGunship(oTarget, oProjectile)
                     end
-                    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 end
             end
         end
@@ -2047,7 +2116,7 @@ function ProjectileCreated(oProjectile, inWater)
                 local oTarget = oProjectile.OriginalTarget
                 if M28UnitInfo.IsUnitValid(oTarget) and oTarget:GetAIBrain().M28AI and not(oTarget:GetAIBrain().M28Easy) then
                     --Gunships - consider retreating early
-                    if EntityCategoryContains(M28UnitInfo.refCategoryGunship - categories.CANNOTUSEAIRSTAGING, oTarget.UnitId) and not(oTarget.MyShield) and not(oTarget[M28UnitInfo.refbProjectilesMeanShouldRefuel]) then
+                    if EntityCategoryContains((_m28Cat and _m28Cat[22] or _m28InitCat and _m28InitCat()[22] or (M28UnitInfo.refCategoryGunship - categories.CANNOTUSEAIRSTAGING)), oTarget.UnitId) and not(oTarget.MyShield) and not(oTarget[M28UnitInfo.refbProjectilesMeanShouldRefuel]) then
                         ProjectileFiredAtGunship(oTarget, oProjectile)
                     end
                 end
@@ -2129,7 +2198,6 @@ function OnMissileBuilt(self, weapon)
         if self.GetAIBrain and self:GetAIBrain().M28AI then
             local sFunctionRef = 'OnMissileBuilt'
             local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
             self[M28Building.refbMissileRecentlyBuilt] = true
             M28Utilities.DelayChangeVariable(self, M28Building.refbMissileRecentlyBuilt, false, 5)
@@ -2180,7 +2248,7 @@ function OnMissileBuilt(self, weapon)
                             if M28Utilities.IsTableEmpty(tSMD) == false then
                                 for iSMD, oSMD in tSMD do
                                     if not(oSMD == self) then
-                                        if oSMD:GetFractionComplete() < 1 or oSMD:GetNukeSiloAmmoCount() == 0 then
+                                        if oSMD:GetFractionComplete() < 1 or (oSMD.GetTacticalSiloAmmoCount and oSMD:GetTacticalSiloAmmoCount() == 0) then
                                             bHaveSMDOrSMLNeedingMissiles = true
                                             break
                                         end
@@ -2243,7 +2311,6 @@ function OnConstructionStarted(oEngineer, oConstruction, sOrder)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnConstructionStarted'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         if not(oConstruction.UnitId) then --LOUD compatibility redundancy (OnCreate should also do this)
             if not(M28Utilities.bFAFActive) then
@@ -2264,7 +2331,7 @@ function OnConstructionStarted(oEngineer, oConstruction, sOrder)
             --Construction is being done of a building, by a building
             if EntityCategoryContains(M28UnitInfo.refCategoryStructure, oConstruction.UnitId) and EntityCategoryContains(M28UnitInfo.refCategoryStructure, oEngineer.UnitId) then
                 --Mex and hydro upgrade tracking redundancy if not FAF
-                if not(M28Utilities.bFAFActive) and EntityCategoryContains(M28UnitInfo.refCategoryHydro + M28UnitInfo.refCategoryMex, oConstruction.UnitId) and EntityCategoryContains(M28UnitInfo.refCategoryHydro + M28UnitInfo.refCategoryMex, oEngineer.UnitId) then
+                if not(M28Utilities.bFAFActive) and EntityCategoryContains((_m28Cat and _m28Cat[33] or _m28InitCat and _m28InitCat()[33] or (M28UnitInfo.refCategoryHydro + M28UnitInfo.refCategoryMex)), oConstruction.UnitId) and EntityCategoryContains((_m28Cat and _m28Cat[33] or _m28InitCat and _m28InitCat()[33] or (M28UnitInfo.refCategoryHydro + M28UnitInfo.refCategoryMex)), oEngineer.UnitId) then
                     oConstruction.IsUpgrade = true
                 end
 
@@ -2290,7 +2357,7 @@ function OnConstructionStarted(oEngineer, oConstruction, sOrder)
                             if M28Utilities.GetDistanceBetweenPositions(oConstruction:GetPosition(), tLZTeamData[M28Map.reftClosestEnemyBase]) <= 180 then
                                 --Check not under stealth (cybran is 32 radius)
                                 local oEnemyBrain = oConstruction:GetAIBrain()
-                                local tNearbyStealth = oEnemyBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryStealthGenerator + M28UnitInfo.refCategoryMobileLandStealth, oConstruction:GetPosition(), 32, 'Ally')
+                                local tNearbyStealth = oEnemyBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (M28UnitInfo.refCategoryStealthGenerator + M28UnitInfo.refCategoryMobileLandStealth)), oConstruction:GetPosition(), 32, 'Ally')
                                 if M28Utilities.IsTableEmpty(tNearbyStealth) then
                                     M28Air.AddUnitWantingPriorityScout(oConstruction, false, aiBrain.M28AirSubteam)
                                 end
@@ -2304,7 +2371,7 @@ function OnConstructionStarted(oEngineer, oConstruction, sOrder)
 
         --M28 specific
         if oEngineer:GetAIBrain().M28AI then
-            if EntityCategoryContains(M28UnitInfo.refCategoryEngineer + categories.COMMAND, oEngineer.UnitId)
+            if EntityCategoryContains((_m28Cat and _m28Cat[35] or _m28InitCat and _m28InitCat()[35] or (M28UnitInfo.refCategoryEngineer + categories.COMMAND)), oEngineer.UnitId)
                 and EntityCategoryContains(categories.STRUCTURE, oConstruction.UnitId) then
                 M28Engineer.ClaimConstructionPrimary(oConstruction, oEngineer)
             end
@@ -2391,14 +2458,14 @@ function OnConstructionStarted(oEngineer, oConstruction, sOrder)
                         elseif EntityCategoryContains(M28UnitInfo.refCategorySMD, oConstruction.UnitId) then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have started SMD unit so will add to table of SMD for this reference') end
                             tLZTeamData[M28Map.reftActiveGameEnderTemplates][oEngineer[M28Building.reftArtiTemplateRefs][3]][M28Map.subrefGESMDUnit] = oConstruction
-                        elseif EntityCategoryContains(M28UnitInfo.refCategoryGroundAA + M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryPD, oConstruction.UnitId) then
+                        elseif EntityCategoryContains((_m28Cat and _m28Cat[36] or _m28InitCat and _m28InitCat()[36] or (M28UnitInfo.refCategoryGroundAA + M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryPD)), oConstruction.UnitId) then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just started on AA/SAM/PD/T2 arti unit so will add to table of defences for this reference') end
                             if not(tLZTeamData[M28Map.reftActiveGameEnderTemplates][oEngineer[M28Building.reftArtiTemplateRefs][3]][M28Map.subrefGEDefenceUnits]) then tLZTeamData[M28Map.reftActiveGameEnderTemplates][oEngineer[M28Building.reftArtiTemplateRefs][3]][M28Map.subrefGEDefenceUnits] = {} end
                             table.insert(tLZTeamData[M28Map.reftActiveGameEnderTemplates][oEngineer[M28Building.reftArtiTemplateRefs][3]][M28Map.subrefGEDefenceUnits], oConstruction)
                         else
                             M28Utilities.ErrorHandler('Engineer has just started construction on a unit that isnt one we would expect to be built for gameender template logic, Unit='..(oConstruction.UnitId or 'nil')..'; Engineer action='..(oEngineer[M28Engineer.refiAssignedAction] or 'nil')..'; Engineer='..(oEngineer.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oEngineer) or 'nil'))
                             oConstruction[M28Building.reftArtiTemplateRefs] = nil
-                            if EntityCategoryContains(M28UnitInfo.refCategoryFactory + categories.EXTERNALFACTORYUNIT, oEngineer.UnitId) then oEngineer[M28Building.reftArtiTemplateRefs] = nil end
+                            if EntityCategoryContains((_m28Cat and _m28Cat[37] or _m28InitCat and _m28InitCat()[37] or (M28UnitInfo.refCategoryFactory + categories.EXTERNALFACTORYUNIT)), oEngineer.UnitId) then oEngineer[M28Building.reftArtiTemplateRefs] = nil end
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Engi starting unexpected category, oEngineer='..(oEngineer.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oEngineer) or 'nil')..'; Brain='..oEngineer:GetAIBrain().Nickname..'; index='..oEngineer:GetAIBrain():GetArmyIndex()) end
                         end
                     else M28Utilities.ErrorHandler('Started building a unit for arti template but it isnt in a zone')
@@ -2406,13 +2473,13 @@ function OnConstructionStarted(oEngineer, oConstruction, sOrder)
                 end
 
                 --Decide if want to shield this construction and update buildable location, or (in the case of experimentals) if we want to cancel the construction
-                if EntityCategoryContains(M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryExperimentalLevel, oConstruction.UnitId) then
+                if EntityCategoryContains((_m28Cat and _m28Cat[38] or _m28InitCat and _m28InitCat()[38] or (M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryExperimentalLevel)), oConstruction.UnitId) then
                     local bCancelBuilding = false
                     --LOUD specific - cant build resource gens near each other
-                    if (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and EntityCategoryContains(categories.EXPERIMENTAL * categories.MASSFABRICATION, oConstruction.UnitId) then
+                    if (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and EntityCategoryContains((_m28Cat and _m28Cat[39] or _m28InitCat and _m28InitCat()[39] or (categories.EXPERIMENTAL * categories.MASSFABRICATION)), oConstruction.UnitId) then
                         ForkThread(M28Building.RecordExperimentalResourceGen, oConstruction)
                     end
-                    if EntityCategoryContains(M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti, oConstruction.UnitId) and not(oConstruction[M28Building.reftArtiTemplateRefs]) and not(oEngineer[M28Building.reftArtiTemplateRefs]) then
+                    if EntityCategoryContains((_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti)), oConstruction.UnitId) and not(oConstruction[M28Building.reftArtiTemplateRefs]) and not(oEngineer[M28Building.reftArtiTemplateRefs]) then
                         local iTeam = oEngineer:GetAIBrain().M28Team
                         if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] < 0.9 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] < 3 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] < 0 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] < 0.6)) then
                             local iPlateau, iLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(oConstruction:GetPosition())
@@ -2460,7 +2527,7 @@ function OnConstructionStarted(oEngineer, oConstruction, sOrder)
 
                         --Game ender and T3 arti specific - reserve locations for shields
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': is oConstruction[M28Building.reftArtiTemplateRefs] nil='..tostring(oConstruction[M28Building.reftArtiTemplateRefs] == nil)) end
-                        if EntityCategoryContains(M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti, oConstruction.UnitId) and not(oConstruction[M28Building.reftArtiTemplateRefs]) then
+                        if EntityCategoryContains((_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti)), oConstruction.UnitId) and not(oConstruction[M28Building.reftArtiTemplateRefs]) then
                             --Record shields against the gameender/T3 arti if they are in the reserved location
                             M28Building.ReserveLocationsForGameEnder(oConstruction)
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will reserve location for gameender and alternative shielding') end
@@ -2542,7 +2609,7 @@ function OnConstructionStarted(oEngineer, oConstruction, sOrder)
                         end
 
                         --Buildable locations - update for unit construction started (do form obile experimentals since the location is temporarily not buildable)
-                        if EntityCategoryContains(M28UnitInfo.refCategoryStructure + categories.MOBILE - M28UnitInfo.refCategoryMex - M28UnitInfo.refCategoryHydro, oConstruction.UnitId) then
+                        if EntityCategoryContains((_m28Cat and _m28Cat[41] or _m28InitCat and _m28InitCat()[41] or (M28UnitInfo.refCategoryStructure + categories.MOBILE - M28UnitInfo.refCategoryMex - M28UnitInfo.refCategoryHydro)), oConstruction.UnitId) then
                             if EntityCategoryContains(M28UnitInfo.refCategoryStructure, oConstruction.UnitId) then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just started construction of unit '..oConstruction.UnitId..M28UnitInfo.GetUnitLifetimeCount(oConstruction)..'; Is it valid to build a T1 pgen at this location='..tostring(oEngineer:GetAIBrain():CanBuildStructureAt('ueb1101', oConstruction:GetPosition()))) end
                                 ForkThread(M28Engineer.CheckIfBuildableLocationsNearPositionStillValid, oEngineer:GetAIBrain(), oConstruction:GetPosition(), false, M28UnitInfo.GetBuildingSize(oConstruction.UnitId) * 0.5)
@@ -2568,7 +2635,7 @@ function OnConstructionStarted(oEngineer, oConstruction, sOrder)
                 if EntityCategoryContains(M28UnitInfo.refCategoryFixedShield, oConstruction.UnitId) then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have a shield that we have just started ubilding so will update shield coverage') end
                     M28Building.UpdateShieldCoverageOfUnits(oConstruction, false)
-                elseif EntityCategoryContains(M28UnitInfo.refCategoryStructure - categories.MOBILE, oConstruction.UnitId) then
+                elseif EntityCategoryContains((_m28Cat and _m28Cat[42] or _m28InitCat and _m28InitCat()[42] or (M28UnitInfo.refCategoryStructure - categories.MOBILE)), oConstruction.UnitId) then
                     --Record if this unit is under fixed shield coverage if it's not owned by an M28AI brain (M28AI units will separately check this by using the LZ data info)
                     local tNearbyShields = oConstruction:GetAIBrain():GetUnitsAroundPoint(M28UnitInfo.refCategoryFixedShield, oConstruction:GetPosition(), 60, 'Ally')
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': have just started construction of a building, will check for nearby shields, is tNearbyShields empty='..tostring(M28Utilities.IsTableEmpty(tNearbyShields))) end
@@ -2583,7 +2650,6 @@ function OnConstructionStarted(oEngineer, oConstruction, sOrder)
                 end
             end
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -2612,7 +2678,6 @@ function OnConstructed(oEngineer, oJustBuilt)
         else
             local sFunctionRef = 'OnConstructed'
             local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
             if not(oJustBuilt.UnitId) then --LOUD compatibility redundancy (OnCreate should also do this)
                 if not(M28Utilities.bFAFActive) then
@@ -2633,7 +2698,7 @@ function OnConstructed(oEngineer, oJustBuilt)
 
             if EntityCategoryContains(categories.STRUCTURE, oJustBuilt.UnitId) then
                 --If a building has just build a building, then make sure all M28 are aware of it (since a player would be able to infer this)
-                if EntityCategoryContains(categories.STRUCTURE - categories.ENGINEER, oEngineer.UnitId) then
+                if EntityCategoryContains((_m28Cat and _m28Cat[43] or _m28InitCat and _m28InitCat()[43] or (categories.STRUCTURE - categories.ENGINEER)), oEngineer.UnitId) then
                     local tTeamsUpdated = {}
                     for iBrain, oBrain in M28Team.tTeamData[oEngineer:GetAIBrain().M28Team][M28Team.subreftoEnemyBrains] do
                         if oBrain.M28AI and not(tTeamsUpdated[oBrain.M28Team]) then
@@ -2744,7 +2809,7 @@ function OnConstructed(oEngineer, oJustBuilt)
                         tLZTeamData[M28Map.refiZoneConstructedExperimentalCount] = (tLZTeamData[M28Map.refiZoneConstructedExperimentalCount] or 0) + 1
                         if EntityCategoryContains(M28UnitInfo.refCategoryParagon, oJustBuilt.UnitId) then
                             ForkThread(M28Building.JustBuiltParagon, oJustBuilt)
-                        elseif EntityCategoryContains(M28UnitInfo.refCategorySML * categories.EXPERIMENTAL, oJustBuilt.UnitId) then
+                        elseif EntityCategoryContains((_m28Cat and _m28Cat[44] or _m28InitCat and _m28InitCat()[44] or (M28UnitInfo.refCategorySML * categories.EXPERIMENTAL)), oJustBuilt.UnitId) then
                             M28Team.tTeamData[iTeam][M28Team.refbNeedResourcesForMissile] = true
                         elseif EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oJustBuilt.UnitId) or ((oJustBuilt[M28UnitInfo.refiDFRange] or 0) >= 80 and EntityCategoryContains(M28UnitInfo.refCategoryLandExperimental, oJustBuilt.UnitId)) then
                             --flag we have built long range unit so we prioritise building omni
@@ -2798,9 +2863,9 @@ function OnConstructed(oEngineer, oJustBuilt)
                     end
 
                     --Experimental air - no longer record in land/water zone
-                    if EntityCategoryContains(M28UnitInfo.refCategoryAllAir - M28UnitInfo.refCategoryEngineer, oJustBuilt.UnitId) then
+                    if EntityCategoryContains((_m28Cat and _m28Cat[45] or _m28InitCat and _m28InitCat()[45] or (M28UnitInfo.refCategoryAllAir - M28UnitInfo.refCategoryEngineer)), oJustBuilt.UnitId) then
                         --Transport specific - tell the factory that just built the transport to build something else
-                        if EntityCategoryContains(M28UnitInfo.refCategoryTransport, oJustBuilt.UnitId) and EntityCategoryContains(M28UnitInfo.refCategoryAirFactory * categories.TECH1, oEngineer.UnitId) then
+                        if EntityCategoryContains(M28UnitInfo.refCategoryTransport, oJustBuilt.UnitId) and EntityCategoryContains((_m28Cat and _m28Cat[46] or _m28InitCat and _m28InitCat()[46] or (M28UnitInfo.refCategoryAirFactory * categories.TECH1)), oEngineer.UnitId) then
                             oEngineer[M28Factory.refbWantNextUnitToBeEngineer] = true
                         end
 
@@ -2835,8 +2900,8 @@ function OnConstructed(oEngineer, oJustBuilt)
 
                     --Check build locations for units not built at a factory
                     local bDontClearEngineer = false
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will now consider logic for units not built at a factory, was this a structure or experimental='..tostring(EntityCategoryContains(categories.STRUCTURE + categories.EXPERIMENTAL, oJustBuilt.UnitId))..'; Upgradesto='..(oJustBuilt:GetBlueprint().UpgradesTo or 'nil')..'; is this a mass fab that can upgrade='..tostring(EntityCategoryContains(M28UnitInfo.refCategoryMassFab, oJustBuilt.UnitId) and not((oJustBuilt:GetBlueprint().General.UpgradesTo or '') == ''))) end
-                    if EntityCategoryContains(categories.STRUCTURE + categories.EXPERIMENTAL, oJustBuilt.UnitId) then
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will now consider logic for units not built at a factory, was this a structure or experimental='..tostring(EntityCategoryContains((_m28Cat and _m28Cat[47] or _m28InitCat and _m28InitCat()[47] or (categories.STRUCTURE + categories.EXPERIMENTAL)), oJustBuilt.UnitId))..'; Upgradesto='..(oJustBuilt:GetBlueprint().UpgradesTo or 'nil')..'; is this a mass fab that can upgrade='..tostring(EntityCategoryContains(M28UnitInfo.refCategoryMassFab, oJustBuilt.UnitId) and not((oJustBuilt:GetBlueprint().General.UpgradesTo or '') == ''))) end
+                    if EntityCategoryContains((_m28Cat and _m28Cat[47] or _m28InitCat and _m28InitCat()[47] or (categories.STRUCTURE + categories.EXPERIMENTAL)), oJustBuilt.UnitId) then
 
                         if not(oJustBuilt[M28UnitInfo.refbConstructionStart]) then
                             M28Engineer.CheckIfBuildableLocationsNearPositionStillValid(aiBrain, oJustBuilt:GetPosition(), false, M28UnitInfo.GetBuildingSize(oJustBuilt.UnitId) * 0.5)
@@ -2972,14 +3037,14 @@ function OnConstructed(oEngineer, oJustBuilt)
                                     tLZTeamData[M28Map.subrefbCoreBaseOverride] = true
                                 end
                                 --Set primary factory flag if on and island or plateau dif to our main base, and no other constructed factories here, and mod dist is >=0.2
-                            elseif EntityCategoryContains(M28UnitInfo.refCategoryLandFactory - categories.TECH3, oJustBuilt.UnitId) then
+                            elseif EntityCategoryContains((_m28Cat and _m28Cat[48] or _m28InitCat and _m28InitCat()[48] or (M28UnitInfo.refCategoryLandFactory - categories.TECH3)), oJustBuilt.UnitId) then
                                 local tLZData, tLZTeamData = M28Map.GetLandOrWaterZoneData(oJustBuilt:GetPosition(), true, oJustBuilt:GetAIBrain().M28Team)
                                 local NavUtils = M28Utilities.NavUtils
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oJsutBuilt='..oJustBuilt.UnitId..M28UnitInfo.GetUnitLifetimeCount(oJustBuilt)..'; Mod dist%='..tLZTeamData[M28Map.refiModDistancePercent]..'; Island ref='..tLZData[M28Map.subrefLZIslandRef]..'; Island ref of nearest base='..NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZTeamData[M28Map.reftClosestFriendlyBase])) end
                                 if tLZTeamData[M28Map.refiModDistancePercent] >= 0.2 and not(tLZData[M28Map.subrefLZIslandRef] == NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZTeamData[M28Map.reftClosestFriendlyBase])) then
                                     local iTotalLandFacsOfSameOrBetterTechInZoneOrAdjacent = 0
                                     local iTechLevelWanted = M28UnitInfo.GetUnitTechLevel(oJustBuilt)
-                                    function ConsiderCurZone(tCurLZTeamData)
+                                    local function ConsiderCurZone(tCurLZTeamData)
                                         if M28Utilities.IsTableEmpty(tCurLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
                                             local tOtherFacs = EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory, tCurLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                                             if M28Utilities.IsTableEmpty(tOtherFacs) == false then
@@ -3015,10 +3080,10 @@ function OnConstructed(oEngineer, oJustBuilt)
                             M28Economy.ConsiderImmediateUpgradeOfFactory(oJustBuilt)
                         elseif EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oJustBuilt.UnitId) then
                             M28Economy.ConsiderImmediateUpgradeOfFactory(oJustBuilt)
-                        elseif EntityCategoryContains(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti, oJustBuilt.UnitId) then
+                        elseif EntityCategoryContains((_m28Cat and _m28Cat[10] or _m28InitCat and _m28InitCat()[10] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti)), oJustBuilt.UnitId) then
                             ForkThread(M28Building.GetT3ArtiTarget, oJustBuilt)
                             ForkThread(M28Economy.JustBuiltT2PlusPowerOrExperimentalInZone, oJustBuilt)
-                        elseif EntityCategoryContains(M28UnitInfo.refCategoryPD * categories.TECH1 + M28UnitInfo.refCategoryWall, oJustBuilt.UnitId) then
+                        elseif EntityCategoryContains((_m28Cat and _m28Cat[49] or _m28InitCat and _m28InitCat()[49] or (M28UnitInfo.refCategoryPD * categories.TECH1 + M28UnitInfo.refCategoryWall)), oJustBuilt.UnitId) then
                             --Build T1 walls around T1 PD
                             --GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition,                                           oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
                             local sWallBP = M28Factory.GetBlueprintThatCanBuildOfCategory(aiBrain, M28Engineer.tiActionCategory[M28Engineer.refActionBuildWall], oEngineer)
@@ -3079,7 +3144,7 @@ function OnConstructed(oEngineer, oJustBuilt)
                             ForkThread(M28Economy.JustBuiltT2PlusPowerOrExperimentalInZone, oJustBuilt)
                         elseif EntityCategoryContains(M28UnitInfo.refCategoryMassFab, oJustBuilt.UnitId) and not((oJustBuilt:GetBlueprint().General.UpgradesTo or '') == '') then
                             ForkThread(M28Economy.ConsiderMassFabUpgrade, oJustBuilt, 0)
-                        elseif EntityCategoryContains(M28UnitInfo.refCategoryPower * categories.TECH2, oJustBuilt.UnitId) then
+                        elseif EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategoryPower * categories.TECH2)), oJustBuilt.UnitId) then
                             ForkThread(M28Economy.JustBuiltT2PlusPowerOrExperimentalInZone, oJustBuilt)
                         elseif EntityCategoryContains(M28UnitInfo.refCategorySMD, oJustBuilt.UnitId) then
                             --If we have a paragon on the team then gift this to a paragon owner
@@ -3110,14 +3175,14 @@ function OnConstructed(oEngineer, oJustBuilt)
                             ForkThread(M28Building.ConsiderManualT2ArtiTarget, oJustBuilt)
                         elseif EntityCategoryContains(M28UnitInfo.refCategoryFixedShield, oJustBuilt.UnitId) then
                             --Cybran ED1 shields - upgrade if enemy has novax or t3 arti
-                            if EntityCategoryContains(M28UnitInfo.refCategoryFixedShield * categories.BUILTBYTIER2ENGINEER * categories.CYBRAN, oJustBuilt.UnitId) then
+                            if EntityCategoryContains((_m28Cat and _m28Cat[51] or _m28InitCat and _m28InitCat()[51] or (M28UnitInfo.refCategoryFixedShield * categories.BUILTBYTIER2ENGINEER * categories.CYBRAN)), oJustBuilt.UnitId) then
                                 if M28Team.tTeamData[oJustBuilt:GetAIBrain().M28Team][M28Team.refbDefendAgainstArti] then
                                     M28Economy.UpgradeUnit(oJustBuilt, true)
                                 end
                             end
 
                             --Shield tracking
-                            if EntityCategoryContains(M28UnitInfo.refCategoryFixedShield  - categories.TECH2 - categories.TECH1, oJustBuilt.UnitId) then
+                            if EntityCategoryContains((_m28Cat and _m28Cat[20] or _m28InitCat and _m28InitCat()[20] or (M28UnitInfo.refCategoryFixedShield  - categories.TECH2 - categories.TECH1)), oJustBuilt.UnitId) then
                                 local tLZData, tLZTeamData = M28Map.GetLandOrWaterZoneData(oJustBuilt:GetPosition(), true, oJustBuilt:GetAIBrain().M28Team)
                                 if tLZTeamData then
                                     tLZTeamData[M28Map.subrefiT3FixedShieldConstructedCount] = (tLZTeamData[M28Map.subrefiT3FixedShieldConstructedCount] or 0) + 1
@@ -3128,10 +3193,10 @@ function OnConstructed(oEngineer, oJustBuilt)
                             end
                         elseif EntityCategoryContains(M28UnitInfo.refCategoryExperimentalLevel, oJustBuilt.UnitId) then
                             ForkThread(M28Economy.JustBuiltT2PlusPowerOrExperimentalInZone, oJustBuilt)
-                            if EntityCategoryContains(M28UnitInfo.refCategoryEnergyStorage + M28UnitInfo.refCategoryParagon + M28UnitInfo.refCategoryQuantumOptics, oJustBuilt.UnitId) then
+                            if EntityCategoryContains((_m28Cat and _m28Cat[52] or _m28InitCat and _m28InitCat()[52] or (M28UnitInfo.refCategoryEnergyStorage + M28UnitInfo.refCategoryParagon + M28UnitInfo.refCategoryQuantumOptics)), oJustBuilt.UnitId) then
                                 M28Team.TeamEconomyRefresh(iTeam)
                             end
-                        elseif EntityCategoryContains(M28UnitInfo.refCategoryEnergyStorage + M28UnitInfo.refCategoryParagon + M28UnitInfo.refCategoryQuantumOptics, oJustBuilt.UnitId) then
+                        elseif EntityCategoryContains((_m28Cat and _m28Cat[52] or _m28InitCat and _m28InitCat()[52] or (M28UnitInfo.refCategoryEnergyStorage + M28UnitInfo.refCategoryParagon + M28UnitInfo.refCategoryQuantumOptics)), oJustBuilt.UnitId) then
                             --I.e. for energy storage units not caught by energy storage above or experimental level (paragon) - i.e. first two categories are just a redundancy
                             M28Team.TeamEconomyRefresh(iTeam)
                         elseif EntityCategoryContains(M28UnitInfo.refCategoryNavalFactory, oJustBuilt.UnitId) then
@@ -3144,23 +3209,28 @@ function OnConstructed(oEngineer, oJustBuilt)
                                 end
                             end
                         end
-                        if EntityCategoryContains(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE + M28UnitInfo.refCategorySML * categories.TECH3 + M28UnitInfo.refCategoryAirFactory * categories.TECH3 + M28UnitInfo.refCategoryMassFab * categories.TECH3 + M28UnitInfo.refCategoryT3Radar, oJustBuilt.UnitId) then
+                        if EntityCategoryContains((_m28Cat and _m28Cat[53] or _m28InitCat and _m28InitCat()[53] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE + M28UnitInfo.refCategorySML * categories.TECH3 + M28UnitInfo.refCategoryAirFactory * categories.TECH3 + M28UnitInfo.refCategoryMassFab * categories.TECH3 + M28UnitInfo.refCategoryT3Radar)), oJustBuilt.UnitId) then
                             ForkThread(M28Building.ConsiderGiftingPowerToTeammateForAdjacency, oJustBuilt)
                         end
                         --Clear engineers that just built this
-                    elseif EntityCategoryContains(M28UnitInfo.refCategoryLandCombat - M28UnitInfo.refCategoryLandScout - M28UnitInfo.refCategoryMAA, oJustBuilt.UnitId) then
+                    elseif EntityCategoryContains((_m28Cat and _m28Cat[54] or _m28InitCat and _m28InitCat()[54] or (M28UnitInfo.refCategoryLandCombat - M28UnitInfo.refCategoryLandScout - M28UnitInfo.refCategoryMAA)), oJustBuilt.UnitId) then
                         --Check if we have transports wanting combat drops and the unit is suitable cargo
                         local tLZData, tLZTeamData = M28Map.GetLandOrWaterZoneData(oJustBuilt:GetPosition(), true, oJustBuilt:GetAIBrain().M28Team)
                         if tLZTeamData and M28Air.IsCombatDropLoadCandidateForZone(oJustBuilt:GetAIBrain().M28Team, tLZTeamData, oJustBuilt) then
                             ForkThread(M28Air.LoadCombatUnitOntoTransport, oJustBuilt)
                         end
-                    elseif EntityCategoryContains(M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3, oJustBuilt.UnitId) then
-                        if not(M28Team.tTeamData[iTeam][M28Team.refbBuiltLotsOfT3Combat]) then
-                            if M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3) >= 30 then
+                        if not(M28Team.tTeamData[iTeam][M28Team.refbBuiltLotsOfT3Combat]) and EntityCategoryContains((_m28Cat and _m28Cat[55] or _m28InitCat and _m28InitCat()[55] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3)), oJustBuilt.UnitId) then
+                            if M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[55] or _m28InitCat and _m28InitCat()[55] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3))) >= 30 then
                                 M28Team.tTeamData[iTeam][M28Team.refbBuiltLotsOfT3Combat] = true
                             end
                         end
-                    elseif EntityCategoryContains(M28UnitInfo.refCategoryEngineer * categories.TECH3, oJustBuilt.UnitId) then
+                    elseif EntityCategoryContains(M28UnitInfo.refCategoryIndirectT3, oJustBuilt.UnitId) then
+                        if not(M28Team.tTeamData[iTeam][M28Team.refbBuiltLotsOfT3Combat]) then
+                            if M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[55] or _m28InitCat and _m28InitCat()[55] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3))) >= 30 then
+                                M28Team.tTeamData[iTeam][M28Team.refbBuiltLotsOfT3Combat] = true
+                            end
+                        end
+                    elseif EntityCategoryContains((_m28Cat and _m28Cat[56] or _m28InitCat and _m28InitCat()[56] or (M28UnitInfo.refCategoryEngineer * categories.TECH3)), oJustBuilt.UnitId) then
                         --Late game - destroy lower tech engineers to help with pathing (up to 2 for every T3 engi built)
                         ForkThread(M28Engineer.ConsiderDestroyingLowTechEngineers, oJustBuilt)
                         --Moved below to 'oncreate'
@@ -3168,13 +3238,13 @@ function OnConstructed(oEngineer, oJustBuilt)
                         --[[if M28UnitInfo.GetUnitLifetimeCount(oJustBuilt) <= 5 then
                             ForkThread(M28Building.AssessT3EngineerConstructionOptions, oJustBuilt)
                         end--]]
-                    elseif EntityCategoryContains(categories.MOBILE * categories.SUBMERSIBLE, oJustBuilt.UnitId) then
+                    elseif EntityCategoryContains((_m28Cat and _m28Cat[57] or _m28InitCat and _m28InitCat()[57] or (categories.MOBILE * categories.SUBMERSIBLE)), oJustBuilt.UnitId) then
                         ForkThread(M28Navy.DelayedCheckIfShouldSubmerge, oJustBuilt)
                     elseif EntityCategoryContains(M28UnitInfo.refCategoryLandScout, oJustBuilt.UnitId) then
                         if not(M28Team.tLandSubteamData[oJustBuilt:GetAIBrain().M28LandSubteam][M28Team.refbConsideredScoutFactionRestrictions]) then
                             M28Team.UpdateFactionBlueprintBlacklist(oJustBuilt:GetAIBrain().M28LandSubteam)
                         end
-                    elseif EntityCategoryContains(M28UnitInfo.refCategoryBomber * categories.TECH1, oJustBuilt.UnitId) then
+                    elseif EntityCategoryContains((_m28Cat and _m28Cat[58] or _m28InitCat and _m28InitCat()[58] or (M28UnitInfo.refCategoryBomber * categories.TECH1)), oJustBuilt.UnitId) then
                         if M28UnitInfo.GetUnitLifetimeCount(oJustBuilt) == 1 then
                             oEngineer[M28Factory.refbJustBuiltFirstT1Bomber] = true
                             M28Utilities.DelayChangeVariable(oEngineer, M28Factory.refbJustBuiltFirstT1Bomber, false, 5)
@@ -3197,13 +3267,13 @@ function OnConstructed(oEngineer, oJustBuilt)
                     if oEngineer:GetAIBrain().M28AI then
                         if EntityCategoryContains(categories.COMMAND, oEngineer.UnitId) then
                             M28ACU.GetACUOrder(oEngineer:GetAIBrain(), oEngineer)
-                        elseif EntityCategoryContains(M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway + M28UnitInfo.refCategoryMobileLandFactory + M28UnitInfo.refCategorySpecialFactory + M28UnitInfo.refCategoryMobileAircraftFactory + categories.EXTERNALFACTORYUNIT, oEngineer.UnitId) then
+                        elseif EntityCategoryContains((_m28Cat and _m28Cat[59] or _m28InitCat and _m28InitCat()[59] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway + M28UnitInfo.refCategoryMobileLandFactory + M28UnitInfo.refCategorySpecialFactory + M28UnitInfo.refCategoryMobileAircraftFactory + categories.EXTERNALFACTORYUNIT)), oEngineer.UnitId) then
                             if bDebugMessages == true then
                                 LOG(sFunctionRef..': A factory has just built a unit so will get the next order for the factory, oEngineer='..oEngineer.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineer))
                             end
                             M28Factory.RegisterCompletedFactoryBuild(oEngineer, oJustBuilt.UnitId)
                             --Treat the unit just built as having micro active so it doesn't receive orders for a couple of seconds (so it can clear the factory)
-                            if EntityCategoryContains(M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryNavalFactory + M28UnitInfo.refCategoryMobileLandFactory, oEngineer.UnitId) and EntityCategoryContains(categories.MOBILE - categories.AIR, oJustBuilt.UnitId) then
+                            if EntityCategoryContains((_m28Cat and _m28Cat[60] or _m28InitCat and _m28InitCat()[60] or (M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryNavalFactory + M28UnitInfo.refCategoryMobileLandFactory)), oEngineer.UnitId) and EntityCategoryContains((_m28Cat and _m28Cat[61] or _m28InitCat and _m28InitCat()[61] or (categories.MOBILE - categories.AIR)), oJustBuilt.UnitId) then
                                 --Also give unit a move order (queued onto its existing order)
                                 if M28Utilities.IsTableEmpty(oEngineer[M28Factory.reftFactoryRallyPoint]) then
                                     M28Factory.SetFactoryRallyPoint(oEngineer)
@@ -3223,9 +3293,9 @@ function OnConstructed(oEngineer, oJustBuilt)
                                         end
                                         ForkThread(M28Land.ConsiderAssigningMAABodyguardToFatboy,oJustBuilt, oUnitToAssignTo)
                                     end
-                                elseif EntityCategoryContains(M28UnitInfo.refCategoryLandFactory - categories.MOBILE, oEngineer.UnitId) then
+                                elseif EntityCategoryContains((_m28Cat and _m28Cat[62] or _m28InitCat and _m28InitCat()[62] or (M28UnitInfo.refCategoryLandFactory - categories.MOBILE)), oEngineer.UnitId) then
                                     --Consider assigning T2 MAA to ACU
-                                    if EntityCategoryContains(M28UnitInfo.refCategoryMAA * categories.TECH2, oJustBuilt.UnitId) then
+                                    if EntityCategoryContains((_m28Cat and _m28Cat[63] or _m28InitCat and _m28InitCat()[63] or (M28UnitInfo.refCategoryMAA * categories.TECH2)), oJustBuilt.UnitId) then
                                         ForkThread(M28Land.ConsiderAssigningMAABodyguardToACU, oJustBuilt)
                                     end
                                 end
@@ -3233,7 +3303,7 @@ function OnConstructed(oEngineer, oJustBuilt)
 
                             ForkThread(M28Factory.DecideAndBuildUnitForFactory, oEngineer:GetAIBrain(), oEngineer)
                             --If T3 support factory just built a T1 unit, then consider gifting it to a teammate
-                            if EntityCategoryContains(categories.SUPPORTFACTORY * categories.TECH3, oEngineer.UnitId) and EntityCategoryContains(categories.TECH1, oJustBuilt.UnitId) then
+                            if EntityCategoryContains((_m28Cat and _m28Cat[64] or _m28InitCat and _m28InitCat()[64] or (categories.SUPPORTFACTORY * categories.TECH3)), oEngineer.UnitId) and EntityCategoryContains(categories.TECH1, oJustBuilt.UnitId) then
                                 --Do we lack HQs for this brain and are dealing with an air or naval fac (since land fac should rebuild anyway)
                                 if EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oEngineer.UnitId) then
                                     if oEngineer:GetAIBrain()[M28Economy.refiOurHighestAirFactoryTech] == 0 then
@@ -3247,7 +3317,7 @@ function OnConstructed(oEngineer, oJustBuilt)
                             end
 
                             --External factories that have just built an air unit - unload the air unit
-                            if EntityCategoryContains(categories.EXTERNALFACTORYUNIT, oEngineer.UnitId) and EntityCategoryContains(categories.AIR - categories.EXPERIMENTAL, oJustBuilt.UnitId) and oEngineer.Parent.UnitId then
+                            if EntityCategoryContains(categories.EXTERNALFACTORYUNIT, oEngineer.UnitId) and EntityCategoryContains((_m28Cat and _m28Cat[65] or _m28InitCat and _m28InitCat()[65] or (categories.AIR - categories.EXPERIMENTAL)), oJustBuilt.UnitId) and oEngineer.Parent.UnitId then
                                 local oParentUnit = oEngineer.Parent
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just built unit state='..M28UnitInfo.GetUnitState(oJustBuilt)..'; Will try and unload from the engineer; reprs='..reprs(oEngineer)..'; oParentUnit UnitID='..(oParentUnit.UnitId or 'nil')) end
                                 local tCargo = oParentUnit:GetCargo()
@@ -3258,18 +3328,18 @@ function OnConstructed(oEngineer, oJustBuilt)
 
                         elseif EntityCategoryContains(M28UnitInfo.refCategoryEngineer, oEngineer.UnitId) then
                             --Clear any engineers trying to build this unit if we just built a building or experimental
-                            if not(bDontClearEngineer) and EntityCategoryContains(categories.STRUCTURE + categories.EXPERIMENTAL, oJustBuilt.UnitId) then
+                            if not(bDontClearEngineer) and EntityCategoryContains((_m28Cat and _m28Cat[47] or _m28InitCat and _m28InitCat()[47] or (categories.STRUCTURE + categories.EXPERIMENTAL)), oJustBuilt.UnitId) then
                                 M28Engineer.ClearEngineersBuildingUnit(oEngineer, oJustBuilt, true)
                             end
                         end
                     end
 
                     --Logic based on the type of unit built
-                    if EntityCategoryContains(M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway + M28UnitInfo.refCategoryMobileLandFactory + M28UnitInfo.refCategorySpecialFactory + M28UnitInfo.refCategoryMobileAircraftFactory + categories.EXTERNALFACTORYUNIT, oJustBuilt.UnitId) then
+                    if EntityCategoryContains((_m28Cat and _m28Cat[59] or _m28InitCat and _m28InitCat()[59] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway + M28UnitInfo.refCategoryMobileLandFactory + M28UnitInfo.refCategorySpecialFactory + M28UnitInfo.refCategoryMobileAircraftFactory + categories.EXTERNALFACTORYUNIT)), oJustBuilt.UnitId) then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': A factory has just been built so will get the next order for the factory') end
                         --If our team has a paragon then add a 66% chance we xfer the factory to the paragon owner
                         local oParagonBrainToTransferTo
-                        if (M28Orders.bDontConsiderCombinedArmy or oJustBuilt.M28Active) and M28Team.tTeamData[iTeam][M28Team.refbBuiltParagon] and not(aiBrain[M28Economy.refbBuiltParagon]) and math.random(1,3) < 3 and EntityCategoryContains(M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway - M28UnitInfo.refCategoryAllHQFactories, oJustBuilt.UnitId) then
+                        if (M28Orders.bDontConsiderCombinedArmy or oJustBuilt.M28Active) and M28Team.tTeamData[iTeam][M28Team.refbBuiltParagon] and not(aiBrain[M28Economy.refbBuiltParagon]) and math.random(1,3) < 3 and EntityCategoryContains((_m28Cat and _m28Cat[66] or _m28InitCat and _m28InitCat()[66] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway - M28UnitInfo.refCategoryAllHQFactories)), oJustBuilt.UnitId) then
                             local oParagonBrain
                             for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
                                 if oBrain[M28Economy.refbBuiltParagon] then oParagonBrainToTransferTo = oBrain break end
@@ -3287,7 +3357,7 @@ function OnConstructed(oEngineer, oJustBuilt)
                     elseif EntityCategoryContains(categories.STEALTH, oJustBuilt.UnitId) or (oJustBuilt:GetBlueprint().Intel.RadarStealth and oJustBuilt:GetBlueprint().General.OrderOverrides.RULEUTC_StealthToggle) then
                         --Make sure stealth is enabled
                         M28UnitInfo.EnableUnitStealth(oJustBuilt)
-                    elseif EntityCategoryContains(M28UnitInfo.refCategoryPower + M28UnitInfo.refCategoryT3Mex, oJustBuilt.UnitId) then
+                    elseif EntityCategoryContains((_m28Cat and _m28Cat[67] or _m28InitCat and _m28InitCat()[67] or (M28UnitInfo.refCategoryPower + M28UnitInfo.refCategoryT3Mex)), oJustBuilt.UnitId) then
                         --Consider gifting power and t3 mexes to a teammate if we have a paragon
                         local aiBrain = oJustBuilt:GetAIBrain()
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just built mex or pgen for brain '..aiBrain.Nickname..'; considering if we have paragon and (if so) will gift the unit, builtparagon='..tostring(aiBrain[M28Economy.refbBuiltParagon])..'; Brain type='..(aiBrain.BrainType or 'nil')..'; Brain gross mass='..aiBrain[M28Economy.refiGrossMassBaseIncome]..'; Gross E='..aiBrain[M28Economy.refiGrossEnergyBaseIncome]) end
@@ -3296,7 +3366,7 @@ function OnConstructed(oEngineer, oJustBuilt)
                             if M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] > 1 then
                                 for iBrain, oBrain in  M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
                                     if not(oBrain == oParagonBrain) and not(oBrain.M28IsDefeated) and oBrain[M28Economy.refiGrossMassBaseIncome] < 1000 then
-                                        ForkThread(M28Team.TransferUnitsToPlayer, { oJustBuilt }, oParagonBrain:GetArmyIndex(), false)
+                                        ForkThread(M28Team.TransferUnitsToPlayer, { oJustBuilt }, oBrain:GetArmyIndex(), false)
                                         break
                                     end
                                 end
@@ -3316,24 +3386,22 @@ function OnConstructed(oEngineer, oJustBuilt)
                     elseif M28Team.tTeamData[iTeam][M28Team.refbBuiltParagon] and (M28Orders.bDontConsiderCombinedArmy or oJustBuilt.M28Active) then
                         --Gift 66% of T3 engineers and SACUs built to paragon owner and all t1-t2 mexes
                         if not(aiBrain[M28Economy.refbBuiltParagon]) then
-                            if EntityCategoryContains(M28UnitInfo.refCategoryEngineer + categories.SUBCOMMANDER, oJustBuilt.UnitId) then
+                            if EntityCategoryContains((_m28Cat and _m28Cat[68] or _m28InitCat and _m28InitCat()[68] or (M28UnitInfo.refCategoryEngineer + categories.SUBCOMMANDER)), oJustBuilt.UnitId) then
                                 if math.random(1, 3) < 3 then
-                                    local oParagonBrain = oJustBuilt:GetAIBrain()
                                     if M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] > 1 then
-                                        for iBrain, oBrain in  M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
-                                            if not(oBrain == oParagonBrain) and not(oBrain.M28IsDefeated) and oBrain[M28Economy.refiGrossMassBaseIncome] < 1000 then
-                                                ForkThread(M28Team.TransferUnitsToPlayer, { oJustBuilt }, oParagonBrain:GetArmyIndex(), false)
+                                        for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
+                                            if oBrain[M28Economy.refbBuiltParagon] and not(oBrain == aiBrain) and not(oBrain.M28IsDefeated) then
+                                                ForkThread(M28Team.TransferUnitsToPlayer, { oJustBuilt }, oBrain:GetArmyIndex(), false)
                                                 break
                                             end
                                         end
                                     end
                                 end
-                            elseif EntityCategoryContains(M28UnitInfo.refCategoryT1Mex + M28UnitInfo.refCategoryT2Mex, oJustBuilt.UnitId) then
-                                local oParagonBrain = oJustBuilt:GetAIBrain()
+                            elseif EntityCategoryContains((_m28Cat and _m28Cat[69] or _m28InitCat and _m28InitCat()[69] or (M28UnitInfo.refCategoryT1Mex + M28UnitInfo.refCategoryT2Mex)), oJustBuilt.UnitId) then
                                 if M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] > 1 then
                                     for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
-                                        if not(oBrain == oParagonBrain) and not(oBrain.M28IsDefeated) and oBrain[M28Economy.refiGrossMassBaseIncome] < 1000 then
-                                            ForkThread(M28Team.TransferUnitsToPlayer, { oJustBuilt }, oParagonBrain:GetArmyIndex(), false)
+                                        if oBrain[M28Economy.refbBuiltParagon] and not(oBrain == aiBrain) and not(oBrain.M28IsDefeated) then
+                                            ForkThread(M28Team.TransferUnitsToPlayer, { oJustBuilt }, oBrain:GetArmyIndex(), false)
                                             break
                                         end
                                     end
@@ -3361,7 +3429,7 @@ function OnConstructed(oEngineer, oJustBuilt)
 
                     --Mobile land units - give a micro move order so they dont block the factory
                     if EntityCategoryContains(M28UnitInfo.refCategoryMobileLand, oJustBuilt.UnitId) then
-                        ForkThread(M28Micro.MoveAwayFromFactory, oJustBuilt, oEngineer)
+                        M28Micro.MoveAwayFromFactory(oJustBuilt, oEngineer)
                     end
 
                     --Unit cap - refresh if are within 25 of the cap since it isnt accurate if have current units
@@ -3438,7 +3506,6 @@ function OnConstructed(oEngineer, oJustBuilt)
                     M28Team.UpdateUpgradeTrackingOfUnit(oEngineer, true)
                 end
             end
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         end
     end
 end
@@ -3447,14 +3514,12 @@ function OnReclaimStarted(oEngineer, oReclaim)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnReclaimStarted'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if oEngineer[M28Orders.refiMoveAndBuildStuckCount] then oEngineer[M28Orders.refiMoveAndBuildStuckCount] = 0 end
         if M28UnitInfo.IsUnitValid(oReclaim) and oReclaim:GetFractionComplete() == 1 and oReclaim:GetAIBrain().M28AI and not(oEngineer:GetAIBrain().M28AI) and IsAlly(oReclaim:GetAIBrain():GetArmyIndex(), oEngineer:GetAIBrain():GetArmyIndex()) then
             if M28Orders.bDontConsiderCombinedArmy or oReclaim.M28Active then
                 M28Chat.SendUnitReclaimedMessage(oEngineer, oReclaim)
             end
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -3463,7 +3528,6 @@ function OnReclaimFinished(oEngineer, oReclaim)
         --Update the segment that the reclaim is at, or the engineer if hte reclaim doesnt have one
         local sFunctionRef = 'OnReclaimFinished'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oEngineer '..oEngineer.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineer)..' has just finished reclaiming, gametime='..GetGameTimeSeconds()) end
         if oReclaim and oReclaim.CachePosition then
@@ -3529,7 +3593,6 @@ function OnReclaimFinished(oEngineer, oReclaim)
             end
         end
 
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -3633,7 +3696,7 @@ function OnDetectedBy(oUnitDetected, iBrainIndex)
                 if not(oUnitDetected[M28UnitInfo.refbHaveSeenUnitByTeam]) then oUnitDetected[M28UnitInfo.refbHaveSeenUnitByTeam] = {} end
                 if aiBrain.M28Team and not(oUnitDetected[M28UnitInfo.refbHaveSeenUnitByTeam][aiBrain.M28Team]) then
                     oUnitDetected[M28UnitInfo.refbHaveSeenUnitByTeam][aiBrain.M28Team] = true
-                    if oUnitDetected[M28Air.refiTimeLastWantedPriorityAirScout] and EntityCategoryContains(M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategorySML, oUnitDetected.UnitId) then
+                    if oUnitDetected[M28Air.refiTimeLastWantedPriorityAirScout] and EntityCategoryContains((_m28Cat and _m28Cat[70] or _m28InitCat and _m28InitCat()[70] or (M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategorySML)), oUnitDetected.UnitId) then
                         if M28Utilities.IsTableEmpty(M28Team.tTeamData[aiBrain.M28Team][M28Team.subreftoFriendlyActiveM28Brains]) == false then
                             local tbAirSubteamConsidered = {}
                             for iBrain, oBrain in M28Team.tTeamData[aiBrain.M28Team][M28Team.subreftoFriendlyActiveM28Brains] do
@@ -3647,7 +3710,7 @@ function OnDetectedBy(oUnitDetected, iBrainIndex)
                     end
                 end
                 --Update highest enemy ground unti health
-                if M28Map.bFirstM28TeamHasBeenInitialised and M28UnitInfo.IsUnitValid(oUnitDetected) and EntityCategoryContains(M28UnitInfo.refCategoryLandCombat - categories.COMMAND - categories.SUBCOMMANDER - M28UnitInfo.refCategoryLandScout, oUnitDetected.UnitId) then
+                if M28Map.bFirstM28TeamHasBeenInitialised and M28UnitInfo.IsUnitValid(oUnitDetected) and EntityCategoryContains((_m28Cat and _m28Cat[71] or _m28InitCat and _m28InitCat()[71] or (M28UnitInfo.refCategoryLandCombat - categories.COMMAND - categories.SUBCOMMANDER - M28UnitInfo.refCategoryLandScout)), oUnitDetected.UnitId) then
                     local iCurShield, iMaxShield = M28UnitInfo.GetCurrentAndMaximumShield(oUnitDetected)
                     local iMaxHealth = oUnitDetected:GetMaxHealth() + iMaxShield
                     if iMaxHealth > (M28Team.tTeamData[aiBrain.M28Team][M28Team.refiEnemyHighestMobileLandHealth] or 0) and M28Map.bWaterZoneInitialCreation then
@@ -3673,22 +3736,17 @@ function OnCreate(oUnit, bIgnoreMapSetup)
 
             local sFunctionRef = 'OnCreate'
             local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code at time'..GetGameTimeSeconds()..'; oUnit[M28OnCrRn]='..tostring(oUnit['M28OnCrRn'] or false)..'; M28Map.bWaterZoneInitialCreation='..tostring(M28Map.bWaterZoneInitialCreation or false)..'; Unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; M28Map.bWaterZoneInitialCreation='..tostring(M28Map.bWaterZoneInitialCreation)..'; Unit brain='..oUnit:GetAIBrain().Nickname..'; Is civliain brain='..tostring(M28Conditions.IsCivilianBrain(oUnit:GetAIBrain()))..'; Unit fraction complete='..oUnit:GetFractionComplete()..'; Unit state='..M28UnitInfo.GetUnitState(oUnit)..'; UnitID='..(oUnit.UnitId or 'nil')..'; Parent='..(oUnit.Parent.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnit.Parent) or 'nil')) end
             if (not(M28Map.bMapLandSetupComplete) or not(M28Map.bWaterZoneInitialCreation)) and not(bIgnoreMapSetup) then --Start of game ACU creation happens before we have setup the map
                 while not(M28Map.bMapLandSetupComplete) or not(M28Map.bWaterZoneInitialCreation) do
-                    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                     WaitTicks(1)
-                    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                     if GetGameTimeSeconds() >= 5 and M28Map.bMapLandSetupComplete and (GetGameTimeSeconds() >= 6 or M28Utilities.bFAFActive) then
                         M28Utilities.ErrorHandler('Water zone initial creation still not done, will stop waiting now')
                         break
                     end
                 end
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 WaitTicks(1)
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                 if M28UnitInfo.IsUnitValid(oUnit) then OnCreate(oUnit, true) end
             else
                 M28Profiler.IncrementPerformanceCounter('CreationAdmitted')
@@ -3735,7 +3793,11 @@ function OnCreate(oUnit, bIgnoreMapSetup)
                         M28UnitInfo.UpdateUnitCombatMassRatingForUpgrades(oUnit) --Will check if unit has enhancements as part of this
                         if oUnit:GetAIBrain().CheatEnabled then ForkThread(M28UnitInfo.FixUnitResourceCheatModifiers, oUnit) end
                     elseif oUnit:GetAIBrain().CheatEnabled and (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive or (not(tonumber(ScenarioInfo.Options.M28OvwR or tostring(0)) == 0) and ScenarioInfo.Options.M28OvwT)) then
-                        ForkThread(M28UnitInfo.FixUnitResourceCheatModifiers, oUnit)
+                        local oUnitBP = __blueprints[oUnit.UnitId]
+                        local tUnitEco = oUnitBP and oUnitBP.Economy
+                        if (tUnitEco and ((tUnitEco.ProductionPerSecondMass or 0) > 0 or (tUnitEco.ProductionPerSecondEnergy or 0) > 0 or (tUnitEco.BuildRate or 0) > 0)) or (oUnitBP and oUnitBP.Enhancements) then
+                            ForkThread(M28UnitInfo.FixUnitResourceCheatModifiers, oUnit)
+                        end
                     end
 
                     --Hydro resource locations
@@ -3781,7 +3843,7 @@ function OnCreate(oUnit, bIgnoreMapSetup)
                             end
                         elseif EntityCategoryContains(M28UnitInfo.refCategorySonar, oUnit.UnitId) then
                             M28Navy.UpdateZoneIntelForSonar(oUnit)
-                        elseif EntityCategoryContains(categories.EXPERIMENTAL * categories.MASSFABRICATION, oUnit.UnitId) then
+                        elseif EntityCategoryContains((_m28Cat and _m28Cat[39] or _m28InitCat and _m28InitCat()[39] or (categories.EXPERIMENTAL * categories.MASSFABRICATION)), oUnit.UnitId) then
                             if M28Utilities.bLoudModActive or M28Utilities.bQuietModActive then
                                 ForkThread(M28Building.RecordExperimentalResourceGen, oUnit)
                             end
@@ -3801,7 +3863,7 @@ function OnCreate(oUnit, bIgnoreMapSetup)
                             M28Land.TrackWallSegment(oUnit, true)
                         end
                         --Below in case capturedunits function doesnt trigger for a unit transferred toa nother player - so we can track upgrade count (mainly intended to track upgrades on SACUs, for which shield SACUs is the main logic dependent on it)
-                        local iUpgradeableUnitsCategory = categories.COMMAND + categories.SUBCOMMANDER
+                        local iUpgradeableUnitsCategory = (_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (categories.COMMAND + categories.SUBCOMMANDER))
                         if M28Utilities.bQuietModActive or M28Utilities.bLoudModActive then iUpgradeableUnitsCategory = iUpgradeableUnitsCategory + M28UnitInfo.refCategoryFactory * categories.TECH3 end --LOUD and quiet allow factories to upgrade
                         if EntityCategoryContains(iUpgradeableUnitsCategory, oUnit.UnitId) then M28ACU.UpdateUnitUpgradeCountTrackingIfNotSet(oUnit) end
                         if EntityCategoryContains(M28UnitInfo.refCategoryMex, oUnit.UnitId) then
@@ -3886,15 +3948,15 @@ function OnCreate(oUnit, bIgnoreMapSetup)
 
                         --Cover units transferred to us or cheated in or presumably that we have captured - will leave outside the OnCreate flag above in case the oncreate variable transfers over when a unit is captured/gifted
                         --First handle units that are important enough we have logic for while they are part-constructed
-                        if oUnit:GetFractionComplete() >= 0.1 and not(oUnit[M28UnitInfo.refbConstructionStart]) and EntityCategoryContains(M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre + M28UnitInfo.refCategoryFixedShield, oUnit.UnitId) then
+                        if oUnit:GetFractionComplete() >= 0.1 and not(oUnit[M28UnitInfo.refbConstructionStart]) and EntityCategoryContains((_m28Cat and _m28Cat[72] or _m28InitCat and _m28InitCat()[72] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre + M28UnitInfo.refCategoryFixedShield)), oUnit.UnitId) then
                             --Gameender/t3 arti and fixed shields and SMD - consider shielding/game ender template usage
-                            if not(oUnit[M28UnitInfo.refbConstructionStart]) and EntityCategoryContains(M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre + M28UnitInfo.refCategoryFixedShield + M28UnitInfo.refCategorySMD + M28UnitInfo.refCategoryGroundAA * categories.TECH3 + M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryPD - categories.FACTORY - categories.EXTERNALFACTORYUNIT - categories.TECH1, oUnit.UnitId) then
+                            if not(oUnit[M28UnitInfo.refbConstructionStart]) and EntityCategoryContains((_m28Cat and _m28Cat[73] or _m28InitCat and _m28InitCat()[73] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre + M28UnitInfo.refCategoryFixedShield + M28UnitInfo.refCategorySMD + M28UnitInfo.refCategoryGroundAA * categories.TECH3 + M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryPD - categories.FACTORY - categories.EXTERNALFACTORYUNIT - categories.TECH1)), oUnit.UnitId) then
                                 --Work out if we are already in a special game ender template area
                                 if not(oUnit[M28Building.reftArtiTemplateRefs]) then
                                     local tLZData, tLZTeamData = M28Map.GetLandOrWaterZoneData(oUnit:GetPosition(), true, oUnit:GetAIBrain().M28Team)
                                     if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftActiveGameEnderTemplates]) == false then
                                         local bLikelyInTemplatePosition = false
-                                        local bArti = EntityCategoryContains(M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre, oUnit.UnitId)
+                                        local bArti = EntityCategoryContains((_m28Cat and _m28Cat[74] or _m28InitCat and _m28InitCat()[74] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre)), oUnit.UnitId)
                                         for iTemplate, tSubtable in tLZTeamData[M28Map.reftActiveGameEnderTemplates] do
                                             if bArti then
                                                 if M28Utilities.IsTableEmpty(tSubtable[M28Map.subrefGEArtiLocations]) == false then
@@ -3951,7 +4013,7 @@ function OnCreate(oUnit, bIgnoreMapSetup)
                                                     tLZTeamData[M28Map.reftActiveGameEnderTemplates][iTemplate][M28Map.subrefGESMDUnit] = oUnit
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Recorded SMD as being in arti template location, SMD Unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iPlateau='..iPlateau..'; iLandZone='..iLandZone..'; iTemplate='..iTemplate..'; Time='..GetGameTimeSeconds()) end
                                                 end
-                                            elseif EntityCategoryContains(M28UnitInfo.refCategoryGroundAA + M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryPD, oUnit.UnitId) then
+                                            elseif EntityCategoryContains((_m28Cat and _m28Cat[36] or _m28InitCat and _m28InitCat()[36] or (M28UnitInfo.refCategoryGroundAA + M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryPD)), oUnit.UnitId) then
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will add unit to table of defences for this reference') end
                                                 local iPlateau, iLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(oUnit:GetPosition())
                                                 oUnit[M28Building.reftArtiTemplateRefs] = {iPlateau, iLandZone, iTemplate}
@@ -3962,7 +4024,7 @@ function OnCreate(oUnit, bIgnoreMapSetup)
                                         end
                                     end
                                     --Special shielding and air defence logic
-                                    if not(oUnit[M28Building.reftArtiTemplateRefs]) and EntityCategoryContains(M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti, oUnit.UnitId) then
+                                    if not(oUnit[M28Building.reftArtiTemplateRefs]) and EntityCategoryContains((_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti)), oUnit.UnitId) then
                                         M28Building.ReserveLocationsForGameEnder(oUnit)
                                         M28Air.AddPriorityAirDefenceTarget(oUnit)
                                     end
@@ -3982,7 +4044,7 @@ function OnCreate(oUnit, bIgnoreMapSetup)
 
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering special logic for units created via cheat or transfer, fraction complete='..oUnit:GetFractionComplete()) end
                         if oUnit:GetFractionComplete() == 1 then
-                            if EntityCategoryContains(M28UnitInfo.refCategorySML + M28UnitInfo.refCategoryTML, oUnit.UnitId) then
+                            if EntityCategoryContains((_m28Cat and _m28Cat[75] or _m28InitCat and _m28InitCat()[75] or (M28UnitInfo.refCategorySML + M28UnitInfo.refCategoryTML)), oUnit.UnitId) then
                                 --put here as extra redundancy since the 'unpause unit on transfer' code which has something similar didnt fix an issue with a loaded yolona being transferred not then firing
                                 --LOG('Forked consideration of launching missile Delay5')
                                 ForkThread(M28Building.DelayedConsiderLaunchingMissile, oUnit, 15, true)
@@ -4004,7 +4066,7 @@ function OnCreate(oUnit, bIgnoreMapSetup)
                             elseif EntityCategoryContains(M28UnitInfo.refCategoryMassStorage, oUnit.UnitId) and not(oUnit.M28OnConstructionCalled) then
                                 M28Building.ConsiderGiftingMassStorageToNearbyMexOwner(oUnit)
                                 --Campaign specific - expand core zones for campaign AI
-                            elseif EntityCategoryContains(M28UnitInfo.refCategoryLandHQ + M28UnitInfo.refCategoryAirHQ + categories.COMMAND, oUnit.UnitId) and M28Map.bIsCampaignMap and oUnit:GetAIBrain().CampaignAI then
+                            elseif EntityCategoryContains((_m28Cat and _m28Cat[76] or _m28InitCat and _m28InitCat()[76] or (M28UnitInfo.refCategoryLandHQ + M28UnitInfo.refCategoryAirHQ + categories.COMMAND)), oUnit.UnitId) and M28Map.bIsCampaignMap and oUnit:GetAIBrain().CampaignAI then
                                 local tLZData, tLZTeamData = M28Map.GetLandOrWaterZoneData(oUnit:GetPosition(), true, oUnit:GetAIBrain().M28Team)
                                 tLZTeamData[M28Map.subrefbCoreBaseOverride] = true
                                 if bDebugMessages == true then
@@ -4042,7 +4104,7 @@ function OnCreate(oUnit, bIgnoreMapSetup)
                         end
                         --General logic that want to make sure runs on M28 units even if theyre not constructed yet or to ensure we cover scenarios where we are gifted units
                         local aiBrain = oUnit:GetAIBrain()
-                        if EntityCategoryContains(M28UnitInfo.refCategoryExperimentalLevel - M28UnitInfo.refCategorySatellite, oUnit.UnitId) then
+                        if EntityCategoryContains((_m28Cat and _m28Cat[77] or _m28InitCat and _m28InitCat()[77] or (M28UnitInfo.refCategoryExperimentalLevel - M28UnitInfo.refCategorySatellite)), oUnit.UnitId) then
                             M28Air.AddPriorityAirDefenceTarget(oUnit)
                             if EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oUnit.UnitId) then
                                 M28UnitInfo.SetUnitWeaponTargetPriorities(oUnit, M28UnitInfo.refWeaponPriorityFatboy, true)
@@ -4051,7 +4113,7 @@ function OnCreate(oUnit, bIgnoreMapSetup)
                                 M28UnitInfo.SetUnitWeaponTargetPriorities(oUnit, M28UnitInfo.refWeaponPriorityMegalith, true)
                             end
                             --Track priority units for mobile stealth (want to consider stealthing even if under construction, hence do at this stage)
-                            if M28Map.iMapSize >= 500 and EntityCategoryContains(M28UnitInfo.refCategoryLandExperimental - categories.STEALTHFIELD - categories.url0402, oUnit.UnitId) then
+                            if M28Map.iMapSize >= 500 and EntityCategoryContains((_m28Cat and _m28Cat[78] or _m28InitCat and _m28InitCat()[78] or (M28UnitInfo.refCategoryLandExperimental - categories.STEALTHFIELD - categories.url0402)), oUnit.UnitId) then
                                 --Want to build mobile stealth if we have cybran on the team
                                 local iLandSubteam = oUnit:GetAIBrain().M28LandSubteam
                                 if (M28Team.tLandSubteamData[iLandSubteam][M28Team.subrefFactoriesByTypeFactionAndTech][M28Factory.refiFactoryTypeLand][M28UnitInfo.refFactionCybran][3] or 0) > 0 or (M28Team.tLandSubteamData[iLandSubteam][M28Team.subrefFactoriesByTypeFactionAndTech][M28Factory.refiFactoryTypeLand][M28UnitInfo.refFactionCybran][2] or 0) > 0 then
@@ -4085,7 +4147,7 @@ function OnCreate(oUnit, bIgnoreMapSetup)
                             oUnit[M28UnitInfo.refbUsingDefaultWeaponPriority] = true
                         elseif EntityCategoryContains(M28UnitInfo.refCategoryDestroyer, oUnit.UnitId) then
                             M28UnitInfo.SetUnitWeaponTargetPriorities(oUnit, M28UnitInfo.refWeaponPriorityDestroyer, true)
-                        elseif EntityCategoryContains(M28UnitInfo.refCategoryMissileShip + M28UnitInfo.refCategoryCruiser, oUnit.UnitId) then
+                        elseif EntityCategoryContains((_m28Cat and _m28Cat[79] or _m28InitCat and _m28InitCat()[79] or (M28UnitInfo.refCategoryMissileShip + M28UnitInfo.refCategoryCruiser)), oUnit.UnitId) then
                             M28UnitInfo.SetUnitWeaponTargetPriorities(oUnit, M28UnitInfo.refWeaponPriorityMissileShip, true)
                         elseif EntityCategoryContains(M28UnitInfo.refCategoryBattleship, oUnit.UnitId) then
                             M28UnitInfo.SetUnitWeaponTargetPriorities(oUnit, M28UnitInfo.refWeaponPriorityBattleShip, true)
@@ -4111,14 +4173,14 @@ function OnCreate(oUnit, bIgnoreMapSetup)
                             M28UnitInfo.SetUnitWeaponTargetPriorities(oUnit, M28UnitInfo.refWeaponPrioritySub, false) --Dont want to check if can attack ground
 
                             --1st T3 Engineer - check building construction options
-                        elseif M28UnitInfo.GetUnitLifetimeCount(oUnit) == 1 and EntityCategoryContains(M28UnitInfo.refCategoryEngineer * categories.TECH3, oUnit.UnitId) then
+                        elseif M28UnitInfo.GetUnitLifetimeCount(oUnit) == 1 and EntityCategoryContains((_m28Cat and _m28Cat[56] or _m28InitCat and _m28InitCat()[56] or (M28UnitInfo.refCategoryEngineer * categories.TECH3)), oUnit.UnitId) then
                             M28Building.AssessT3EngineerConstructionOptions(oUnit)
                         end
 
 
                             --Non-weapon priority logic
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is this an external factory='..tostring(EntityCategoryContains(categories.EXTERNALFACTORYUNIT, oUnit.UnitId))..'; Is this an aircraft factory='..tostring(EntityCategoryContains(M28UnitInfo.refCategoryMobileAircraftFactory, oUnit.UnitId))..'; Is it a special factory='..tostring(EntityCategoryContains(M28UnitInfo.refCategorySpecialFactory, oUnit.UnitId))) end
-                        if EntityCategoryContains(M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway + M28UnitInfo.refCategoryMobileLandFactory + M28UnitInfo.refCategorySpecialFactory + M28UnitInfo.refCategoryMobileAircraftFactory + categories.EXTERNALFACTORYUNIT, oUnit.UnitId) then
+                        if EntityCategoryContains((_m28Cat and _m28Cat[59] or _m28InitCat and _m28InitCat()[59] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway + M28UnitInfo.refCategoryMobileLandFactory + M28UnitInfo.refCategorySpecialFactory + M28UnitInfo.refCategoryMobileAircraftFactory + categories.EXTERNALFACTORYUNIT)), oUnit.UnitId) then
                         --If have been gifted factory or created via cheat then want to start building something
                             oUnit[M28Factory.refiTotalBuildCount] = 0
                             oUnit[M28Factory.refiBuildCountByBlueprint] = {}
@@ -4149,15 +4211,11 @@ end
 function OnCreateBrain(aiBrain, planName, bIsHuman)
     local sFunctionRef = 'OnCreateBrain'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
-    if M28Utilities.bSteamActive then import('/mods/M28AI/lua/AI/Steam/SteamCompatibility.lua').OtherSteamCompatibilityInformation() end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': aiBrain has just been created at time '..GetGameTimeSeconds()..'; Brain nickname='..(aiBrain.Nickname or 'nil')..'; Has setup been run='..tostring(aiBrain['M28BrainSetupRun'] or false)..'; Brain type='..(aiBrain.BrainType or 'nil')..'; M28Team (if brain setup)='..(aiBrain.M28Team or 'nil')..'; aiBrain.Civilian='..tostring(aiBrain.Civilian or false)..'; .M28AI='..tostring(aiBrain.M28AI or false)..'; .M27AI='..tostring(aiBrain.M27AI or false)..'; M28Overseer.iTimeOfLatestBrainToCheckForM28Logic='..(M28Overseer.iTimeOfLatestBrainToCheckForM28Logic or 'nil')..'; brain current plan first 6 chars='..string.sub(aiBrain.CurrentPlan or 'nil', 1, 6)..'; Army index='..aiBrain:GetArmyIndex()..';  ScenarioInfo.ArmySetup='..reprs( ScenarioInfo.ArmySetup)..'; reprs for player2='..reprs(ScenarioInfo.ArmySetup['Player2'])) end
     if M28Overseer.iTimeOfLatestBrainToCheckForM28Logic >= 0 then
         while GetGameTimeSeconds() < M28Overseer.iTimeOfLatestBrainToCheckForM28Logic + 1 do
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             WaitTicks(1)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished waiting for M28Overseer.iTimeOfLatestBrainToCheckForM28Logic (if applicable), Brain='..(aiBrain.Nickname or 'nil')..'; .M28AI='..tostring(aiBrain.M28AI or false)) end
@@ -4178,26 +4236,20 @@ function OnCreateBrain(aiBrain, planName, bIsHuman)
         aiBrain['M28BrainSetupRun'] = true
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': First time running OnCreateBrain for brain '..(aiBrain.Nickname or 'nil')..'; reprs='..reprs(aiBrain)..'; Brain name='..aiBrain.Name) end
         if not(M28Utilities.bM28AIInGame) then
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             WaitTicks(1)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         end
         if M28Utilities.bM28AIInGame then
 
             while (not(M28Overseer.bBeginSessionTriggered) and GetGameTimeSeconds() < 4) do
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bBeginSessionTriggered not true yet, GameTime='..GetGameTimeSeconds()..'; will wait 1 tick; aiBrain='..aiBrain.Nickname) end
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 WaitTicks(1)
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
             end
             --Make sure we have checked if this is a scenario map (run for each AI to be safe since minimal load and ensures this happens ahead of any other M28 code)
             M28Overseer.CheckIfScenarioMap()
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': M28Map.bIsCampaignMap='..tostring(M28Map.bIsCampaignMap or false)) end
 
             --Logic to run for all brains
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             M28Map.RecordBrainStartPoint(aiBrain)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
             if bIsHuman then
                 LOG('Human player brain '..aiBrain.Nickname..' created; Index='..aiBrain:GetArmyIndex()..'; start position='..repru(M28Map.PlayerStartPoints[aiBrain:GetArmyIndex()]))
@@ -4236,7 +4288,6 @@ function OnCreateBrain(aiBrain, planName, bIsHuman)
     elseif aiBrain.M28AI and aiBrain.M27AI then
         aiBrain.M28AI = false
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function OnMissileImpactTerrain(self, target, position)
@@ -4248,7 +4299,6 @@ function OnMissileImpactTerrain(self, target, position)
         if M28UnitInfo.IsUnitValid(self) and self:GetAIBrain().M28AI then
             local sFunctionRef = 'OnMissileImpactTerrain'
             local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
             local tLastOrder = self[M28Orders.reftiLastOrders][self[M28Orders.refiOrderCount]]
 
@@ -4286,7 +4336,6 @@ function OnMissileImpactTerrain(self, target, position)
                     end
                 end
             end
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         end
     end
 end
@@ -4309,7 +4358,6 @@ function OnPlayableAreaChange(rect, voFlag)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnPlayableAreaChange'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Playable area change detected, rect='..repru(rect)..'; voFlag='..reprs(voFlag)..'; Time='..GetGameTimeSeconds()..'; bIsCampaignMap='..tostring(M28Map.bIsCampaignMap or false)) end
         local ScenarioUtils = import("/lua/sim/scenarioutilities.lua")
         if type(rect) == 'string' then
@@ -4330,7 +4378,6 @@ function OnPlayableAreaChange(rect, voFlag)
             --Update location of nearest friendly base (intended to help if we are applying M28AI to hostile AI)
             ForkThread(M28Map.RefreshCampaignStartPositionsAfterDelay, 5)
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -4339,7 +4386,6 @@ function CaptureTriggerAdded(FunctionForOldUnit, FunctionForNewUnit, oUnit)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'CaptureTriggerAdded'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if M28Utilities.bM28AIInGame and M28Map.bIsCampaignMap then
             oUnit[M28UnitInfo.refbCampaignTriggerAdded] = true
             if not(EntityCategoryContains(categories.MOBILE, oUnit.UnitId)) then
@@ -4361,7 +4407,6 @@ function CaptureTriggerAdded(FunctionForOldUnit, FunctionForNewUnit, oUnit)
             end
             oUnit[M28UnitInfo.refbCampaignTriggerAdded] = true
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -4380,14 +4425,11 @@ function ObjectiveAdded(oObjective, Type, Complete, Title, Description, ActionIm
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'ObjectiveAdded'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code at time '..GetGameTimeSeconds()..'; if map setup not complete then will wait for it to be complete') end
         --Wait until map setup complete
         while not(M28Map.bMapLandSetupComplete) or not(M28Map.bWaterZoneInitialCreation) do
             if GetGameTimeSeconds() >= 10 then break end
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             WaitSeconds(1)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         end
 
 
@@ -4454,7 +4496,7 @@ function ObjectiveAdded(oObjective, Type, Complete, Title, Description, ActionIm
                                 M28Team.AssignUnitToLandZoneOrPond(oFirstM28Brain, oUnit, nil, nil, true)
                                 --Track air experimentals as special targets
 
-                                if EntityCategoryContains(M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL, oUnit.UnitId) then
+                                if EntityCategoryContains((_m28Cat and _m28Cat[80] or _m28InitCat and _m28InitCat()[80] or (M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL)), oUnit.UnitId) then
                                     local bAlreadyIncluded = false
                                     if not(M28Team.tTeamData[iTeam][M28Team.reftoEnemyExperimentalAirObjectives]) then M28Team.tTeamData[iTeam][M28Team.reftoEnemyExperimentalAirObjectives] = {}
                                     else
@@ -4615,7 +4657,6 @@ function ObjectiveAdded(oObjective, Type, Complete, Title, Description, ActionIm
 
         ForkThread(M28Overseer.UpdateMaxUnitCapForRelevantBrains)
 
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -4625,14 +4666,11 @@ function ReclaimTargetObjectiveAdded(Type, Complete, Title, Description, Target)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'ReclaimTargetObjectiveAdded'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code at time '..GetGameTimeSeconds()..'; if map setup not complete then will wait for it to be complete') end
         --Wait until map setup complete
         while not(M28Map.bMapLandSetupComplete) or not(M28Map.bWaterZoneInitialCreation) do
             if GetGameTimeSeconds() >= 10 then break end
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             WaitSeconds(1)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         end
 
 
@@ -4672,7 +4710,6 @@ function ReclaimTargetObjectiveAdded(Type, Complete, Title, Description, Target)
                 end
             end
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -4682,7 +4719,6 @@ function OnMissileIntercepted(oLauncher, target, oTMD, position, oProjectile)
         if not(oLauncher.Dead) and M28UnitInfo.IsUnitValid(oTMD) and not(oLauncher:GetAIBrain().M28Team == oTMD:GetAIBrain().M28Team) then
             local sFunctionRef = 'OnMissileIntercepted'
             local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
             local oLauncherBrain = oLauncher:GetAIBrain()
 
             --MML - record time that were last intercepted if dealing with non-aeo TMD (used to build more MML) for both the MML and the TMD land zones
@@ -4780,7 +4816,6 @@ function OnMissileIntercepted(oLauncher, target, oTMD, position, oProjectile)
                     end
                 end
             end
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         end
     end
 
@@ -4791,12 +4826,11 @@ function DelayedUnpauseOfTransferredUnits(toCapturedUnits, iArmyIndex)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'DelayedUnpauseOfTransferredUnits'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
         local iCapturedUnitCount
         local aiBrain
-        local tFactoriesAndMexes = EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryMex, toCapturedUnits)
+        local tFactoriesAndMexes = EntityCategoryFilterDown((_m28Cat and _m28Cat[21] or _m28InitCat and _m28InitCat()[21] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryMex)), toCapturedUnits)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, is tFactoriesAndMexes empty='..tostring(M28Utilities.IsTableEmpty(tFactoriesAndMexes))..'; iArmyIndex='..iArmyIndex..'; Time='..GetGameTimeSeconds()) end
         if M28Utilities.IsTableEmpty(tFactoriesAndMexes) == false then
             for iBrain, oBrain in ArmyBrains do
@@ -4859,7 +4893,7 @@ function DelayedUnpauseOfTransferredUnits(toCapturedUnits, iArmyIndex)
                     end
                 end
                 --Track upgrade count on SACUs and ACUs
-                local iUpgradeableUnitsCategory = categories.COMMAND + categories.SUBCOMMANDER
+                local iUpgradeableUnitsCategory = (_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (categories.COMMAND + categories.SUBCOMMANDER))
                 --LOUD and quiet allow factories to upgrade
                 if M28Utilities.bQuietModActive or M28Utilities.bLoudModActive then iUpgradeableUnitsCategory = iUpgradeableUnitsCategory + M28UnitInfo.refCategoryFactory * categories.TECH3 end
                 local tUpgradableUnits = EntityCategoryFilterDown(iUpgradeableUnitsCategory, toCapturedUnits)
@@ -4875,9 +4909,7 @@ function DelayedUnpauseOfTransferredUnits(toCapturedUnits, iArmyIndex)
             oUnit[M28UnitInfo.refbTransferredUnit] = true
         end
         ForkThread(M28Overseer.DelayedUnpauseOfUnits,toCapturedUnits, 1)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         WaitSeconds(1) --tried 1 tick but it didnt help
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         --[[for iUnit, oUnit in toCapturedUnits do --covered via DelayedUnpauseOfUnits now
             if M28UnitInfo.IsUnitValid(oUnit) then
                 M28UnitInfo.PauseOrUnpauseEnergyUsage(oUnit, false)
@@ -4886,7 +4918,6 @@ function DelayedUnpauseOfTransferredUnits(toCapturedUnits, iArmyIndex)
         if aiBrain and iCapturedUnitCount then
             aiBrain[M28Overseer.reftoTransferredUnitMexesAndFactoriesByCount][iCapturedUnitCount] = nil
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -4895,7 +4926,6 @@ function OnCaptured(toCapturedUnits, iArmyIndex, bCaptured)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnCaptured'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code at time'..GetGameTimeSeconds()..', is toCapturedUnits empty='..tostring(M28Utilities.IsTableEmpty(toCapturedUnits))..'; Army='..reprs(iArmyIndex)..'; Captured='..reprs(bCaptured)) end
         if M28Utilities.bM28AIInGame then
             if bCaptured and M28Utilities.IsTableEmpty(toCapturedUnits) == false then
@@ -4970,7 +5000,6 @@ function OnCaptured(toCapturedUnits, iArmyIndex, bCaptured)
                 end
             end
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -4978,7 +5007,6 @@ function ScenarioPlatoonCreated(oPlatoon, strArmy, strGroup, formation, tblNode,
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'ScenarioPlatoonCreated'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Scenario platoon created') end
         local tPlatoonUnits = oPlatoon:GetPlatoonUnits()
 
@@ -4990,7 +5018,6 @@ function ScenarioPlatoonCreated(oPlatoon, strArmy, strGroup, formation, tblNode,
                 end
             end
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -4998,7 +5025,6 @@ function OnTeleportComplete(self, teleporter, location, orientation)
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnTeleportComplete'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         self[M28UnitInfo.reftActiveTeleportLocation] = nil
         --if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'OnTeleportComplete - self='..reprs(self)..'; teleporter='..reprs(teleporter)..'; location='..reprs(location)) end
         if self:GetAIBrain().M28AI and self[M28ACU.refbACUHasTeleport] then
@@ -5028,7 +5054,6 @@ function OnTeleportComplete(self, teleporter, location, orientation)
             end
         end
 
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -5038,7 +5063,6 @@ function OnStartTeleport(self, teleporter, locationorbp, orientationorlocation, 
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnStartTeleport'
         local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         local location
         if M28Utilities.bLoudModActive or M28Utilities.bQuietModActive then location = orientationorlocation
         else location = locationorbp
@@ -5060,7 +5084,6 @@ function OnStartTeleport(self, teleporter, locationorbp, orientationorlocation, 
             end
         end
 
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     end
 end
 
@@ -5108,7 +5131,6 @@ end
 function PingCreated(data)
     local sFunctionRef = 'PingCreated'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'Ping created, reprs='..reprs(data)..'; Is this a marker='..tostring(data.Type == 'Marker')) end
     local bEngiMarkerPing = false
@@ -5203,7 +5225,6 @@ function OnImpactTerrain(oProjectile, targetType, targetEntity, tProjectilePosit
         if EntityCategoryContains(M28UnitInfo.refCategoryFixedT2Arti, oLauncher.UnitId) then
             local sFunctionRef = 'OnImpactTerrain'
             local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEvents, sFunctionRef)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
             --Is our shot far from our target?
             local tLastOrder = oLauncher[M28Orders.reftiLastOrders][1] --Since we add a delay on t2 arti before giving it a new order (with onweaponfired) hopefully this will be accurate
@@ -5238,7 +5259,6 @@ function OnImpactTerrain(oProjectile, targetType, targetEntity, tProjectilePosit
                     end
                 end
             end
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         end
     end
 end
