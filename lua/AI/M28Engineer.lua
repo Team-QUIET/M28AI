@@ -25,6 +25,182 @@ local M28Chat = import('/mods/M28AI/lua/AI/M28Chat.lua')
 local M28Micro = import('/mods/M28AI/lua/AI/M28Micro.lua')
 local M28Intel = import('/mods/M28AI/lua/AI/M28Intel.lua')
 
+_m28Cat = false
+function _m28InitCat()
+    if not(categories) then return nil end
+    local t = {
+        [15] = categories.MOBILE * categories.LAND,
+        [31] = categories.BOMBER * categories.EXPERIMENTAL,
+        [76] = categories.MASSFABRICATION * categories.EXPERIMENTAL,
+        [89] = categories.UEF * categories.SUBCOMMANDER,
+        [91] = categories.ENGINEER * categories.TECH3 + categories.SUBCOMMANDER,
+        [92] = categories.UEF * categories.TECH3,
+        [93] = categories.AEON * categories.TECH3,
+        [94] = categories.CYBRAN * categories.TECH3,
+        [95] = categories.SERAPHIM * categories.TECH3,
+        [97] = (categories.UEF + categories.SERAPHIM) * categories.TECH3,
+        [111] = categories.STRUCTURE * (categories.ARTILLERY * (categories.TECH2 + categories.TECH3) + categories.DIRECTFIRE * (categories.TECH2 + categories.TECH3) + categories.INDIRECTFIRE * (categories.TECH2 + categories.TECH3)),
+        [123] = categories.TECH3 + categories.EXPERIMENTAL,
+        [128] = categories.UEF + categories.SERAPHIM,
+        [141] = categories.TECH3 - categories.STRUCTURE,
+    }
+    if M28UnitInfo and rawget(M28UnitInfo, 'bRefCategoriesReady') then
+        t[1] = M28UnitInfo.refCategoryPower - M28UnitInfo.refCategoryHydro
+        t[2] = M28UnitInfo.refCategoryEngineer + categories.COMMAND
+        t[3] = M28UnitInfo.refCategoryT2Power + M28UnitInfo.refCategoryT3Power
+        t[4] = M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro
+        t[5] = M28UnitInfo.refCategoryEngineer - categories.SUBCOMMANDER
+        t[6] = M28UnitInfo.refCategoryExperimentalLevel - categories.TRANSPORTATION - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.STRUCTURE * categories.ANTIAIR - categories.TRANSPORTFOCUS - categories.NAVAL - M28UnitInfo.refCategoryPD - categories.FACTORY * categories.GATE - categories.STRUCTURE * categories.COUNTERINTELLIGENCE
+        t[7] = M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryFixedT3Arti
+        t[8] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryFixedT3BarrageArti
+        t[9] = M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro + M28UnitInfo.refCategoryMassStorage
+        t[10] = M28UnitInfo.refCategoryPower - categories.TECH1
+        t[11] = M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE
+        t[12] = M28UnitInfo.refCategoryFixedShield * categories.TECH3
+        t[13] = M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryFixedShield
+        t[14] = M28UnitInfo.refCategorySMD + M28UnitInfo.refCategoryFixedShield + M28UnitInfo.refCategoryTMD
+        t[16] = M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway
+        t[17] = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre
+        t[18] = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti
+        t[19] = M28UnitInfo.refCategoryExperimentalLevel - categories.NAVAL
+        t[20] = M28UnitInfo.refCategoryLandCombat - categories.TECH1
+        t[21] = M28UnitInfo.refCategoryPD * categories.EXPERIMENTAL
+        t[22] = M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+        t[23] = (M28UnitInfo.refCategoryBomber + M28UnitInfo.refCategoryGunship) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+        t[24] = M28UnitInfo.refCategoryStructureAA * categories.EXPERIMENTAL
+        t[25] = M28UnitInfo.refCategorySML * categories.EXPERIMENTAL
+        t[26] = M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL
+        t[27] = M28UnitInfo.refCategorySML - categories.EXPERIMENTAL
+        t[28] = (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.STRUCTURE - categories.TRANSPORTFOCUS
+        t[29] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre
+        t[30] = M28UnitInfo.refCategoryFixedShield * categories.EXPERIMENTAL
+        t[32] = M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL
+        t[33] = (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryCzar) * categories.EXPERIMENTAL
+        t[34] = M28UnitInfo.refCategoryBomber * categories.BOMBER
+        t[35] = M28UnitInfo.refCategoryExperimentalLevel - M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL
+        t[36] = M28UnitInfo.refCategoryAirNonScout * categories.EXPERIMENTAL
+        t[37] = M28UnitInfo.refCategoryAirNonScout * categories.EXPERIMENTAL + M28UnitInfo.refCategoryExperimentalStructure
+        t[38] = M28UnitInfo.refCategoryExperimentalLevel - categories.TRANSPORTATION
+        t[39] = M28UnitInfo.refCategoryNovaxCentre + (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+        t[40] = (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+        t[41] = M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.TRANSPORTATION - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+        t[42] = M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar
+        t[43] = M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL
+        t[44] = M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL - categories.TRANSPORTATION - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+        t[45] = M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.TRANSPORTATION - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+        t[46] = M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar
+        t[47] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryGameEnder
+        t[48] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalStructure
+        t[49] = M28UnitInfo.refCategoryGameEnder - M28UnitInfo.refCategoryParagon
+        t[50] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovax + M28UnitInfo.refCategoryGameEnder
+        t[51] = M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryAirNonScout * categories.EXPERIMENTAL
+        t[52] = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryNovaxCentre - M28UnitInfo.refCategoryParagon
+        t[53] = M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL
+        t[54] = M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryNavalSurface + M28UnitInfo.refCategorySubmarine
+        t[55] = M28UnitInfo.refCategoryLandScout - categories.SERAPHIM
+        t[56] = M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryTorpedoLauncher
+        t[57] = M28UnitInfo.refCategoryQuantumGateway * categories.UEF
+        t[58] = M28UnitInfo.refCategoryPD - categories.TECH3 - categories.EXPERIMENTAL
+        t[59] = M28UnitInfo.refCategoryPD * categories.TECH1
+        t[60] = M28UnitInfo.refCategoryPD * categories.TECH2
+        t[61] = M28UnitInfo.refCategoryPD * categories.TECH3
+        t[62] = M28UnitInfo.refCategoryFixedShield * categories.TECH2
+        t[63] = M28UnitInfo.refCategoryFixedShield - categories.TECH2 - categories.TECH1
+        t[64] = M28UnitInfo.refCategoryAllHQFactories + categories.TECH3 + categories.EXPERIMENTAL + M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPower * categories.TECH2
+        t[65] = categories.TECH1 - M28UnitInfo.refCategoryAirStaging - M28UnitInfo.refCategoryT1Mex
+        t[66] = categories.TECH3 + categories.EXPERIMENTAL + M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPower * categories.TECH2
+        t[67] = M28UnitInfo.refCategoryExperimentalArti * categories.UEF
+        t[68] = M28UnitInfo.refCategoryFixedShield * categories.SERAPHIM
+        t[69] = M28UnitInfo.refCategoryFixedShield * categories.TECH2 * categories.SERAPHIM
+        t[70] = M28UnitInfo.refCategoryFixedShield * categories.AEON - categories.EXPERIMENTAL
+        t[71] = M28UnitInfo.refCategoryFixedShield * categories.UEF - categories.EXPERIMENTAL
+        t[72] = M28UnitInfo.refCategoryStructure - M28UnitInfo.refCategoryFixedShield - M28UnitInfo.refCategoryMex - M28UnitInfo.refCategoryHydro
+        t[73] = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryNovaxCentre
+        t[74] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryNovaxCentre
+        t[75] = M28UnitInfo.refCategoryExperimentalLevel - categories.NAVAL - categories.SERAPHIM * categories.FACTORY - categories.FACTORY * categories.GATE - categories.TRANSPORTATION - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.STRUCTURE * categories.ANTIAIR - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.COUNTERINTELLIGENCE
+        t[77] = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovax
+        t[78] = M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryWall + categories.EXPERIMENTAL
+        t[79] = categories.MOBILE - M28UnitInfo.refCategoryScathis
+        t[80] = M28UnitInfo.refCategoryVolatile + categories.COMMAND
+        t[81] = M28UnitInfo.refCategoryFixedShield * categories.TECH3 * categories.SIZE12
+        t[82] = M28UnitInfo.refCategoryFixedShield * categories.SIZE12
+        t[83] = M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryWall
+        t[84] = M28UnitInfo.refCategoryFixedShield - categories.TECH2
+        t[85] = M28UnitInfo.refCategorySML - categories.BATTLESHIP
+        t[86] = M28UnitInfo.refCategoryGroundAA * categories.SIZE4 * categories.TECH3
+        t[87] = M28UnitInfo.refCategoryFixedT2Arti * categories.SIZE4
+        t[88] = M28UnitInfo.refCategoryPD * categories.SIZE4 + categories.xeb2306
+        t[90] = (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway + M28UnitInfo.refCategoryEngineer * categories.TECH3 + categories.SUBCOMMANDER) * categories.UEF
+        t[96] = M28UnitInfo.refCategoryEngineer * categories.TECH3 + categories.SUBCOMMANDER * categories.TECH3
+        t[98] = M28UnitInfo.refCategoryEngineer * categories.UEF * categories.TECH3 + M28UnitInfo.refCategoryEngineer * categories.SERAPHIM * categories.TECH3
+        t[99] = categories.MOBILE * categories.TECH3 * (categories.DIRECTFIRE + categories.INDIRECTFIRE) - M28UnitInfo.refCategoryEngineer
+        t[100] = M28UnitInfo.refCategoryT2Mex + M28UnitInfo.refCategoryT3Mex
+        t[101] = M28UnitInfo.refCategoryEngineer * categories.TECH3
+        t[102] = M28UnitInfo.refCategoryEngineer - categories.TECH1
+        t[103] = M28UnitInfo.refCategoryEngineer * categories.TECH2 + M28UnitInfo.refCategoryEngineer * categories.TECH3
+        t[104] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti + M28UnitInfo.refCategoryParagon + M28UnitInfo.refCategorySML * categories.EXPERIMENTAL
+        t[105] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti * categories.STRUCTURE + M28UnitInfo.refCategorySML
+        t[106] = M28UnitInfo.refCategoryLandFactory - categories.TECH1
+        t[107] = (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.TECH3
+        t[108] = M28UnitInfo.refCategoryFactory * categories.TECH3 + M28UnitInfo.refCategoryEngineer * categories.TECH3
+        t[109] = M28UnitInfo.refCategoryMex - categories.TECH1
+        t[110] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti
+        t[112] = M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryEngineer
+        t[113] = M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategoryFixedShield
+        t[114] = M28UnitInfo.refCategorySML + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre + M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryExperimentalArti
+        t[115] = categories.NAVAL + M28UnitInfo.refCategoryExperimentalLevel * categories.MOBILE - categories.TECH1 - categories.TECH2
+        t[116] = M28UnitInfo.refCategoryExperimentalLevel * categories.AIR
+        t[117] = M28UnitInfo.refCategorySML + M28UnitInfo.refCategoryGameEnder
+        t[118] = M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3
+        t[119] = M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory
+        t[120] = (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3
+        t[121] = M28UnitInfo.refCategoryAllNavy * (categories.TECH3 + categories.EXPERIMENTAL)
+        t[122] = M28UnitInfo.refCategoryAirNonScout * categories.TECH3
+        t[124] = M28UnitInfo.refCategoryMegalith + M28UnitInfo.refCategoryFatboy
+        t[125] = M28UnitInfo.refCategoryNavalFactory * categories.TECH3
+        t[126] = M28UnitInfo.refCategoryAirAA * categories.TECH3
+        t[127] = M28UnitInfo.refCategoryStructureAA * categories.TECH3
+        t[129] = M28UnitInfo.refCategoryEnergyStorage + M28UnitInfo.refCategoryParagon + M28UnitInfo.refCategoryQuantumOptics
+        t[130] = M28UnitInfo.refCategoryAllNonExpAir - categories.ENGINEER - categories.SCOUT
+        t[131] = M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL
+        t[132] = M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryEngineer * categories.TECH3
+        t[133] = M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryNavalFactory
+        t[134] = M28UnitInfo.refCategoryFactory - categories.TECH1
+        t[135] = M28UnitInfo.refCategoryMassFab + M28UnitInfo.refCategoryQuantumGateway
+        t[136] = M28UnitInfo.refCategoryLandFactory * categories.AEON + M28UnitInfo.refCategoryLandFactory * categories.SERAPHIM
+        t[137] = M28UnitInfo.refCategoryPower * categories.TECH2
+        t[138] = M28UnitInfo.refCategoryStructureAA - categories.TECH1
+        t[139] = categories.ALLUNITS - M28UnitInfo.refCategoryFatboy
+        t[140] = M28UnitInfo.refCategoryAllAir - categories.TECH1
+        t[142] = M28UnitInfo.refCategorySkirmisher - categories.TECH1
+        t[143] = M28UnitInfo.refCategoryMobileLand * categories.TECH3 - M28UnitInfo.refCategoryEngineer
+        t[144] = categories.ALLUNITS - M28UnitInfo.refCategoryT3Power
+        t[145] = M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryExperimentalLevel - M28UnitInfo.refCategoryFixedShield - categories.NAVAL
+        t[146] = M28UnitInfo.refCategoryT2Mex + M28UnitInfo.refCategoryT1Mex
+        t[147] = M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber - categories.TECH1
+        t[148] = M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory - categories.TECH1
+        t[149] = M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory - categories.TECH1 + categories.TECH2
+        t[150] = M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPD
+        t[151] = M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryEngineer
+        t[152] = M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL
+        t[153] = M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryQuantumGateway
+        t[154] = M28UnitInfo.refCategoryStructure + categories.EXPERIMENTAL * categories.BUILTBYTIER3ENGINEER
+        t[155] = M28UnitInfo.refCategoryAllNavy * categories.EXPERIMENTAL
+        t[156] = M28UnitInfo.refCategoryAllNavy * categories.TECH3
+        t[157] = M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory
+        t[158] = M28UnitInfo.refCategoryAllNavy * categories.EXPERIMENTAL + M28UnitInfo.refCategoryAllNavy * categories.TECH3
+        t[159] = M28UnitInfo.refCategoryEngineer * categories.TECH1 + M28UnitInfo.refCategoryEngineer * categories.TECH2
+        t[160] = M28UnitInfo.refCategoryFatboy + M28UnitInfo.refCategoryMegalith
+        t[161] = M28UnitInfo.refCategoryLandHQ - categories.TECH1
+        t[162] = M28UnitInfo.refCategoryLandFactory * categories.TECH3
+        t[163] = M28UnitInfo.refCategoryMassFab * categories.TECH3
+        if rawget(M28UnitInfo, 'bRefCategoriesFinalized') then
+            _m28Cat = t
+        end
+    end
+    return t
+end
+
 
 
 --Global variables
@@ -675,7 +851,7 @@ end
 
 function EngineerMatchesPowerRequest(oEngineer, iRequestedTech, bExactTech)
     local sBlueprint = GetEngineerConstructionIntent(oEngineer)
-    if not(sBlueprint) or not(EntityCategoryContains(M28UnitInfo.refCategoryPower - M28UnitInfo.refCategoryHydro, sBlueprint)) then return false end
+    if not(sBlueprint) or not(EntityCategoryContains((_m28Cat and _m28Cat[1] or _m28InitCat and _m28InitCat()[1] or (M28UnitInfo.refCategoryPower - M28UnitInfo.refCategoryHydro)), sBlueprint)) then return false end
     local iTech = M28UnitInfo.GetBlueprintTechLevel(sBlueprint)
     if bExactTech then return iTech == iRequestedTech end
     -- High-tech requests can complete an existing T2/T3 project first. A T1
@@ -774,7 +950,7 @@ local function ShouldHoldOffFreshHighTechPowerStart(iActionToAssign, iMinTechLev
             for _, oPower in oBrain:GetListOfUnits(M28UnitInfo.refCategoryT2Power, false, true) do
                 if M28UnitInfo.IsUnitValid(oPower) and oPower:GetFractionComplete() < 1 then iPending = iPending + 1 end
             end
-            for _, oEngineer in oBrain:GetListOfUnits(M28UnitInfo.refCategoryEngineer + categories.COMMAND, false, true) do
+            for _, oEngineer in oBrain:GetListOfUnits((_m28Cat and _m28Cat[2] or _m28InitCat and _m28InitCat()[2] or (M28UnitInfo.refCategoryEngineer + categories.COMMAND)), false, true) do
                 local sBlueprint, oTarget, oPrimary = GetEngineerConstructionIntent(oEngineer)
                 if sBlueprint and not(oTarget) and oPrimary == oEngineer and EntityCategoryContains(M28UnitInfo.refCategoryT2Power, sBlueprint) then
                     iPending = iPending + 1
@@ -793,7 +969,7 @@ function GetNearbyHighTechPowerConstruction(oEngineer, iTeam, iExactTech)
     local oBest, iBestProgress, iBestDistance
     local tPosition = oEngineer:GetPosition()
     for _, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
-        for _, oPower in oBrain:GetListOfUnits(M28UnitInfo.refCategoryT2Power + M28UnitInfo.refCategoryT3Power, false, true) do
+        for _, oPower in oBrain:GetListOfUnits((_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (M28UnitInfo.refCategoryT2Power + M28UnitInfo.refCategoryT3Power)), false, true) do
             if M28UnitInfo.IsUnitValid(oPower) and oPower:GetFractionComplete() < 1
                     and (not(iExactTech) or M28UnitInfo.GetUnitTechLevel(oPower) == iExactTech)
                     and not(oPower[refbDontIncludeAsPartCompleteBuildingForConstruction]) then
@@ -1140,7 +1316,7 @@ function ShouldHoldFreshRadarAtLocation(aiBrain, sBlueprint, tPosition)
                 return true
             end
         end
-        for _, oEngineer in oBrain:GetListOfUnits(M28UnitInfo.refCategoryEngineer + categories.COMMAND, false, true) do
+        for _, oEngineer in oBrain:GetListOfUnits((_m28Cat and _m28Cat[2] or _m28InitCat and _m28InitCat()[2] or (M28UnitInfo.refCategoryEngineer + categories.COMMAND)), false, true) do
             local sQueued, oTarget, oPrimary = GetEngineerConstructionIntent(oEngineer)
             if sQueued and not(oTarget) and oPrimary == oEngineer then
                 local tOrders = oPrimary[M28Orders.reftiLastOrders]
@@ -1247,7 +1423,6 @@ function CanBuildAtLocation(aiBrain, sBlueprintToBuild, tTargetLocation, iOption
 
     local sFunctionRef = 'CanBuildAtLocation'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -1257,11 +1432,10 @@ function CanBuildAtLocation(aiBrain, sBlueprintToBuild, tTargetLocation, iOption
     end
 
     if M28Utilities.bCPUPerformanceMode then
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return aiBrain:CanBuildStructureAt(sBlueprintToBuild, tTargetLocation)
     end
     local bCanBuildStructure = false
-    if aiBrain.CanBuildStructureAt and (aiBrain:CanBuildStructureAt(sBlueprintToBuild, tTargetLocation) == true or (bConsideringResourceLocation and (EntityCategoryContains(M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro, sBlueprintToBuild) and ((EntityCategoryContains(M28UnitInfo.refCategoryMex, sBlueprintToBuild) and M28Conditions.CanBuildOnMexLocation(tTargetLocation)) or EntityCategoryContains(M28UnitInfo.refCategoryHydro, sBlueprintToBuild) and M28Conditions.CanBuildOnHydroLocation(tTargetLocation))))) then
+    if aiBrain.CanBuildStructureAt and (aiBrain:CanBuildStructureAt(sBlueprintToBuild, tTargetLocation) == true or (bConsideringResourceLocation and (EntityCategoryContains((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro)), sBlueprintToBuild) and ((EntityCategoryContains(M28UnitInfo.refCategoryMex, sBlueprintToBuild) and M28Conditions.CanBuildOnMexLocation(tTargetLocation)) or EntityCategoryContains(M28UnitInfo.refCategoryHydro, sBlueprintToBuild) and M28Conditions.CanBuildOnHydroLocation(tTargetLocation))))) then
         bCanBuildStructure = true
         if tsExtraBlueprintsToCheck[sBlueprintToBuild] then
             for iEntry, sAltBlueprint in tsExtraBlueprintsToCheck[sBlueprintToBuild] do
@@ -1289,11 +1463,12 @@ function CanBuildAtLocation(aiBrain, sBlueprintToBuild, tTargetLocation, iOption
                         tLZOrWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iOptionalLandOrWaterZone]][M28Map.subrefPondWaterZones][iOptionalLandOrWaterZone]
                         tLZOrWZTeamData = tLZOrWZData[M28Map.subrefWZTeamData][aiBrain.M28Team]
                     end
-                    if tLZOrWZData and M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefQueuedBuildings]) == false then
+                    local tQueuedList = tLZOrWZTeamData[M28Map.subrefQueuedBuildings]
+                    if tLZOrWZData and tQueuedList and tQueuedList[1] then
                         RefreshQueuedBuildingsForZone(tLZOrWZData, tLZOrWZTeamData)
                     end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of queued buildings empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefQueuedBuildings]))..'; iBuildingRadius='..iBuildingRadius..'; tTargetLocation='..repru(tTargetLocation)..'; reprs of table='..reprs(tLZOrWZData[M28Map.subrefQueuedLocationsByPosition])) end
-                    if tLZOrWZData and M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefQueuedBuildings]) == false then
+                    if tLZOrWZData and tQueuedList and tQueuedList[1] then
                         local iBaseX = math.floor(tTargetLocation[1])
                         local iBaseZ = math.floor(tTargetLocation[3])
                         local iBuildingRadiusAdjust = math.ceil(iBuildingRadius)
@@ -1360,18 +1535,22 @@ function CanBuildAtLocation(aiBrain, sBlueprintToBuild, tTargetLocation, iOption
                     iPlateau, iLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(tTargetLocation)
                 end
                 local tLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone]
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking against blacklist for the floor of target location and in the building radius, is blacklist nil for floor='..tostring(tLZData[M28Map.subrefBuildLocationBlacklistByPosition][math.floor(tTargetLocation[1])][math.floor(tTargetLocation[3])] == nil)..'; FloorX='..math.floor(tTargetLocation[1])..'; FloorZ='..math.floor(tTargetLocation[3])) end
-                local iFloorX = math.floor(tTargetLocation[1])
-                local iFloorZ = math.floor(tTargetLocation[3])
-                for iBlacklistX = iFloorX - iSkirtSizeRadius, iFloorX + iSkirtSizeRadius do
-                    if tLZData[M28Map.subrefBuildLocationBlacklistByPosition][iBlacklistX] then
-                        for iBlacklistZ = iFloorZ - iSkirtSizeRadius, iFloorZ + iSkirtSizeRadius do
-                            if tLZData[M28Map.subrefBuildLocationBlacklistByPosition][iBlacklistX][iBlacklistZ] then
-                                bCanBuildStructure = false
-                                break
+                local tBlacklistByPos = tLZData and tLZData[M28Map.subrefBuildLocationBlacklistByPosition]
+                if tBlacklistByPos and next(tBlacklistByPos) ~= nil then
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking against blacklist for the floor of target location and in the building radius, is blacklist nil for floor='..tostring(tBlacklistByPos[math.floor(tTargetLocation[1])][math.floor(tTargetLocation[3])] == nil)..'; FloorX='..math.floor(tTargetLocation[1])..'; FloorZ='..math.floor(tTargetLocation[3])) end
+                    local iFloorX = math.floor(tTargetLocation[1])
+                    local iFloorZ = math.floor(tTargetLocation[3])
+                    for iBlacklistX = iFloorX - iSkirtSizeRadius, iFloorX + iSkirtSizeRadius do
+                        local tBlacklistCol = tBlacklistByPos[iBlacklistX]
+                        if tBlacklistCol then
+                            for iBlacklistZ = iFloorZ - iSkirtSizeRadius, iFloorZ + iSkirtSizeRadius do
+                                if tBlacklistCol[iBlacklistZ] then
+                                    bCanBuildStructure = false
+                                    break
+                                end
                             end
+                            if not(bCanBuildStructure) then break end
                         end
-                        if not(bCanBuildStructure) then break end
                     end
                 end
                 --Approach for v18 and earlier
@@ -1395,14 +1574,12 @@ function CanBuildAtLocation(aiBrain, sBlueprintToBuild, tTargetLocation, iOption
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, bCanBuildStructure='..tostring(bCanBuildStructure)) end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return bCanBuildStructure
 end
 
 function CheckIfBuildableLocationsNearPositionStillValid(aiBrain, tLocation, bCheckLastBlacklistEntry, iBuildingRadius)
     local sFunctionRef = 'CheckIfBuildableLocationsNearPositionStillValid'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     --Check if the locations near tLocation are still valid - e.g. usually called if we have just built a unit (so unlikely to be valid) or have identified a blacklist location
 
 
@@ -1450,10 +1627,6 @@ function CheckIfBuildableLocationsNearPositionStillValid(aiBrain, tLocation, bCh
             if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefLZOrWZMassStorageLocationsAvailable]) == false then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to update mass storage locations for iPlateauOrZero='..iPlateauOrZero..'; iLandOrWaterZone='..iLandOrWaterZone..', tLZOrWZData[M28Map.subrefLZOrWZMassStorageLocationsAvailable]='..repru(tLZOrWZData[M28Map.subrefLZOrWZMassStorageLocationsAvailable])..'; Nickname of first aiBrain='..M28Overseer.GetFirstActiveBrain().Nickname) end
                 local aiBrain = M28Overseer.GetFirstActiveBrain()
-                local function WantToKeep(tArray, iEntry, aiBrain)
-                    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
-                    return aiBrain:CanBuildStructureAt('ueb1106', tArray[iEntry])
-                end
 
                 local iRevisedIndex = 1
                 local iTableSize = table.getn(tLZOrWZData[M28Map.subrefLZOrWZMassStorageLocationsAvailable])
@@ -1472,7 +1645,7 @@ function CheckIfBuildableLocationsNearPositionStillValid(aiBrain, tLocation, bCh
                         end
                     end
                 end
-                if iRevisedIndex < iTableSize then
+                if iRevisedIndex <= iTableSize then
                     --table.setn(tLZOrWZData[M28Map.subrefLZOrWZMassStorageLocationsAvailable], iRevisedIndex - 1)
                     for iRemovalEntry = iTableSize, iRevisedIndex, -1 do
                         table.remove(tLZOrWZData[M28Map.subrefLZOrWZMassStorageLocationsAvailable], iRemovalEntry)
@@ -1481,7 +1654,6 @@ function CheckIfBuildableLocationsNearPositionStillValid(aiBrain, tLocation, bCh
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GetBuildingMidpointPositionFromPathingSegments(iSegmentX, iSegmentZ)
@@ -1496,7 +1668,6 @@ function FindBuildableLocationsForSegment(aiBrain, iPlateauOrZero, iLandOrWaterZ
     --First get a blueprint of the same size (or just use htis if this is a different size)
     local sFunctionRef = 'FindBuildableLocationsForSegment'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -1553,7 +1724,6 @@ function FindBuildableLocationsForSegment(aiBrain, iPlateauOrZero, iLandOrWaterZ
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, tLZOrWZData[M28Map.subrefBuildLocationSegmentCountBySize]='..repru(tLZOrWZData[M28Map.subrefBuildLocationSegmentCountBySize])) end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function CheckIfSegmentsStillBuildable(aiBrain, iPlateauOrZero, iLandOrWaterZone, tLZOrWZData, iBaseSegmentX, iBaseSegmentZ, iAffectedDistanceRadius, bCheckBlacklistIfNoGameEnder)
@@ -1562,7 +1732,6 @@ function CheckIfSegmentsStillBuildable(aiBrain, iPlateauOrZero, iLandOrWaterZone
     --bCheckBlacklistIfNoGameEnder - if this is true then will check to the blacklist; if this is false then won't check unless there is a gameender in the zone
     local sFunctionRef = 'CheckIfSegmentsStillBuildable'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -1645,7 +1814,6 @@ function CheckIfSegmentsStillBuildable(aiBrain, iPlateauOrZero, iLandOrWaterZone
         LOG('Count by size after update='..repru(tLZOrWZData[M28Map.subrefBuildLocationSegmentCountBySize]))
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 
@@ -1655,7 +1823,6 @@ function SearchForBuildableLocationsForLandOrWaterZone(aiBrain, iPlateauOrZero, 
     --iOptionalMaxSegmentsToConsider - will stop searching if reach this number of segments
     local sFunctionRef = 'SearchForBuildableLocationsForLandOrWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -1724,7 +1891,6 @@ function SearchForBuildableLocationsForLandOrWaterZone(aiBrain, iPlateauOrZero, 
         tLZOrWZData[M28Map.subrefiCumulativeSegmentsConsideredForBuilding] = (tLZOrWZData[M28Map.subrefiCumulativeSegmentsConsideredForBuilding] or 0) + iSegmentEnd
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of c ode, LZOrWZData[subrefBuildLocationSegmentCountBySize]='..repru(tLZOrWZData[M28Map.subrefBuildLocationSegmentCountBySize] or {'nil'})..'; tLZOrWZData[M28Map.subrefSegmentsConsideredThisTick]='..(tLZOrWZData[M28Map.subrefSegmentsConsideredThisTick] or 'nil')) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GetPotentialBuildLocationsNearLocation(aiBrain, tLZOrWZData, iPlateauOrZero, iLandOrWaterZone, iSize, iOptionalMaxCycleSize)
@@ -1733,7 +1899,6 @@ function GetPotentialBuildLocationsNearLocation(aiBrain, tLZOrWZData, iPlateauOr
 
     local sFunctionRef = 'GetPotentialBuildLocationsNearLocation'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     local bDontCheckForNoRush = not(M28Overseer.bNoRushActive)
 
 
@@ -1784,11 +1949,9 @@ function GetPotentialBuildLocationsNearLocation(aiBrain, tLZOrWZData, iPlateauOr
             end
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to return tPotentialLocations with a size of '..table.getn(tPotentialLocations)..'; iCycleSize='..iCycleSize..'; Size of buidlable locations in total='..(tLZOrWZData[M28Map.subrefBuildLocationSegmentCountBySize][iSizeToUse] or 'nil')) end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return tPotentialLocations
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Didnt find any build locations for size '..iSize..', iSizeToUse='..(iSizeToUse or 'nil')) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function SearchForBuildableLocationsNearTarget(aiBrain, tLZOrWZData, iPlateauOrZero, iLandOrWaterZone, iBaseSegmentX, iBaseSegmentZ, iAffectedDistanceRadius)
@@ -1806,7 +1969,6 @@ function SearchForBuildableLocationsNearDestroyedBuilding(oDestroyedBuilding)
     --Searhces all segments around oDestroyedBuilding in the same land zone, and if we can build in them for a particular size, then records that location as a buildable location for that size for the land zone
     local sFunctionRef = 'SearchForBuildableLocationsNearDestroyedBuilding'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     --Cant fork thread as causes error, and need to wait a few seconds for death animation to take effect
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding new entry for oDestroyedBuilding='..(oDestroyedBuilding.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oDestroyedBuilding) or 'nil')..' at position='..repru(oDestroyedBuilding:GetPosition())) end
     --Redundancy for e.g. a survival map that had a unit die off-map
@@ -1816,7 +1978,6 @@ function SearchForBuildableLocationsNearDestroyedBuilding(oDestroyedBuilding)
     else
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Not recording destroyed building='..(oDestroyedBuilding.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oDestroyedBuilding) or 'nil')..' at position='..repru(oDestroyedBuilding:GetPosition())..' as not within M28Map.rMapPotentialPlayableArea='..repru(M28Map.rMapPotentialPlayableArea)) end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 local function GetAdjacencyCandidateLocations(tAdjacencyBuildingPosition, iAdjacencyBuildingRadius, iNewBuildingRadius)
@@ -1926,7 +2087,6 @@ function GetPotentialAdjacencyLocations(aiBrain, sBlueprintToBuild, tTargetLocat
     --Returns {} if no valid locations can be found
     local sFunctionRef = 'GetPotentialAdjacencyLocations'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -2074,14 +2234,12 @@ function GetPotentialAdjacencyLocations(aiBrain, sBlueprintToBuild, tTargetLocat
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tPotentialLocations
 end
 
 local function GetRequiredAdjacencyLocationsAcrossReachableZones(aiBrain, oEngineer, sBlueprintToBuild, tTargetLocation, iMaxAreaToSearch, iCatToBuildBy, iOptionalEngineerAction)
     local sFunctionRef = 'GetRequiredAdjacencyLocationsAcrossReachableZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tPotentialLocations = {}
     local tZoneSearches = {}
@@ -2117,7 +2275,6 @@ local function GetRequiredAdjacencyLocationsAcrossReachableZones(aiBrain, oEngin
     end
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished cross-zone required-adjacency search; candidateCount='..table.getn(tPotentialLocations)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tPotentialLocations
 end
 
@@ -2157,7 +2314,6 @@ function GetBlueprintAndLocationToBuild(aiBrain, oEngineer, iOptionalEngineerAct
 
     local sFunctionRef = 'GetBlueprintAndLocationToBuild'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -2203,7 +2359,7 @@ function GetBlueprintAndLocationToBuild(aiBrain, oEngineer, iOptionalEngineerAct
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Failed ot build shield with t2 engi, tLZTeamData[M28Map.refiFixedShieldT2EngiFailureCount] ='..(tLZTeamData[M28Map.refiFixedShieldT2EngiFailureCount]  or 'nil')) end
                 if tLZTeamData[M28Map.refiFixedShieldT2EngiFailureCount] >= 10 then M28Utilities.ErrorHandler('Still trying to build t3 shields with t2 engineers', true) end
             elseif not(aiBrain[M28Overseer.refbCloseToUnitCap]) and not(M28Map.bIsCampaignMap) and not(M28Overseer.bUnitRestrictionsArePresent) then
-                if (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and (iOptionalEngineerAction == refActionBuildExperimental or iOptionalEngineerAction == refActionBuildSecondExperimental or iOptionalEngineerAction == refActionBuildGameEnder or iOptionalEngineerAction == refActionBuildLandExperimental or iOptionalEngineerAction == refActionBuildExperimentalNavy or iOptionalEngineerAction == refActionBuildAirExperimental or iOptionalEngineerAction == refActionBuildSMD) and EntityCategoryContains(M28UnitInfo.refCategoryEngineer - categories.SUBCOMMANDER, oEngineer.UnitId) then
+                if (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and (iOptionalEngineerAction == refActionBuildExperimental or iOptionalEngineerAction == refActionBuildSecondExperimental or iOptionalEngineerAction == refActionBuildGameEnder or iOptionalEngineerAction == refActionBuildLandExperimental or iOptionalEngineerAction == refActionBuildExperimentalNavy or iOptionalEngineerAction == refActionBuildAirExperimental or iOptionalEngineerAction == refActionBuildSMD) and EntityCategoryContains((_m28Cat and _m28Cat[5] or _m28InitCat and _m28InitCat()[5] or (M28UnitInfo.refCategoryEngineer - categories.SUBCOMMANDER)), oEngineer.UnitId) then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Had category to build. oEngineer='..oEngineer.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineer)..'; UC='..GetEngineerUniqueCount(oEngineer)..'; All blueprints that satisfy the category='..repru(EntityCategoryGetUnitList(iCategoryToBuild))..'; Engineer highest land factory tech='..oEngineer:GetAIBrain()[M28Economy.refiOurHighestLandFactoryTech]..'; bUnitRestrictionsArePresent='..tostring(M28Overseer.bUnitRestrictionsArePresent)..'; iOptionalEngineerAction='..(iOptionalEngineerAction or 'nil')) end
                 else
                     if not(iCategoryToBuild) then LOG(sFunctionRef..': No category to build. oEngineer='..oEngineer.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineer)..'; UC='..GetEngineerUniqueCount(oEngineer))
@@ -2249,7 +2405,7 @@ function GetBlueprintAndLocationToBuild(aiBrain, oEngineer, iOptionalEngineerAct
                 end
                 if bConsiderExperimentalCategoryRedundancy then
                     --GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition,                                                                                                   oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
-                    local iCategoryToBuild = M28UnitInfo.refCategoryExperimentalLevel - categories.TRANSPORTATION - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.STRUCTURE * categories.ANTIAIR - categories.TRANSPORTFOCUS - categories.NAVAL - M28UnitInfo.refCategoryPD - categories.FACTORY * categories.GATE - categories.STRUCTURE * categories.COUNTERINTELLIGENCE
+                    local iCategoryToBuild = (_m28Cat and _m28Cat[6] or _m28InitCat and _m28InitCat()[6] or (M28UnitInfo.refCategoryExperimentalLevel - categories.TRANSPORTATION - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.STRUCTURE * categories.ANTIAIR - categories.TRANSPORTFOCUS - categories.NAVAL - M28UnitInfo.refCategoryPD - categories.FACTORY * categories.GATE - categories.STRUCTURE * categories.COUNTERINTELLIGENCE))
                     if aiBrain[M28Overseer.refbCloseToUnitCap] or M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategorySpecialFactory) >= 1 then
                         iCategoryToBuild = iCategoryToBuild - categories.SERAPHIM * categories.FACTORY
                     end
@@ -2356,7 +2512,7 @@ function GetBlueprintAndLocationToBuild(aiBrain, oEngineer, iOptionalEngineerAct
                     break
                 end
             end
-        elseif (iOptionalEngineerAction == refActionBuildEmergencyArti or iOptionalEngineerAction == refActionBuildEmergencyBarrageArti) and EntityCategoryContains(M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryFixedT3Arti, sBlueprintToBuild) and tLZData and tLZTeamData then
+        elseif (iOptionalEngineerAction == refActionBuildEmergencyArti or iOptionalEngineerAction == refActionBuildEmergencyBarrageArti) and EntityCategoryContains((_m28Cat and _m28Cat[7] or _m28InitCat and _m28InitCat()[7] or (M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryFixedT3Arti)), sBlueprintToBuild) and tLZData and tLZTeamData then
             --Place artillery behind the frontline PD so it sits under the PD/shield layer instead of in front.
             local tEnemyAnchor = tLZTeamData[M28Map.reftClosestEnemyBase]
             if M28Utilities.IsTableEmpty(tEnemyAnchor) and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoNearestDFEnemies]) == false then
@@ -2387,7 +2543,7 @@ function GetBlueprintAndLocationToBuild(aiBrain, oEngineer, iOptionalEngineerAct
                     if oFrontPD then
                         local tFrontPDPos = oFrontPD:GetPosition()
                         local iBehindDistance = 10
-                        if EntityCategoryContains(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryFixedT3BarrageArti, sBlueprintToBuild) then iBehindDistance = 14 end
+                        if EntityCategoryContains((_m28Cat and _m28Cat[8] or _m28InitCat and _m28InitCat()[8] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryFixedT3BarrageArti)), sBlueprintToBuild) then iBehindDistance = 14 end
                         local tBehindPD = M28Utilities.MoveInDirection(tFrontPDPos, M28Utilities.GetAngleFromAToB(tEnemyAnchor, tFrontPDPos), iBehindDistance, true, false, true)
                         local iFrontPDPlateau = NavUtils.GetTerrainLabel(M28Map.refPathingTypeHover, tFrontPDPos)
                         if NavUtils.GetTerrainLabel(M28Map.refPathingTypeHover, tBehindPD) == iFrontPDPlateau then
@@ -2404,7 +2560,7 @@ function GetBlueprintAndLocationToBuild(aiBrain, oEngineer, iOptionalEngineerAct
         local bWantAdjacency = false
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': sBlueprintToBuild='..(sBlueprintToBuild or 'nil')..'; Location to look from='..repru(tTargetLocation)) end
         --Mex or hydro or mass storage - consider the resource/storage locations
-        if EntityCategoryContains(M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro + M28UnitInfo.refCategoryMassStorage, sBlueprintToBuild) then
+        if EntityCategoryContains((_m28Cat and _m28Cat[9] or _m28InitCat and _m28InitCat()[9] or (M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro + M28UnitInfo.refCategoryMassStorage)), sBlueprintToBuild) then
             local iPlateau, iLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(tTargetLocation)
             local iWaterZone, iPond
             local iPlateauOrZero, iLandOrWaterZone
@@ -2533,7 +2689,7 @@ function GetBlueprintAndLocationToBuild(aiBrain, oEngineer, iOptionalEngineerAct
             end
             if oUnitToBuildBy then bWantAdjacency = true
             elseif iCatToBuildBy and (bRequireAdjacency or (not(tWaterToBuildAwayFrom) and
-                (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) or not(sBlueprintToBuild) or not(EntityCategoryContains(M28UnitInfo.refCategoryPower - categories.TECH1, sBlueprintToBuild)) or M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryPower * M28UnitInfo.ConvertTechLevelToCategory(M28UnitInfo.GetBlueprintTechLevel(sBlueprintToBuild))) >= 2)
+                (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) or not(sBlueprintToBuild) or not(EntityCategoryContains((_m28Cat and _m28Cat[10] or _m28InitCat and _m28InitCat()[10] or (M28UnitInfo.refCategoryPower - categories.TECH1)), sBlueprintToBuild)) or M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryPower * M28UnitInfo.ConvertTechLevelToCategory(M28UnitInfo.GetBlueprintTechLevel(sBlueprintToBuild))) >= 2)
                 )) then
                 bWantAdjacency = true
             end
@@ -2629,7 +2785,7 @@ function GetBlueprintAndLocationToBuild(aiBrain, oEngineer, iOptionalEngineerAct
                     --Game-ender specific logic - use a larger build size
                     if EntityCategoryContains(M28UnitInfo.refCategoryGameEnder, sBlueprintToBuild) then
                         --Artillery structures (rapid fire and mavor) - use czar
-                        if EntityCategoryContains(M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE, sBlueprintToBuild) then
+                        if EntityCategoryContains((_m28Cat and _m28Cat[11] or _m28InitCat and _m28InitCat()[11] or (M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE)), sBlueprintToBuild) then
                             iSize = math.max(iSize, iMaxBuildingSize)
                         else
                             --Yolona, scathis
@@ -2647,7 +2803,7 @@ function GetBlueprintAndLocationToBuild(aiBrain, oEngineer, iOptionalEngineerAct
                     end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if we have searched all segments in the land zone before, tLocation='..repru(tTargetLocation)..'; sBlueprintToBuild='..sBlueprintToBuild..'; iSize='..iSize..'; iPlateauOrZero='..(iPlateauOrZero or 'nil')..'; iLandOrWaterZone='..(iLandOrWaterZone or 'nil')..'; tLZOrWZData[M28Map.subrefBuildLocationsBySizeAndSegment][iSize]='..repru(tLZOrWZData[M28Map.subrefBuildLocationsBySizeAndSegment][iSize])..'; Segments considered for build locations='..repru(tLZOrWZData[M28Map.subrefBuildLocationSegmentCountBySize][iSize])..'; Total segments in LZ (nil if wZ)='..(tLZOrWZData[M28Map.subrefLZTotalSegmentCount] or 'nil')..'; Is table of build locations empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefBuildLocationsBySizeAndSegment][iSize]))..'; Close to unit cap='..tostring(aiBrain[M28Overseer.refbCloseToUnitCap])..'; Is this a t1 pgen='..tostring(EntityCategoryContains(M28UnitInfo.refCategoryT1Power, sBlueprintToBuild))..'; Time='..GetGameTimeSeconds()) end
                     local iCycleSizeLimit
-                    if EntityCategoryContains(M28UnitInfo.refCategoryFixedShield * categories.TECH3, sBlueprintToBuild) and (M28Map.bIsCampaignMap or not(aiBrain[M28Overseer.refbCloseToUnitCap])) then
+                    if EntityCategoryContains((_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryFixedShield * categories.TECH3)), sBlueprintToBuild) and (M28Map.bIsCampaignMap or not(aiBrain[M28Overseer.refbCloseToUnitCap])) then
                         iCycleSizeLimit = 4
                         --early game - do much more detailed search for t1 pgen locations so are more likely to find somewhere in engineer build area
                     elseif not(aiBrain[M28Overseer.refbCloseToUnitCap]) then
@@ -2735,7 +2891,6 @@ function GetBestBuildLocationForTarget(oEngineer, sBlueprintToBuild, tTargetLoca
     --bTryToBuildAtTarget - if set to true, then if tTargetLocation is buildable for sBlueprintToBuild will return this
     local sFunctionRef = 'GetBestBuildLocationForTarget'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -2751,7 +2906,7 @@ function GetBestBuildLocationForTarget(oEngineer, sBlueprintToBuild, tTargetLoca
     --= math.min(math.max(oBuildingBP.Physics.SkirtSizeX, oBuildingBP.Physics.SkirtSizeZ), math.max(oBuildingBP.SizeX, oBuildingBP.SizeZ) + 0.5)  --M28UnitInfo.GetBuildingSize(sBlueprintToBuild) * 0.5
     local iBuilderRange = (oEngiBP.Economy.MaxBuildDistance or 5) + math.min(oEngiBP.SizeX, oEngiBP.SizeZ) + iNewBuildingRadius - 0.5
     local aiBrain = oEngineer:GetAIBrain()
-    local bResource = EntityCategoryContains(M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro, sBlueprintToBuild)
+    local bResource = EntityCategoryContains((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro)), sBlueprintToBuild)
 
 
     if bTryToBuildAtTarget then
@@ -2760,7 +2915,6 @@ function GetBestBuildLocationForTarget(oEngineer, sBlueprintToBuild, tTargetLoca
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': want to see if we can build at the target itself, CanBuildAtLocation='..tostring(CanBuildAtLocation(aiBrain, sBlueprintToBuild, tTargetLocation, iPlateauOrZero,              iZone,                      nil, false, true, true, true, bResource))) end
         if CanBuildAtLocation(aiBrain, sBlueprintToBuild, tTargetLocation, iPlateauOrZero,              iZone,                      nil, false, true, true, true, bResource) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We can build at the target location so will build here') end
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             return tTargetLocation
         elseif not(bResource) then
             local tAltNearTargetLocation
@@ -2771,7 +2925,6 @@ function GetBestBuildLocationForTarget(oEngineer, sBlueprintToBuild, tTargetLoca
                         tAltNearTargetLocation[2] = GetSurfaceHeight(tAltNearTargetLocation[1], tAltNearTargetLocation[3])
                         if CanBuildAtLocation(aiBrain, sBlueprintToBuild, tAltNearTargetLocation, iPlateauOrZero, iZone, nil, false, true, true, true, bResource) then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We can build right by the target location so will build here') end
-                            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                             return tTargetLocation
                         end
                     end
@@ -2873,7 +3026,7 @@ function GetBestBuildLocationForTarget(oEngineer, sBlueprintToBuild, tTargetLoca
 
     if not(tLocationToBuildTowards) then
         --Build towards the midpoing except for certain unit categories
-        if not(EntityCategoryContains(M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryFixedShield, sBlueprintToBuild)) then
+        if not(EntityCategoryContains((_m28Cat and _m28Cat[13] or _m28InitCat and _m28InitCat()[13] or (M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryFixedShield)), sBlueprintToBuild)) then
             if (iLandZone or 0) > 0 and iPlateau > 0 then
                 if tArtiAndOtherPositionsToBuildAwayFrom then
                     tLocationToBuildTowards = nil
@@ -2977,7 +3130,7 @@ function GetBestBuildLocationForTarget(oEngineer, sBlueprintToBuild, tTargetLoca
                     --Adjust if can build immediately
                     if bLocationBuildableImmediately then
                         iCurPriority = iCurPriority + 1
-                        if EntityCategoryContains(M28UnitInfo.refCategorySMD + M28UnitInfo.refCategoryFixedShield + M28UnitInfo.refCategoryTMD, sBlueprintToBuild) then iCurPriority = iCurPriority + 4 end
+                        if EntityCategoryContains((_m28Cat and _m28Cat[14] or _m28InitCat and _m28InitCat()[14] or (M28UnitInfo.refCategorySMD + M28UnitInfo.refCategoryFixedShield + M28UnitInfo.refCategoryTMD)), sBlueprintToBuild) then iCurPriority = iCurPriority + 4 end
                     end
 
                     --Naval fac specifically - want a bit more space to build - can we build atlantis both here and 2 to the left and right?
@@ -3149,7 +3302,7 @@ function GetBestBuildLocationForTarget(oEngineer, sBlueprintToBuild, tTargetLoca
             LOG(sFunctionRef..': Best location='..repru(tPotentialBuildLocations[iBestLocationRef])..'; Are there mobile units in this rect='..tostring(M28Conditions.AreMobileLandUnitsInRect(rBuildAreaRect))..'; is tUnitsInBuildArea empty='..tostring(M28Utilities.IsTableEmpty(tUnitsInBuildArea))..'; Will draw build area rect')
             if tUnitsInBuildArea then
                 for iUnit, oUnit in tUnitsInBuildArea do
-                    LOG(sFunctionRef..': Unit in build area: iUnit='..iUnit..'; Unit ID and LC='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Unit is mobile land='..tostring(EntityCategoryContains(categories.MOBILE * categories.LAND, oUnit.UnitId)))
+                    LOG(sFunctionRef..': Unit in build area: iUnit='..iUnit..'; Unit ID and LC='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Unit is mobile land='..tostring(EntityCategoryContains((_m28Cat and _m28Cat[15] or _m28InitCat and _m28InitCat()[15] or (categories.MOBILE * categories.LAND)), oUnit.UnitId)))
                 end
             end
             M28Utilities.DrawRectangle(rBuildAreaRect, 3)
@@ -3168,16 +3321,15 @@ function GetBestBuildLocationForTarget(oEngineer, sBlueprintToBuild, tTargetLoca
     end
 
     --Issue where smaller units like T2 PD and mass storage return true to whether they can build at a location, and hten block the factory; overlapping building check appears to work, so if this check is failed then will re-run the logic to get the best build location
-    if iBestLocationRef and not(bForceOverlappingBuildingCheck) and M28UnitInfo.GetBuildingSize(sBlueprintToBuild) <= 2 and not(CanBuildAtLocation(aiBrain, sBlueprintToBuild, tPotentialBuildLocations[iBestLocationRef], nil,       nil,                      nil,                    nil,                            nil,                      true,                           true, EntityCategoryContains(M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro, sBlueprintToBuild))) then
+    if iBestLocationRef and not(bForceOverlappingBuildingCheck) and M28UnitInfo.GetBuildingSize(sBlueprintToBuild) <= 2 and not(CanBuildAtLocation(aiBrain, sBlueprintToBuild, tPotentialBuildLocations[iBestLocationRef], nil,       nil,                      nil,                    nil,                            nil,                      true,                           true, EntityCategoryContains((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro)), sBlueprintToBuild))) then
         --Is there a factory that we might be blocking?
         local rNearbyFactoryRect = M28Utilities.GetRectAroundLocation(tPotentialBuildLocations[iBestLocationRef], 2.5)
         local tNearbyUnits = GetUnitsInRect(rNearbyFactoryRect)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We are trying to build on a blacklist or overlapping building location, is table of nearby units empty='..tostring(M28Utilities.IsTableEmpty(tNearbyUnits))) end
         if M28Utilities.IsTableEmpty(tNearbyUnits) == false then
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': if filter to just factory units is the table empty='..tostring(M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway,tNearbyUnits)))) end
-            if M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway,tNearbyUnits)) == false then
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': if filter to just factory units is the table empty='..tostring(M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway)),tNearbyUnits)))) end
+            if M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway)),tNearbyUnits)) == false then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will rerun logic but with more detailed check of whether we can build at a location') end
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 return GetBestBuildLocationForTarget(oEngineer, sBlueprintToBuild, tTargetLocation, tPotentialBuildLocations, iOptionalMaxDistanceFromTargetLocation, bAlreadyTriedAlternatives, bTryToBuildAtTarget, true, tOptionalLocationToBuildAwayFrom, bRestrictBestLocationToCandidateSet)
             end
         end
@@ -3189,7 +3341,6 @@ function GetBestBuildLocationForTarget(oEngineer, sBlueprintToBuild, tTargetLoca
         local sRedundantBlueprint, tAltBestLocation = GetBlueprintAndLocationToBuild(aiBrain, oEngineer, nil,                        nil,           iOptionalMaxDistanceFromTargetLocation, nil,        tTargetLocation,                true,                               nil,            nil,                                nil,                    tLZData, tLZTeamData,   true,                   sBlueprintToBuild)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tAltBestLocation='..repru(tAltBestLocation)..'; oEngineer:GetPosition='..repru(oEngineer:GetPosition())) end
         if tAltBestLocation and M28Utilities.GetDistanceBetweenPositions(tAltBestLocation, oEngineer:GetPosition()) <= iMaxRange then
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             return tAltBestLocation
         end
     end
@@ -3203,10 +3354,9 @@ function GetBestBuildLocationForTarget(oEngineer, sBlueprintToBuild, tTargetLoca
                 tBuildLocation[3] = tBuildLocation[3] + iBestTargetXAndZAdjust[2]
             end
             --                                                          CanBuildAtLocation(aiBrain, sBlueprintToBuild, tTargetLocation,           iOptionalPlateauGroupOrZero, iOptionalLandOrWaterZone, iEngiActionToIgnore, bClearActionsIfNotStartedBuilding, bCheckForQueuedBuildings, bCheckForOverlappingBuildings, bCheckBlacklistIfNoGameEnder, bConsideringResourceLocation)
-            LOG(sFunctionRef..': Can build here before adjust='..tostring(CanBuildAtLocation(aiBrain, sBlueprintToBuild, tPotentialBuildLocations[iBestLocationRef], nil,       nil,                      nil,                    nil,                            nil,                      true,                           true, EntityCategoryContains(M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro, sBlueprintToBuild)))..'; Can build here if ignoring overlapping and blacklist='..tostring(CanBuildAtLocation(aiBrain, sBlueprintToBuild, tPotentialBuildLocations[iBestLocationRef], nil, nil, nil, nil, nil, false, false, EntityCategoryContains(M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro, sBlueprintToBuild)))..'; Can build here using the same check as used for segments, but with this blueprint and with adjust='..tostring(CanBuildAtLocation(aiBrain, sBlueprintToBuild, tBuildLocation,     iPlateau,             iLandZone,           nil,                false,                              false,                  false,                          true,                           false))..'; iBlueprintSize='..iBlueprintSize..'; Can build here using corresponding blueprint size template, with adjust '..tsBlueprintsBySize[iBlueprintSize]..'='..tostring(CanBuildAtLocation(aiBrain, tsBlueprintsBySize[iBlueprintSize], tBuildLocation,     iPlateau,             iLandZone,           nil,                false,                              false,                  false,                          true,                           false))..'; Simple brain canbuild check for sBlueprintToBuild='..tostring(aiBrain:CanBuildStructureAt(sBlueprintToBuild, tPotentialBuildLocations[iBestLocationRef]))..'; Simple brain canbuild for template blueprint='..tostring(aiBrain:CanBuildStructureAt(tsBlueprintsBySize[iBlueprintSize], tPotentialBuildLocations[iBestLocationRef])))
+            LOG(sFunctionRef..': Can build here before adjust='..tostring(CanBuildAtLocation(aiBrain, sBlueprintToBuild, tPotentialBuildLocations[iBestLocationRef], nil,       nil,                      nil,                    nil,                            nil,                      true,                           true, EntityCategoryContains((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro)), sBlueprintToBuild)))..'; Can build here if ignoring overlapping and blacklist='..tostring(CanBuildAtLocation(aiBrain, sBlueprintToBuild, tPotentialBuildLocations[iBestLocationRef], nil, nil, nil, nil, nil, false, false, EntityCategoryContains((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro)), sBlueprintToBuild)))..'; Can build here using the same check as used for segments, but with this blueprint and with adjust='..tostring(CanBuildAtLocation(aiBrain, sBlueprintToBuild, tBuildLocation,     iPlateau,             iLandZone,           nil,                false,                              false,                  false,                          true,                           false))..'; iBlueprintSize='..iBlueprintSize..'; Can build here using corresponding blueprint size template, with adjust '..tsBlueprintsBySize[iBlueprintSize]..'='..tostring(CanBuildAtLocation(aiBrain, tsBlueprintsBySize[iBlueprintSize], tBuildLocation,     iPlateau,             iLandZone,           nil,                false,                              false,                  false,                          true,                           false))..'; Simple brain canbuild check for sBlueprintToBuild='..tostring(aiBrain:CanBuildStructureAt(sBlueprintToBuild, tPotentialBuildLocations[iBestLocationRef]))..'; Simple brain canbuild for template blueprint='..tostring(aiBrain:CanBuildStructureAt(tsBlueprintsBySize[iBlueprintSize], tPotentialBuildLocations[iBestLocationRef])))
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     if iBestLocationRef then
         if iBestTargetXAndZAdjust then
             return {tPotentialBuildLocations[iBestLocationRef][1] + iBestTargetXAndZAdjust[1], tPotentialBuildLocations[iBestLocationRef][2], tPotentialBuildLocations[iBestLocationRef][3] + iBestTargetXAndZAdjust[2]}
@@ -3232,7 +3382,6 @@ function GetLocationToMoveForConstruction(oUnit, tTargetLocation, sBlueprintID, 
 
     local sFunctionRef = 'GetLocationToMoveForConstruction'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -3260,7 +3409,6 @@ function GetLocationToMoveForConstruction(oUnit, tTargetLocation, sBlueprintID, 
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if we are already in range of the target, distance='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tTargetLocation)..'; iDistanceWantedFromTarget='..iDistanceWantedFromTarget..'; iBuildingRadius='..iBuildingRadius) end
         if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tTargetLocation) <= iDistanceWantedFromTarget then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Target location is already in range') end
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             return nil
         end
     end
@@ -3281,7 +3429,6 @@ function GetLocationToMoveForConstruction(oUnit, tTargetLocation, sBlueprintID, 
                             LOG(sFunctionRef..': Will be blocked by a building so wont move here')
                             M28Utilities.DrawLocation(tPotentialMoveLocation, 2)
                         end
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                         return nil
                     end
                 end
@@ -3291,24 +3438,20 @@ function GetLocationToMoveForConstruction(oUnit, tTargetLocation, sBlueprintID, 
             local iDistFromMoveToTarget = M28Utilities.GetDistanceBetweenPositions(tPotentialMoveLocation, tTargetLocation)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': returning tPotentialMoveLocation='..repru(tPotentialMoveLocation)..'; Dist to engineer='..M28Utilities.GetDistanceBetweenPositions(tPotentialMoveLocation, oUnit:GetPosition())..'; Dist to build location='..M28Utilities.GetDistanceBetweenPositions(tTargetLocation, oUnit:GetPosition())..'; iDistFromMoveToTarget='..iDistFromMoveToTarget) end
             if iDistFromMoveToTarget < iDistanceWantedFromTarget + 1 then
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 return tPotentialMoveLocation
             else
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Backup for moving there') end
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 return nil
             end
         elseif bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Cant move to the desired location, will draw in red') M28Utilities.DrawLocation(tPotentialMoveLocation, 2)
         end
         if iDistanceToMove <= 1 then
             if bDontReturnNilIfAlreadyInRangeOrNoNearbyLocation then
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 return {tTargetLocation[1], tTargetLocation[2], tTargetLocation[3]}
             end
             break
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return nil
 
     --Below was from M27 - left commented out as might be of use when introduce naval factory logic again
@@ -3325,7 +3468,7 @@ if tPossibleTarget and EntityCategoryContains(M28UnitInfo.refCategoryNavalFactor
 
     local iMaxCliffSearchRange = 15 + math.floor(iBuildDistance)
 
-    function IsCliffBlockingTarget(tTarget)
+    local function IsCliffBlockingTarget(tTarget)
         local iDistToMoveTarget = M28Utilities.GetDistanceBetweenPositions(tBuilderLocation, tTarget)
         local tCliffPositionCheck
         if iDistToMoveTarget > 1 then
@@ -3380,7 +3523,6 @@ function GetPartCompleteBuilding(aiBrain, oBuilder, iCategoryToBuild, iBuildingS
     --iEnemySearchRange: nil if dont care about nearby enemies, otherwise will ignore buildings that have enemies within iEnemySearchRange
     local sFunctionRef = 'GetPartCompleteBuilding'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tBuilderPosition = oBuilder:GetPosition()
     local tAllBuildings = aiBrain:GetUnitsAroundPoint(iCategoryToBuild, tBuilderPosition, iBuildingSearchRange, 'Ally')
@@ -3403,19 +3545,15 @@ function GetPartCompleteBuilding(aiBrain, oBuilder, iCategoryToBuild, iBuildingS
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return oNearestPartCompleteBuilding
 end
 
 function SlowlyRefreshBuildableLandZoneLocations(oOrigBrain)
     local sFunctionRef = 'SlowlyRefreshBuildableLandZoneLocations'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     bBuildLocationLoopActive = true
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     WaitTicks(1)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     local iSearchesConsideredThisTick
     local iTicksWaitedThisCycle
     local iSegmentsBeforeWaiting
@@ -3433,9 +3571,7 @@ function SlowlyRefreshBuildableLandZoneLocations(oOrigBrain)
                 --SearchForBuildableLocationsForLandOrWaterZone(aiBrain, iPlateauOrZero, iLandOrWaterZone, iOptionalMaxSegmentsToConsider)
             SearchForBuildableLocationsForLandOrWaterZone(aiBrain, iPlateau, iLandZone, iSegmentsBeforeWaiting * 10)
 
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             WaitTicks(1)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         end
     end
 
@@ -3465,36 +3601,28 @@ function SlowlyRefreshBuildableLandZoneLocations(oOrigBrain)
                     if tLandZoneInfo[M28Map.subrefLZTotalSegmentCount] >= 80 or tLandZoneInfo[M28Map.subrefLZOrWZMexCount] > 0 then
                         --SearchForBuildableLocationsForLandOrWaterZone(aiBrain, iPlateauOrZero, iLandOrWaterZone, iOptionalMaxSegmentsToConsider)
                         SearchForBuildableLocationsForLandOrWaterZone(aiBrain, iPlateau, iLandZone, iSegmentsBeforeWaiting)
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                         WaitTicks(1)
                         iTicksWaitedThisCycle = iTicksWaitedThisCycle + 1
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                     end
                 end
                 iTicksWaitedThisCycle = iTicksWaitedThisCycle + 1
             end
         end
         if iTicksWaitedThisCycle < 1000 then
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             WaitTicks(1000 - iTicksWaitedThisCycle)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
             iSegmentsBeforeWaiting = math.max(2, iSegmentsBeforeWaiting * 0.5)
         elseif iTicksWaitedThisCycle >= 3000 then
             iSegmentsBeforeWaiting = math.min(64, iSegmentsBeforeWaiting * 2)
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RecordBuildableCoreWaterZoneLocationsNearStartOfGame()
     local sFunctionRef = 'RecordBuildableCoreWaterZoneLocationsNearStartOfGame'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     bWZBuildLocationLoopActive = true
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     WaitTicks(1)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     local iSearchesConsideredThisTick
     local iTicksWaitedThisCycle
     local iSegmentsBeforeWaiting = 16 --Must be a multiple of 2, i.e. 2^x results in this
@@ -3557,14 +3685,11 @@ function RecordBuildableCoreWaterZoneLocationsNearStartOfGame()
             for iEntry, iWaterZone in tWZShortlist do
                         --SearchForBuildableLocationsForLandOrWaterZone(aiBrain, iPlateauOrZero, iLandOrWaterZone, iOptionalMaxSegmentsToConsider)
                 SearchForBuildableLocationsForLandOrWaterZone(aiBrain, 0, iWaterZone, iSegmentsBeforeWaiting)
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 WaitTicks(1)
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                 iTicksWaitedThisCycle = iTicksWaitedThisCycle + 1
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFactionOrNilIfAlreadyAssigned, tLZOrWZData, tLZOrWZTeamData, iPlateauOrZero, iLandOrWaterZone)
@@ -3572,7 +3697,6 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
 
     local sFunctionRef = 'DecideOnExperimentalToBuild'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iFactionRequired
     local iCategoryWanted
@@ -3580,15 +3704,15 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
     local bReserveLandExperimental = false
     local iGameEnderTemplateCategory
     local iGameEnderTemplateCategories
-    if not(M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) then iGameEnderTemplateCategories = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre
-    elseif M28Utilities.bQuietModActive then  iGameEnderTemplateCategories = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti
+    if not(M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) then iGameEnderTemplateCategories = (_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre))
+    elseif M28Utilities.bQuietModActive then  iGameEnderTemplateCategories = (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti))
     else iGameEnderTemplateCategories = M28UnitInfo.refCategoryGameEnder
     end
     local bGettingNonSeraphimAirExp = false
     local bGettingLandExp = false
     if not(tbEngineersOfFactionOrNilIfAlreadyAssigned) then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Already have unit under construction so will return experimentallevel') end
-        iCategoryWanted = M28UnitInfo.refCategoryExperimentalLevel - categories.NAVAL --Already have the unit under construction
+        iCategoryWanted = (_m28Cat and _m28Cat[19] or _m28InitCat and _m28InitCat()[19] or (M28UnitInfo.refCategoryExperimentalLevel - categories.NAVAL)) --Already have the unit under construction
         --Existing experimental assistance retains its category when a strategic
         --template becomes active. The explicit template action owns that work.
     elseif iActionToAssign == refActionManageGameEnderTemplate then
@@ -3603,7 +3727,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                 for iUnit, oUnit in tExperimentalsInLZ do
                     if M28UnitInfo.IsUnitValid(oUnit) and oUnit:GetFractionComplete() < 1 and oUnit:GetFractionComplete() > 0.001 then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Setting category to experimental level as have part complete experimental') end
-                        iCategoryWanted = M28UnitInfo.refCategoryExperimentalLevel - categories.NAVAL
+                        iCategoryWanted = (_m28Cat and _m28Cat[19] or _m28InitCat and _m28InitCat()[19] or (M28UnitInfo.refCategoryExperimentalLevel - categories.NAVAL))
                         break
                     end
                 end
@@ -3713,7 +3837,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
             if not(bEnemyHasDangerousLandExpWeCantHandleOrNearbyThreats) and M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refbPrioritiseProduction] then bEnemyHasDangerousLandExpWeCantHandleOrNearbyThreats = true end
 
             if not(bEnemyHasDangerousLandExpWeCantHandleOrNearbyThreats) then
-                local tNearbyEnemyLandCombat = aiBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryLandCombat - categories.TECH1, tLZOrWZData[M28Map.subrefMidpoint], 280, 'Enemy')
+                local tNearbyEnemyLandCombat = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[20] or _m28InitCat and _m28InitCat()[20] or (M28UnitInfo.refCategoryLandCombat - categories.TECH1)), tLZOrWZData[M28Map.subrefMidpoint], 280, 'Enemy')
                 if M28Utilities.IsTableEmpty(tNearbyEnemyLandCombat) == false then
                     local iNearbyMassThreat = M28UnitInfo.GetMassCostOfUnits(tNearbyEnemyLandCombat, true)
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iNearbyMassThreat='..iNearbyMassThreat) end
@@ -3754,10 +3878,10 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                 local iSecondaryPDThreatThreshold = 90000
 
                 if iFriendlyPDThreat < iMinPDThreatForT4PD or (aiBrain[M28Overseer.refbPrioritiseDefence] and iFriendlyPDThreat < math.max(60000, M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyMobileDFThreatNearOurSide] * 0.7) and (bEnemyHasDangerousLandExpWeCantHandleOrNearbyThreats or iFriendlyPDThreat < M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyMobileDFThreatNearOurSide] * 0.5)) then
-                    iCategoryWanted = M28UnitInfo.refCategoryPD * categories.EXPERIMENTAL
+                    iCategoryWanted = (_m28Cat and _m28Cat[21] or _m28InitCat and _m28InitCat()[21] or (M28UnitInfo.refCategoryPD * categories.EXPERIMENTAL))
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will get long ranged PD') end
                 elseif iFriendlyPDThreat < M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyMobileDFThreatNearOurSide] and (iFriendlyPDThreat < iMaxPDThreatForMoreT4PD or aiBrain[M28Overseer.refbPrioritiseDefence]) and (iFriendlyPDThreat < iSecondaryPDThreatThreshold or tLZOrWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]) then
-                    iCategoryWanted = M28UnitInfo.refCategoryPD * categories.EXPERIMENTAL
+                    iCategoryWanted = (_m28Cat and _m28Cat[21] or _m28InitCat and _m28InitCat()[21] or (M28UnitInfo.refCategoryPD * categories.EXPERIMENTAL))
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will get more long ranged PD') end
                 end
             end
@@ -3782,9 +3906,9 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                         --Air personality - prioritize air experimental
                         if (M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat] or 0) + (M28Team.tTeamData[iTeam][M28Team.subrefiOurT1ToT3BomberThreat] or 0) + (M28Team.tTeamData[iTeam][M28Team.subrefiOurExpBomberThreat] or 0) <= 50000 then
                             if tbEngineersOfFactionOrNilIfAlreadyAssigned[M28UnitInfo.refFactionSeraphim] and not(aiBrain.M28Easy) then
-                                iCategoryWanted = M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                iCategoryWanted = (_m28Cat and _m28Cat[22] or _m28InitCat and _m28InitCat()[22] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                             else
-                                iCategoryWanted = (M28UnitInfo.refCategoryBomber + M28UnitInfo.refCategoryGunship) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                iCategoryWanted = (_m28Cat and _m28Cat[23] or _m28InitCat and _m28InitCat()[23] or ((M28UnitInfo.refCategoryBomber + M28UnitInfo.refCategoryGunship) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
 
                                 bGettingNonSeraphimAirExp = true
                             end
@@ -3796,7 +3920,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                     
                     --T4 SAM (bottom priority - only if nothing else selected AND conditions met)
                     if not(iCategoryWanted) and bWantT4SAM then
-                        iCategoryWanted = M28UnitInfo.refCategoryStructureAA * categories.EXPERIMENTAL
+                        iCategoryWanted = (_m28Cat and _m28Cat[24] or _m28InitCat and _m28InitCat()[24] or (M28UnitInfo.refCategoryStructureAA * categories.EXPERIMENTAL))
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': T4 SAM') end
                     end
                 else
@@ -3816,7 +3940,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                 for iBrain, oBrain in M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.subreftoFriendlyM28Brains] do
                                     iTeamNukes = iTeamNukes + oBrain:GetCurrentUnits(M28UnitInfo.refCategorySML)
                                     --Treat us as having more nukes if we have an experimental nuke
-                                    if iTeamNukes > 0 and oBrain:GetFactionIndex() == M28UnitInfo.refFactionSeraphim then iTeamNukes = iTeamNukes + oBrain:GetCurrentUnits(M28UnitInfo.refCategorySML * categories.EXPERIMENTAL) * 2 end
+                                    if iTeamNukes > 0 and oBrain:GetFactionIndex() == M28UnitInfo.refFactionSeraphim then iTeamNukes = iTeamNukes + oBrain:GetCurrentUnits((_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategorySML * categories.EXPERIMENTAL))) * 2 end
                                 end
                                 local bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateauOrZero, iLandOrWaterZone, false, nil, M28UnitInfo.refCategorySML)
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iTeamNukes based on getcurrentunits='..iTeamNukes..'; iOtherLandZonesWithExperimental='..iOtherLandZonesWithExperimental) end
@@ -3825,7 +3949,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iTeamNukes after update='..iTeamNukes..'; Radar coverage='..(tLZOrWZTeamData[M28Map.refiRadarCoverage] or 'nil')..'; Our Gunship threat='..M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.subrefiOurGunshipThreat]..'; Enemy T3 MAA count='..M28Team.tTeamData[iTeam][M28Team.iEnemyT3MAAActiveCount]) end
                                 if ((iTeamNukes == 0 or (iOtherLandZonesWithExperimental == 0 and iTeamNukes == 1 and M28Map.iMapSize > 512 and M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] >= 3))
                                         or (aiBrain[M28Economy.refbBuiltParagon] and iTeamNukes <= 8 and 6 + iTeamNukes * 6 < M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategorySML) * 6 < M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount]))
-                                        and (not(tbEngineersOfFactionOrNilIfAlreadyAssigned[M28UnitInfo.refFactionSeraphim]) or M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] == 1 or M28Map.bIsCampaignMap or M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL) == 0)
+                                        and (not(tbEngineersOfFactionOrNilIfAlreadyAssigned[M28UnitInfo.refFactionSeraphim]) or M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] == 1 or M28Map.bIsCampaignMap or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL))) == 0)
                                         --Require omni or large gunship threat or have built multiple exps, otherwise run the risk of thinking enemy doesnt have land experimental when they do
                                         and (tLZOrWZTeamData[M28Map.refiRadarCoverage] > M28UnitInfo.iT2RadarSize or tLZOrWZTeamData[M28Map.refbBaseInSafePosition] or M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] >= 2 or M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.subrefiOurGunshipThreat] >= math.max(30000, M28Team.tTeamData[iTeam][M28Team.iEnemyT3MAAActiveCount] * 4000)) then
                                     --Do we have a friendly base that is in a safe position, and this zone isnt, such that we shouldnt build a nuke and just leave the other base to build a nuke? (assuming ore lifetime exp constructed count is relatively low)
@@ -3870,14 +3994,14 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iHighestNukeTargetValue='..iHighestNukeTargetValue..'; Team gross energy='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy]..'; iValueAdjust='..iValueAdjust) end
                                     if iHighestNukeTargetValue >= (20000 + iValueAdjust) * iExpConstructedFactor and (iHighestNukeTargetValue >= (30000 + iValueAdjust)*iExpConstructedFactor or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 550 + 200 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) then
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to get a normal nuke') end
-                                        iCategoryWanted = M28UnitInfo.refCategorySML - categories.EXPERIMENTAL
+                                        iCategoryWanted = (_m28Cat and _m28Cat[27] or _m28InitCat and _m28InitCat()[27] or (M28UnitInfo.refCategorySML - categories.EXPERIMENTAL))
                                         -- Exp/GameEnder Debug: Log nuke decision
                                         if bExpGameEnderDebugMessages then
                                             LOG('[NUKE/ARTI DECISION] BUILDING NUKE (SML): TargetValue='..iHighestNukeTargetValue..' | TeamNukes='..iTeamNukes..' | TeamLandExp='..iTeamLandExperimentals..' | GrossEnergy='..string.format('%.0f', M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy])..' | ExpCount='..M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount])
                                         end
                                     elseif aiBrain[M28Economy.refbBuiltParagon] and iTeamLandExperimentals >= 3 and (iHighestNukeTargetValue >= 10000 or iTeamLandExperimentals >= math.min(7, 4 + iTeamNukes)) then
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want more nukes as have a paragon') end
-                                        iCategoryWanted = M28UnitInfo.refCategorySML - categories.EXPERIMENTAL
+                                        iCategoryWanted = (_m28Cat and _m28Cat[27] or _m28InitCat and _m28InitCat()[27] or (M28UnitInfo.refCategorySML - categories.EXPERIMENTAL))
                                         -- Exp/GameEnder Debug: Log paragon-based nuke decision
                                         if bExpGameEnderDebugMessages then
                                             LOG('[NUKE/ARTI DECISION] BUILDING NUKE (PARAGON): TargetValue='..iHighestNukeTargetValue..' | TeamNukes='..iTeamNukes..' | TeamLandExp='..iTeamLandExperimentals..' | HasParagon=true')
@@ -3898,7 +4022,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get land experimental') end
                     elseif iRand >= 3 then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will get air experimental') end
-                        iCategoryWanted = (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.STRUCTURE - categories.TRANSPORTFOCUS
+                        iCategoryWanted = (_m28Cat and _m28Cat[28] or _m28InitCat and _m28InitCat()[28] or ((M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.STRUCTURE - categories.TRANSPORTFOCUS))
                     end
                 end
 
@@ -3924,7 +4048,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                             end
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering small random % chance of getting t3 arti, iChance='..iChance) end
                             if math.random(1,100) <= iChance then
-                                iCategoryWanted = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre
+                                iCategoryWanted = (_m28Cat and _m28Cat[29] or _m28InitCat and _m28InitCat()[29] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre))
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try and get t3 arti') end
                                 if bExpGameEnderDebugMessages then LOG('[NUKE/ARTI DECISION] BUILDING T3 ARTI (early random): Chance='..string.format('%.0f', iChance)..'% | EnemyTurtling='..tostring(bEnemyIsTurtling)..' | EnemyLandExp='..iEnemyLandExpCount..' | OurLandExp='..iTeamLandExperimentals..' | OurMass='..iOurMass..' | EnemyMass='..iEnemyMassIncome) end
                             end
@@ -4041,7 +4165,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                         --Experimental level shields-  prioritise over normal experimentals
                         if aiBrain[M28Overseer.refbCanBuildExperimentalShields] and not(iCategoryWanted) and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0 and (tLZOrWZTeamData[M28Map.subrefiExperimentalShieldConstructedCount] or 0) == 0 and ShouldAllowExperimentalStaticDefenseInZone(tLZOrWZData, tLZOrWZTeamData, iTeam) then
                             if aiBrain[M28Overseer.refiExperimentalShieldCategory] then iCategoryWanted = aiBrain[M28Overseer.refiExperimentalShieldCategory]
-                            else iCategoryWanted = M28UnitInfo.refCategoryFixedShield * categories.EXPERIMENTAL --redundancy
+                            else iCategoryWanted = (_m28Cat and _m28Cat[30] or _m28InitCat and _m28InitCat()[30] or (M28UnitInfo.refCategoryFixedShield * categories.EXPERIMENTAL)) --redundancy
                             end
                         end
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished deciding if we want to get a category either for LOUD T3 arti, or experimental shield, is iCategoryWanted nil='..tostring(iCategoryWanted == nil)..'; aiBrain[M28Overseer.refbCanBuildExperimentalShields]='..tostring(aiBrain[M28Overseer.refbCanBuildExperimentalShields] or false)..'; Constructed exp count='..M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount]..'; T3 mex count='..tLZOrWZTeamData[M28Map.subrefMexCountByTech][3]) end
@@ -4056,7 +4180,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                             --LOUD specific - dont get air exp if already have one and can path to enemy by land and enemy has significant MAA threat
                             local bDontGetAirExp = false
                             --M28Easy doesnt micro ahwassas well, so prefer ythothas
-                            if aiBrain.M28Easy and aiBrain:GetFactionIndex() == M28UnitInfo.refFactionSeraphim and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] and M28Conditions.GetLifetimeBuildCount(aiBrain, categories.BOMBER * categories.EXPERIMENTAL) >= M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryLandExperimental) then
+                            if aiBrain.M28Easy and aiBrain:GetFactionIndex() == M28UnitInfo.refFactionSeraphim and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] and M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[31] or _m28InitCat and _m28InitCat()[31] or (categories.BOMBER * categories.EXPERIMENTAL))) >= M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryLandExperimental) then
                                 bDontGetAirExp = true
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want ahwassa yet due to M28Easy being used') end
                             elseif (M28Utilities.bLoudModActive or (M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyGroundAAThreatNearOurSide] >= 20000 and not(tbEngineersOfFactionOrNilIfAlreadyAssigned[M28UnitInfo.refFactionSeraphim])))  and M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat] >= 10000 + 5000 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyGroundAAThreatNearOurSide] >= 8000 and (bCanPathByLand or M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyGroundAAThreatNearOurSide] >= 16000) then
@@ -4070,7 +4194,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     local iTeamAirExp = 0
                                     local iTeamGameEnder = 0
                                     for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
-                                        iTeamAirExp = iTeamAirExp + oBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL)
+                                        iTeamAirExp = iTeamAirExp + oBrain:GetCurrentUnits((_m28Cat and _m28Cat[32] or _m28InitCat and _m28InitCat()[32] or (M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL)))
                                         iTeamGameEnder = oBrain:GetCurrentUnits(M28UnitInfo.refCategoryGameEnder) + oBrain:GetCurrentUnits(M28UnitInfo.refCategoryFixedT3Arti) * 0.3
                                         if iTeamAirExp >= 8 then break end
                                     end
@@ -4084,9 +4208,9 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     local iGameEnderCount = 0
                                     for iBrain, oBrain in M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.subreftoFriendlyM28Brains] do
                                         iGameEnderCount = iGameEnderCount + oBrain:GetCurrentUnits(M28UnitInfo.refCategoryGameEnder)
-                                        iAhwassaCount = iAhwassaCount + oBrain:GetCurrentUnits(M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL)
-                                        iExpGunshipCount = iExpGunshipCount + 0.5 * oBrain:GetCurrentUnits((M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryCzar) * categories.EXPERIMENTAL)
-                                        iCurT3ArtiAndNovaxCount = iCurT3ArtiAndNovaxCount + oBrain:GetCurrentUnits(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre)
+                                        iAhwassaCount = iAhwassaCount + oBrain:GetCurrentUnits((_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL)))
+                                        iExpGunshipCount = iExpGunshipCount + 0.5 * oBrain:GetCurrentUnits((_m28Cat and _m28Cat[33] or _m28InitCat and _m28InitCat()[33] or ((M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryCzar) * categories.EXPERIMENTAL)))
+                                        iCurT3ArtiAndNovaxCount = iCurT3ArtiAndNovaxCount + oBrain:GetCurrentUnits((_m28Cat and _m28Cat[29] or _m28InitCat and _m28InitCat()[29] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre)))
                                     end
                                     --Treat 2 czars/soulrippers as being worth 1 ahwassa
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAhwassaCount='..iAhwassaCount..'; M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.subrefiOurExpBomberThreat]='..M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.subrefiOurExpBomberThreat]..'; iExpGunshipCount='..iExpGunshipCount..'; iCurT3ArtiAndNovaxCount='..iCurT3ArtiAndNovaxCount..'; iGameEnderCount='..iGameEnderCount) end
@@ -4097,12 +4221,12 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                         elseif aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] and M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbFarBehindOnAir] then
                                             iMaxAirExpWanted = iMaxAirExpWanted - 1
                                         end
-                                        if tbEngineersOfFactionOrNilIfAlreadyAssigned[M28UnitInfo.refFactionSeraphim] and iAhwassaCount <= 3 and iMaxAirExpWanted <= iAhwassaCount and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryBomber * categories.BOMBER) <= 5 then iMaxAirExpWanted = iMaxAirExpWanted + 1 end
+                                        if tbEngineersOfFactionOrNilIfAlreadyAssigned[M28UnitInfo.refFactionSeraphim] and iAhwassaCount <= 3 and iMaxAirExpWanted <= iAhwassaCount and M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (M28UnitInfo.refCategoryBomber * categories.BOMBER))) <= 5 then iMaxAirExpWanted = iMaxAirExpWanted + 1 end
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMaxAirExpWanted='..iMaxAirExpWanted..'; iAhwassaOrModGunshipCount='..iAhwassaOrModGunshipCount) end
                                         if iAhwassaOrModGunshipCount >= iMaxAirExpWanted then
                                             --Check underconstruction experimentals
-                                            local bHaveExperimentalForThisLandZone, iUnderConstructionAirExp = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateauOrZero, iLandOrWaterZone, nil, nil, M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL)
-                                            local bHaveExperimentalForThisLandZone, iUnderConstructionOtherExp = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateauOrZero, iLandOrWaterZone, nil, nil, M28UnitInfo.refCategoryExperimentalLevel - M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL)
+                                            local bHaveExperimentalForThisLandZone, iUnderConstructionAirExp = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateauOrZero, iLandOrWaterZone, nil, nil, (_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL)))
+                                            local bHaveExperimentalForThisLandZone, iUnderConstructionOtherExp = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateauOrZero, iLandOrWaterZone, nil, nil, (_m28Cat and _m28Cat[35] or _m28InitCat and _m28InitCat()[35] or (M28UnitInfo.refCategoryExperimentalLevel - M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL)))
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want more air experimentals for now subject to what is under construction, iUnderConstructionAirExp='..iUnderConstructionAirExp..'; iUnderConstructionOtherExp='..iUnderConstructionOtherExp) end
                                             iAhwassaOrModGunshipCount = iAhwassaOrModGunshipCount + iUnderConstructionAirExp
                                             iMaxAirExpWanted = iMaxAirExpWanted + iUnderConstructionOtherExp
@@ -4120,7 +4244,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     iCategoryWanted = M28UnitInfo.refCategoryParagon
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Getting paragon') end
                                 elseif tbEngineersOfFactionOrNilIfAlreadyAssigned[M28UnitInfo.refFactionSeraphim] then
-                                    iCategoryWanted = M28UnitInfo.refCategorySML * categories.EXPERIMENTAL
+                                    iCategoryWanted = (_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategorySML * categories.EXPERIMENTAL))
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Getting yolona') end
                                 end
 
@@ -4130,14 +4254,14 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     iCategoryWanted = M28UnitInfo.refCategoryLandExperimental
                                 elseif aiBrain[M28Overseer.refbPrioritiseAir] or not(bCanPathAmphibiously) then
                                     if aiBrain[M28Overseer.refbPrioritiseAir] and math.random(1,2) == 1 then
-                                        iCategoryWanted = M28UnitInfo.refCategoryAirNonScout * categories.EXPERIMENTAL
+                                        iCategoryWanted = (_m28Cat and _m28Cat[36] or _m28InitCat and _m28InitCat()[36] or (M28UnitInfo.refCategoryAirNonScout * categories.EXPERIMENTAL))
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Not prioritising units but are an air brain so will just get experimental air level unit') end
                                     else
-                                        iCategoryWanted = M28UnitInfo.refCategoryAirNonScout * categories.EXPERIMENTAL + M28UnitInfo.refCategoryExperimentalStructure
+                                        iCategoryWanted = (_m28Cat and _m28Cat[37] or _m28InitCat and _m28InitCat()[37] or (M28UnitInfo.refCategoryAirNonScout * categories.EXPERIMENTAL + M28UnitInfo.refCategoryExperimentalStructure))
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Not prioritising units but either are air brain or cant path amphibiously so will just get experimental building or air') end
                                     end
                                 else
-                                    iCategoryWanted = M28UnitInfo.refCategoryExperimentalLevel - categories.TRANSPORTATION
+                                    iCategoryWanted = (_m28Cat and _m28Cat[38] or _m28InitCat and _m28InitCat()[38] or (M28UnitInfo.refCategoryExperimentalLevel - categories.TRANSPORTATION))
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Not prioritising units so will just get experimental level unit') end
                                 end
                                 --Exclude game-enders
@@ -4184,7 +4308,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     if bPrioritiseLand then
                                         iCategoryWanted = iUEFLandExpCategory
                                     elseif bCanBuildNovax and aiBrain[M28Overseer.refbPrioritiseAir] then
-                                        iCategoryWanted = M28UnitInfo.refCategoryNovaxCentre + (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                        iCategoryWanted = (_m28Cat and _m28Cat[39] or _m28InitCat and _m28InitCat()[39] or (M28UnitInfo.refCategoryNovaxCentre + (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                     elseif bEnemyHasFatboys and bCanBuildNovax and iCurNovaxCount == 0 then
                                         iCategoryWanted = M28UnitInfo.refCategoryNovaxCentre
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get novax1') end
@@ -4196,7 +4320,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                         if bWantNovaxInsteadOfArti then
                                             iCategoryWanted = M28UnitInfo.refCategoryNovaxCentre
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get novax2') end
-                                        else iCategoryWanted =  M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE
+                                        else iCategoryWanted =  (_m28Cat and _m28Cat[11] or _m28InitCat and _m28InitCat()[11] or (M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE))
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get mavor1') end
                                         end
                                     elseif iCurNovaxCount == 0 and bWantNovaxInsteadOfArti then
@@ -4225,7 +4349,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get novax4') end
                                                 else
                                                     if tLZOrWZTeamData[M28Map.subrefLZbCoreBase] or aiBrain[M28Overseer.refbCanBuildExperimentalShields] or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 999 or iEnemyBasesWithinArtiThreshold == 0 or (iFurthestEnemyBaseDist >= iArtiThreshold and (iEnemyBasesWithinArtiThreshold < 1 + 2 * iEnemyBasesOutsideArtiThreshold)) then
-                                                        iCategoryWanted =  M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE
+                                                        iCategoryWanted =  (_m28Cat and _m28Cat[11] or _m28InitCat and _m28InitCat()[11] or (M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE))
                                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get mavor2') end
                                                     else
                                                         iCategoryWanted = M28UnitInfo.refCategoryFixedT3Arti
@@ -4237,7 +4361,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get novax5') end
                                             else
                                                 if iCurT3ArtiCount >= 5 or tLZOrWZTeamData[M28Map.subrefLZbCoreBase] or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 999 or iEnemyBasesWithinArtiThreshold == 0 or (iFurthestEnemyBaseDist >= iArtiThreshold and iEnemyBasesWithinArtiThreshold < 1 + 2 * iEnemyBasesOutsideArtiThreshold) then
-                                                    iCategoryWanted = M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE
+                                                    iCategoryWanted = (_m28Cat and _m28Cat[11] or _m28InitCat and _m28InitCat()[11] or (M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE))
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get mavor3') end
                                                 else
                                                     iCategoryWanted = M28UnitInfo.refCategoryFixedT3Arti
@@ -4254,7 +4378,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                                     iCategoryWanted = M28UnitInfo.refCategoryFixedT3Arti
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Fixed T3 arti 3UEF') end
                                                 else
-                                                    iCategoryWanted = M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE
+                                                    iCategoryWanted = (_m28Cat and _m28Cat[11] or _m28InitCat and _m28InitCat()[11] or (M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE))
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get mavor4') end
                                                 end
                                             end
@@ -4264,7 +4388,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     if bPrioritiseLand and bCanPathAmphibiously then
                                         iCategoryWanted = iUEFLandExpCategory
                                     elseif bCanBuildNovax and aiBrain[M28Overseer.refbPrioritiseAir] then
-                                        iCategoryWanted = M28UnitInfo.refCategoryNovaxCentre + (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                        iCategoryWanted = (_m28Cat and _m28Cat[39] or _m28InitCat and _m28InitCat()[39] or (M28UnitInfo.refCategoryNovaxCentre + (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                         --Cant path with land - prioritise novax more
                                     elseif iCurFatboyCount == 0 and iEnemyLandExperimentalCount > 0 then
                                         iCategoryWanted = iUEFLandExpCategory
@@ -4278,14 +4402,14 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                                     iCategoryWanted = M28UnitInfo.refCategoryNovaxCentre
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get novax7') end
                                                 else
-                                                    iCategoryWanted =  M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE
+                                                    iCategoryWanted =  (_m28Cat and _m28Cat[11] or _m28InitCat and _m28InitCat()[11] or (M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE))
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get mavor5') end
                                                 end
                                             elseif bCanBuildNovax and iCurNovaxCount < math.max(2, iCurT3ArtiCount) and (not(bEnemyHasExperimentalShields) or iCurNovaxCount == 0) then
                                                 iCategoryWanted = M28UnitInfo.refCategoryNovaxCentre
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get novax8') end
                                             else
-                                                iCategoryWanted = M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE
+                                                iCategoryWanted = (_m28Cat and _m28Cat[11] or _m28InitCat and _m28InitCat()[11] or (M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE))
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get mavor6') end
                                             end
                                         else
@@ -4298,7 +4422,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                                     iCategoryWanted = M28UnitInfo.refCategoryFixedT3Arti
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Fixed T3 arti 4') end
                                                 else
-                                                    iCategoryWanted = M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE
+                                                    iCategoryWanted = (_m28Cat and _m28Cat[11] or _m28InitCat and _m28InitCat()[11] or (M28UnitInfo.refCategoryExperimentalArti - categories.MOBILE))
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get mavor7') end
                                                 end
                                             end
@@ -4326,11 +4450,11 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
 
                                 for iBrain, oBrain in M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.subreftoFriendlyM28Brains] do
                                     iGameEnderCount = iGameEnderCount + oBrain:GetCurrentUnits(M28UnitInfo.refCategoryGameEnder)
-                                    iAhwassaCount = iAhwassaCount + oBrain:GetCurrentUnits(M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL)
+                                    iAhwassaCount = iAhwassaCount + oBrain:GetCurrentUnits((_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL)))
                                     iCurT3ArtiCount = iCurT3ArtiCount + oBrain:GetCurrentUnits(M28UnitInfo.refCategoryFixedT3Arti) + oBrain:GetCurrentUnits(M28UnitInfo.refCategoryExperimentalArti) * 3
                                 end
                                 if iAhwassaCount >= iMaxAhwassaWanted then bDontGetAhwassa = true end
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Sera builder, iGameEnderCount='..iGameEnderCount..'; iAhwassaCount='..iAhwassaCount..'; iCurT3ArtiCount='..iCurT3ArtiCount..'; Have air control='..tostring(M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbHaveAirControl])..'; iTeamLandExperimentals='..iTeamLandExperimentals..'; bEnemyHasDangerousLandExpWeCantHandleOrNearbyThreats='..tostring(bEnemyHasDangerousLandExpWeCantHandleOrNearbyThreats)..'; bDontConsiderGameEnderInMostCases='..tostring(bDontConsiderGameEnderInMostCases)..'; Constructed exp count='..M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount]..'; Ahwassa LC='..M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL)..'; Gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..'; Dist to enemy='..M28Utilities.GetDistanceBetweenPositions(tLZOrWZData[M28Map.subrefMidpoint], tLZOrWZTeamData[M28Map.reftClosestEnemyBase])..'; EnemyAirAA='..iEnemyAirAAThreat..'; OurAirAA='..iOurAirAAThreat..'; bEnemyAirParityOrGreater='..tostring(bEnemyAirParityOrGreater)..'; iEnemyPenetratorFighterThreat='..iEnemyPenetratorFighterThreat..'; bEnemyPenetratorFighterThreat='..tostring(bEnemyPenetratorFighterThreat)..'; iMaxAhwassaWanted='..iMaxAhwassaWanted..'; bDontGetAhwassa='..tostring(bDontGetAhwassa)) end
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Sera builder, iGameEnderCount='..iGameEnderCount..'; iAhwassaCount='..iAhwassaCount..'; iCurT3ArtiCount='..iCurT3ArtiCount..'; Have air control='..tostring(M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbHaveAirControl])..'; iTeamLandExperimentals='..iTeamLandExperimentals..'; bEnemyHasDangerousLandExpWeCantHandleOrNearbyThreats='..tostring(bEnemyHasDangerousLandExpWeCantHandleOrNearbyThreats)..'; bDontConsiderGameEnderInMostCases='..tostring(bDontConsiderGameEnderInMostCases)..'; Constructed exp count='..M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount]..'; Ahwassa LC='..M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL)))..'; Gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..'; Dist to enemy='..M28Utilities.GetDistanceBetweenPositions(tLZOrWZData[M28Map.subrefMidpoint], tLZOrWZTeamData[M28Map.reftClosestEnemyBase])..'; EnemyAirAA='..iEnemyAirAAThreat..'; OurAirAA='..iOurAirAAThreat..'; bEnemyAirParityOrGreater='..tostring(bEnemyAirParityOrGreater)..'; iEnemyPenetratorFighterThreat='..iEnemyPenetratorFighterThreat..'; bEnemyPenetratorFighterThreat='..tostring(bEnemyPenetratorFighterThreat)..'; iMaxAhwassaWanted='..iMaxAhwassaWanted..'; bDontGetAhwassa='..tostring(bDontGetAhwassa)) end
                                 if aiBrain[M28Overseer.refbPrioritiseAir] then
                                     if bDontGetAhwassa then
                                         if M28Conditions.WantMoreFactories(iTeam, iPlateauOrZero, iLandOrWaterZone) then
@@ -4339,15 +4463,15 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                             iCategoryWanted = nil
                                         end
                                     else
-                                        iCategoryWanted = (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                        iCategoryWanted = (_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or ((M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                     end
                                     --If we have air control, or arent facing a threat from enemy land, then consider either exp bomber or yolona oss
-                                    iCategoryWanted = M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                    iCategoryWanted = (_m28Cat and _m28Cat[41] or _m28InitCat and _m28InitCat()[41] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                 elseif bPrioritiseLand and bCanPathAmphibiously then
                                     iCategoryWanted = M28UnitInfo.refCategoryLandExperimental - iGameEnderTemplateCategories - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.STRUCTURE * categories.ANTIAIR
                                     bGettingLandExp = true
                                 elseif not(bCanPathByLand) or (not(bDontGetAhwassa) and (M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbHaveAirControl] or (not(M28Team.tTeamData[iTeam][M28Team.refbFarBehindOnAir]) and iTeamLandExperimentals >= math.max(1, iEnemyLandExperimentalCount)) or (not(bEnemyHasDangerousLandExpWeCantHandleOrNearbyThreats) or iTeamLandExperimentals > iEnemyLandExperimentalCount + 2))) then
-                                    local iAhwassaLifetimeCount = M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL)
+                                    local iAhwassaLifetimeCount = M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL)))
                                     if bDontGetAhwassa or (not(bDontConsiderGameEnderInMostCases) and iAhwassaLifetimeCount > 0 and (iAhwassaCount >= 2 or iAhwassaLifetimeCount >= 3) and (iGameEnderCount * 3 + iCurT3ArtiCount < 3 * iAhwassaLifetimeCount) and (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] >= 4 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 25 + 25 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) and
                                             --If have air control: Be much more likely to get lots of ahwassa first
                                             ((M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbHaveAirControl] and (iGameEnderCount == 0 or iGameEnderCount * 4 < iAhwassaCount) and (iCurT3ArtiCount < 3 or iCurT3ArtiCount + iGameEnderCount * 4 < iAhwassaCount) and iAhwassaCount >= 1 and iAhwassaLifetimeCount >= 4 and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] >= math.max(5, 2 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) and (M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti] or iAhwassaCount >= 3 or iAhwassaLifetimeCount >= 7))
@@ -4359,11 +4483,11 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Fixed T3 arti 5') end
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will get T3 arti as enemy base within 750 and iCurT3ArtiCount='..iCurT3ArtiCount) end
                                         else
-                                            iCategoryWanted = M28UnitInfo.refCategorySML * categories.EXPERIMENTAL
+                                            iCategoryWanted = (_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategorySML * categories.EXPERIMENTAL))
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will get a yolona oss') end
                                         end
                                     else
-                                        iCategoryWanted = M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                        iCategoryWanted = (_m28Cat and _m28Cat[41] or _m28InitCat and _m28InitCat()[41] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will build an ahwassa') end
                                     end
                                 else
@@ -4371,11 +4495,11 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     if not(bEnemyHasDangerousLandExpWeCantHandleOrNearbyThreats) and (M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti] or (iTeamLandExperimentals >= 3 and iAhwassaCount >= 3)) then
                                         local iCurT3ArtiCount = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryFixedT3Arti)
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Defending against arti so considering yolona or t3 arti since we dont have air control, unless our lifetime count for an ahwassa is 0, iCurT3ArtiCount='..iCurT3ArtiCount) end
-                                        if not(bDontGetAhwassa) and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL) == 0 then
-                                            iCategoryWanted = M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                        if not(bDontGetAhwassa) and M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL))) == 0 then
+                                            iCategoryWanted = (_m28Cat and _m28Cat[41] or _m28InitCat and _m28InitCat()[41] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will get exp bomber') end
                                         elseif iCurT3ArtiCount >= 4 or (not(bDontConsiderGameEnderInMostCases) and (aiBrain[M28Overseer.refbCanBuildExperimentalShields] or iFurthestEnemyBaseDist >= iArtiThreshold or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 50 + 40 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) then
-                                            iCategoryWanted = M28UnitInfo.refCategorySML * categories.EXPERIMENTAL
+                                            iCategoryWanted = (_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategorySML * categories.EXPERIMENTAL))
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will get yolona') end
                                         else
                                             iCategoryWanted = M28UnitInfo.refCategoryFixedT3Arti
@@ -4386,22 +4510,22 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     elseif (iTeamLandExperimentals >= 3 + 3 * (aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryFixedT3Arti) + iGameEnderCount * 2) and ((iTeamLandExperimentals >= math.max(5, iEnemyLandExperimentalCount + 1) or aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryLandExperimental) >= 3 + iGameEnderCount) or (iGameEnderCount == 0 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 80))) or (not(bDontConsiderGameEnderInMostCases) and (bEnemyHasExperimentalShields or aiBrain[M28Overseer.refbCanBuildExperimentalShields]) and iTeamLandExperimentals >= 1 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 80 or iTeamLandExperimentals >= 3 + iGameEnderCount)) then
                                         if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 70 and iDistToNearestEnemyBase <= iArtiThreshold then
                                             local iT3ArtiCount = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryFixedT3Arti)
-                                            if not(bDontGetAhwassa) and not(bDontConsiderGameEnderInMostCases) and iAhwassaCount < (iT3ArtiCount + iGameEnderCount * 3) and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL) < 2 + (iT3ArtiCount + iGameEnderCount * 3) then
-                                                iCategoryWanted = M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                            if not(bDontGetAhwassa) and not(bDontConsiderGameEnderInMostCases) and iAhwassaCount < (iT3ArtiCount + iGameEnderCount * 3) and M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL))) < 2 + (iT3ArtiCount + iGameEnderCount * 3) then
+                                                iCategoryWanted = (_m28Cat and _m28Cat[41] or _m28InitCat and _m28InitCat()[41] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': want an ahwassa') end
                                             elseif iT3ArtiCount < 4 and not(bEnemyHasExperimentalShields) and (bDontConsiderGameEnderInMostCases or iFurthestEnemyBaseDist <= iArtiThreshold or iEnemyBasesWithinArtiThreshold >= 1 + 2 * iEnemyBasesOutsideArtiThreshold or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 30 + 50 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) then
                                                 iCategoryWanted = M28UnitInfo.refCategoryFixedT3Arti
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Fixed T3 arti 7 Sera') end
                                             else
-                                                iCategoryWanted = M28UnitInfo.refCategorySML * categories.EXPERIMENTAL
+                                                iCategoryWanted = (_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategorySML * categories.EXPERIMENTAL))
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': want sera Exp nuke') end
                                             end
                                         else
-                                            if not(bDontGetAhwassa) and ((bDontConsiderGameEnderInMostCases or (iAhwassaCount < 1 + iGameEnderCount * 3 and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL) <= 2 + iGameEnderCount * 3)) or (bEnemyHasExperimentalShields and iAhwassaCount >= math.max(1, 2 * iEnemyLandExperimentalCount))) then
-                                                iCategoryWanted = M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                            if not(bDontGetAhwassa) and ((bDontConsiderGameEnderInMostCases or (iAhwassaCount < 1 + iGameEnderCount * 3 and M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL))) <= 2 + iGameEnderCount * 3)) or (bEnemyHasExperimentalShields and iAhwassaCount >= math.max(1, 2 * iEnemyLandExperimentalCount))) then
+                                                iCategoryWanted = (_m28Cat and _m28Cat[41] or _m28InitCat and _m28InitCat()[41] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want ahwassa') end
                                             else
-                                                iCategoryWanted = M28UnitInfo.refCategorySML * categories.EXPERIMENTAL
+                                                iCategoryWanted = (_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategorySML * categories.EXPERIMENTAL))
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': decided to get a yolona') end
                                             end
                                         end
@@ -4409,7 +4533,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                         --We arent defending against arti (or if we are we have a more urgent enemy land exp threat), and dont have lots of ahwassa and land exp, so build either exp bomber or ythotha
                                         --If have 5+ land experimentals then consider an ahwassa even if lack air control
                                         if not(bDontGetAhwassa) and (iAhwassaCount + 1) * 2 + 3 < iTeamLandExperimentals then
-                                            iCategoryWanted = M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                            iCategoryWanted = (_m28Cat and _m28Cat[41] or _m28InitCat and _m28InitCat()[41] or (M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get another exp bomber') end
                                         else
                                             iCategoryWanted = M28UnitInfo.refCategoryLandExperimental - iGameEnderTemplateCategories - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.STRUCTURE * categories.ANTIAIR
@@ -4431,13 +4555,13 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                 --If cant path to enemy with amphibious (rather than land), or enemy is building t3 arti, then consider T3 arti
                                 local iCurAirExperimentals = 0
                                 for iBrain, oBrain in M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.subreftoFriendlyM28Brains] do
-                                    iCurAirExperimentals = iCurAirExperimentals + oBrain:GetCurrentUnits(M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar)
+                                    iCurAirExperimentals = iCurAirExperimentals + oBrain:GetCurrentUnits((_m28Cat and _m28Cat[42] or _m28InitCat and _m28InitCat()[42] or (M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar)))
                                 end
-                                local bAirExpForThisZone, iOtherLandZonesWithAirExperimental, AiriMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateauOrZero, iLandOrWaterZone, false, nil, M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar, nil, nil, aiBrain.M28AirSubteam)
+                                local bAirExpForThisZone, iOtherLandZonesWithAirExperimental, AiriMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateauOrZero, iLandOrWaterZone, false, nil, (_m28Cat and _m28Cat[42] or _m28InitCat and _m28InitCat()[42] or (M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar)), nil, nil, aiBrain.M28AirSubteam)
                                 iCurAirExperimentals = iCurAirExperimentals + iOtherLandZonesWithAirExperimental
                                 local iUnderConstructionLandExp = M28Conditions.GetNumberOfUnderConstructionUnitsOfCategoryInOtherCoreZones(tLZOrWZTeamData, iTeam, M28UnitInfo.refCategoryLandExperimental)
                                 if aiBrain[M28Overseer.refbPrioritiseAir] and not(bDontGetAirExp) then
-                                    iCategoryWanted = (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                    iCategoryWanted = (_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or ((M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                     bGettingNonSeraphimAirExp = true
                                 elseif bPrioritiseLand and bCanPathAmphibiously then
                                     if ScenarioInfo.Options.M28PrioritiseBPs == 2 then --dont want to prioritise certain units
@@ -4454,9 +4578,9 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
 
                                     --Consider building  then
                                     --Air exp
-                                    if not(bDontGetAirExp) and iCurAirExperimentals == 0 and (bHaveAirControl or (not(bFarBehindOnAir) and (iDistToNearestEnemyBase >= 900 or M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] <= 2 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL) == 0))) then
+                                    if not(bDontGetAirExp) and iCurAirExperimentals == 0 and (bHaveAirControl or (not(bFarBehindOnAir) and (iDistToNearestEnemyBase >= 900 or M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] <= 2 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[43] or _m28InitCat and _m28InitCat()[43] or (M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL))) == 0))) then
                                         bGettingNonSeraphimAirExp = true
-                                        iCategoryWanted = M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                        iCategoryWanted = (_m28Cat and _m28Cat[44] or _m28InitCat and _m28InitCat()[44] or (M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                         iFactionRequired = nil
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Cybr want exp air') end
                                     elseif iDistToNearestEnemyBase <= iArtiThreshold and (bDontConsiderGameEnderInMostCases or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 90 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) then
@@ -4484,7 +4608,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     end
                                     if bGetAirExperimentalInstead then
                                         bGettingNonSeraphimAirExp = true
-                                        iCategoryWanted = M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                        iCategoryWanted = (_m28Cat and _m28Cat[45] or _m28InitCat and _m28InitCat()[45] or (M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Cybr will get exp air') end
                                     elseif not(bCanPathByLand) then
                                         if ScenarioInfo.Options.M28PrioritiseBPs == 2 then --dont want to prioritise certain units
@@ -4513,11 +4637,11 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                 iFactionRequired = M28UnitInfo.refFactionAeon
                                 local iCurAirExperimentals = 0
                                 for iBrain, oBrain in M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.subreftoFriendlyM28Brains] do
-                                    iCurAirExperimentals = iCurAirExperimentals + oBrain:GetCurrentUnits(M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar)
+                                    iCurAirExperimentals = iCurAirExperimentals + oBrain:GetCurrentUnits((_m28Cat and _m28Cat[46] or _m28InitCat and _m28InitCat()[46] or (M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar)))
                                 end
-                                local bAirExpForThisZone, iOtherLandZonesWithAirExperimental, AiriMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateauOrZero, iLandOrWaterZone, false, nil, M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar, nil, nil, aiBrain.M28AirSubteam)
+                                local bAirExpForThisZone, iOtherLandZonesWithAirExperimental, AiriMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateauOrZero, iLandOrWaterZone, false, nil, (_m28Cat and _m28Cat[42] or _m28InitCat and _m28InitCat()[42] or (M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar)), nil, nil, aiBrain.M28AirSubteam)
                                 local iCurT3ArtiCount = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryFixedT3Arti) + aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryExperimentalArti) * 3
-                                local iLifetimeAirExpCount = M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL)
+                                local iLifetimeAirExpCount = M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[32] or _m28InitCat and _m28InitCat()[32] or (M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL)))
                                 local iLifetimeGroundExpCount =  M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryLandExperimental)
                                 local iUnderConstructionLandExp = M28Conditions.GetNumberOfUnderConstructionUnitsOfCategoryInOtherCoreZones(tLZOrWZTeamData, iTeam, M28UnitInfo.refCategoryLandExperimental)
                                 local bHaveLargeBuildAreaAvailable = false
@@ -4532,14 +4656,14 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
 
                                 if aiBrain[M28Overseer.refbPrioritiseAir] and not(bDontGetAirExp) then
                                     bGettingNonSeraphimAirExp = true
-                                    iCategoryWanted = (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                    iCategoryWanted = (_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or ((M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                 elseif bPrioritiseLand and bCanPathAmphibiously then
                                     iCategoryWanted = M28UnitInfo.refCategoryLandExperimental - iGameEnderTemplateCategories - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.STRUCTURE * categories.ANTIAIR
                                     bGettingLandExp = true
                                 elseif not(bDontGetAirExp) and bHaveLargeBuildAreaAvailable and ((iLifetimeGroundExpCount >= 4 and iLifetimeAirExpCount < iLifetimeGroundExpCount / 5 and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] >= 4) or (not(bCanPathByLand) and iEnemyLandExperimentalCount <= iTeamLandExperimentals + iUnderConstructionLandExp)) and (bHaveAirControl or (not(bFarBehindOnAir) and M28Team.tTeamData[iTeam][M28Team.iEnemyT3MAAActiveCount] <= 20) or M28Team.tTeamData[iTeam][M28Team.iEnemyT3MAAActiveCount] <= 8) then
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have built lots of exp but havent tried many czars so will get some even if we lack air control') end
                                     bGettingNonSeraphimAirExp = true
-                                    iCategoryWanted = M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                    iCategoryWanted = (_m28Cat and _m28Cat[44] or _m28InitCat and _m28InitCat()[44] or (M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                 elseif M28Team.tTeamData[iTeam][M28Team.refbBuiltParagon] and (iCurAirExperimentals + iTeamLandExperimentals > (iFriendlyGameEnderUnderConstruction + iCurT3ArtiCount) or iCurAirExperimentals + iTeamLandExperimentals > 0 and iEnemyT3ArtiEquivalent > 0) then
                                     iCategoryWanted = M28UnitInfo.refCategoryExperimentalArti
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to get salvation due to high mass') end
@@ -4554,7 +4678,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     if not(bDontGetAirExp) and bHaveLargeBuildAreaAvailable and iCurAirExperimentals <= iCurT3ArtiCount and (iEnemyT3ArtiEquivalent < 1 or iCurAirExperimentals == 0) and (not(M28Conditions.TeamIsFarBehindOnAir(iTeam)) or (iEnemyT3ArtiEquivalent == 0 and iCurAirExperimentals == 0 and iLifetimeAirExpCount <= 2) or (iCurT3ArtiCount >= 3 and iCurAirExperimentals == 0 and iLifetimeAirExpCount < iCurT3ArtiCount)) then
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to get some Czars') end
                                         bGettingNonSeraphimAirExp = true
-                                        iCategoryWanted = M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                        iCategoryWanted = (_m28Cat and _m28Cat[44] or _m28InitCat and _m28InitCat()[44] or (M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                     elseif iDistToNearestEnemyBase <= iArtiThreshold and (bDontConsiderGameEnderInMostCases or iFurthestEnemyBaseDist <= iArtiThreshold or iEnemyBasesWithinArtiThreshold >= 1 + 2 * iEnemyBasesOutsideArtiThreshold or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 30 + 50 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) then
                                         if iEnemyT3ArtiEquivalent < 4 then
                                             if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 1000 then
@@ -4590,8 +4714,8 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     local bGetAirExperimentalInstead = false
                                     if not(bDontGetAirExp) and bHaveLargeBuildAreaAvailable and
                                             ((bEnemyHasFatboys and iTeamLandExperimentals >= 1) or
-                                                    (iTeamLandExperimentals >= 2 and (iTeamLandExperimentals >= 5 or (iTeamLandExperimentals >= 3 and (bHaveAirControl or M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] >= 10000 or (iCurAirExperimentals == 0 and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL) == 0))) or (iTeamLandExperimentals <= 2 and (bHaveAirControl and M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] >= 10000))))
-                                                    or (iTeamLandExperimentals >= iCurAirExperimentals * 3 and (not(M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti]) or bHaveAirControl) and iTeamLandExperimentals >= math.min(4, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryLandExperimental) >= 3 + 3 * M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL))) then
+                                                    (iTeamLandExperimentals >= 2 and (iTeamLandExperimentals >= 5 or (iTeamLandExperimentals >= 3 and (bHaveAirControl or M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] >= 10000 or (iCurAirExperimentals == 0 and M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[43] or _m28InitCat and _m28InitCat()[43] or (M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL))) == 0))) or (iTeamLandExperimentals <= 2 and (bHaveAirControl and M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] >= 10000))))
+                                                    or (iTeamLandExperimentals >= iCurAirExperimentals * 3 and (not(M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti]) or bHaveAirControl) and iTeamLandExperimentals >= math.min(4, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryLandExperimental) >= 3 + 3 * M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[43] or _m28InitCat and _m28InitCat()[43] or (M28UnitInfo.refCategoryAllAir * categories.EXPERIMENTAL))))) then
 
                                         if iCurAirExperimentals == 0 or (bEnemyHasFatboys and (iCurAirExperimentals <= math.max(1, iTeamLandExperimentals) or iCurAirExperimentals * 10000 < M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat])) or  (iCurAirExperimentals * 2.5 < iTeamLandExperimentals and (iCurAirExperimentals + 1) * 10000 < M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat]) or (iCurAirExperimentals < iTeamLandExperimentals and bHaveAirControl) then
                                             if M28Team.tTeamData[iTeam][M28Team.iEnemyT3MAAActiveCount] <= 15 or bHaveAirControl then
@@ -4602,7 +4726,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We can path to enemy amphibiously so will consider whether to get air or land, bGetAirExperimentalInstead='..tostring(bGetAirExperimentalInstead or false)) end
                                     if bGetAirExperimentalInstead then
                                         bGettingNonSeraphimAirExp = true
-                                        iCategoryWanted = M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                        iCategoryWanted = (_m28Cat and _m28Cat[45] or _m28InitCat and _m28InitCat()[45] or (M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                     else
                                         --Build GC or paragon or T3 arti (or Czar in some rare cases)
                                         if ((iTeamLandExperimentals >= 5 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 70) or (iTeamLandExperimentals >= 3 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 30 + 50 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= math.max(325, 150 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) and iEnemyT3ArtiEquivalent <= 1.4 and iFriendlyGameEnderUnderConstruction == 0 then
@@ -4619,7 +4743,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                                 iCategoryWanted = M28UnitInfo.refCategoryFixedT3Arti
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Fixed T3 arti 10 Aeon') end
                                             end
-                                        elseif not(bEnemyHasDangerousLandExpWeCantHandleOrNearbyThreats) and (iDistToNearestEnemyBase <= iArtiThreshold or not(bDontConsiderGameEnderInMostCases)) and (iTeamLandExperimentals >= math.max(1, aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryGameEnder)) or M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryLandExperimental) >= 3) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 40 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] then
+                                        elseif not(bEnemyHasDangerousLandExpWeCantHandleOrNearbyThreats) and (iDistToNearestEnemyBase <= iArtiThreshold or not(bDontConsiderGameEnderInMostCases)) and (iTeamLandExperimentals >= math.max(1, aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[47] or _m28InitCat and _m28InitCat()[47] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryGameEnder)))) or M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryLandExperimental) >= 3) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 40 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] then
                                             if M28Map.iMapSize >= 1000 and iDistToNearestEnemyBase >= 400 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 40 + 40 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and iFriendlyGameEnderUnderConstruction == 0 then
                                                 if not(M28UnitInfo.IsUnitValid(tLZOrWZTeamData[M28Map.refoNearbyExperimentalResourceGen])) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 9500 then
                                                     iCategoryWanted = M28UnitInfo.refCategoryParagon
@@ -4660,13 +4784,13 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                 --Not dealing with standard faction - basic choice between land and T3 arti/experimental structure, since unlikely to have hte logic in place for other units
                                 if aiBrain[M28Overseer.refbPrioritiseAir] and not(bDontGetAirExp) then
                                     bGettingNonSeraphimAirExp = true
-                                    iCategoryWanted = (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR
+                                    iCategoryWanted = (_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or ((M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.EXPERIMENTAL + M28UnitInfo.refCategoryCzar - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.ANTIAIR))
                                 elseif bPrioritiseLand and bCanPathAmphibiously then
                                     iCategoryWanted = M28UnitInfo.refCategoryLandExperimental - iGameEnderTemplateCategories - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.STRUCTURE * categories.ANTIAIR
                                     bGettingLandExp = true
                                     --Switch to t3 arti or scathis in some cases (e.g. cant reach enemy by hover; or have lots of land+air exp; or enemy has fatboy)
                                 elseif not(bCanPathAmphibiously) then
-                                    iCategoryWanted = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalStructure
+                                    iCategoryWanted = (_m28Cat and _m28Cat[48] or _m28InitCat and _m28InitCat()[48] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalStructure))
                                     local iCurExperimentalsOfType = 0
                                     for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
                                         iCurExperimentalsOfType = iCurExperimentalsOfType + oBrain:GetCurrentUnits(iCategoryWanted)
@@ -4687,7 +4811,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                         iCategoryWanted = M28UnitInfo.refCategoryLandExperimental - iGameEnderTemplateCategories - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.STRUCTURE * categories.ANTIAIR
                                         bGettingLandExp = true
                                     else
-                                        iCategoryWanted = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalStructure
+                                        iCategoryWanted = (_m28Cat and _m28Cat[48] or _m28InitCat and _m28InitCat()[48] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalStructure))
                                         local iCurExperimentalsOfType = 0
                                         for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
                                             iCurExperimentalsOfType = iCurExperimentalsOfType + oBrain:GetCurrentUnits(iCategoryWanted)
@@ -4733,7 +4857,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                 end
                 --Replace T3 arti with gameender if we have paragon
                 if M28Team.tTeamData[iTeam][M28Team.refbBuiltParagon] and iCategoryWanted == M28UnitInfo.refCategoryFixedT3Arti and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 150 then
-                    iCategoryWanted = M28UnitInfo.refCategoryGameEnder - M28UnitInfo.refCategoryParagon
+                    iCategoryWanted = (_m28Cat and _m28Cat[49] or _m28InitCat and _m28InitCat()[49] or (M28UnitInfo.refCategoryGameEnder - M28UnitInfo.refCategoryParagon))
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Switching from t3 arti to gameender excl paragon due to high mass') end
                 end
 
@@ -4746,14 +4870,14 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                         --DO we have a template available?
                         if M28Conditions.HaveEcoToSupportGETemplate(aiBrain.M28Team) and M28Conditions.HaveTemplateSpaceForGameEnder(iCategoryWanted, tLZOrWZData, tLZOrWZTeamData, tbEngineersOfFactionOrNilIfAlreadyAssigned, aiBrain.M28Team) and not(aiBrain.M28Easy) then
                             if bDebugMessages == true then
-                                local bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateauOrZero, iLandOrWaterZone, true, 500, M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovax + M28UnitInfo.refCategoryGameEnder, nil, nil, aiBrain.M28AirSubteam)
+                                local bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateauOrZero, iLandOrWaterZone, true, 500, (_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovax + M28UnitInfo.refCategoryGameEnder)), nil, nil, aiBrain.M28AirSubteam)
                                 LOG(sFunctionRef..': Considering if should get GE template since are building a unit that features in a GE template, bHaveExperimentalForThisLandZone='..tostring(bHaveExperimentalForThisLandZone)..'; iOtherLandZonesWithExperimental='..iOtherLandZonesWithExperimental..'; iMassToComplete='..iMassToComplete)
                             end
                             --If we have unit prioritisation disabled, then we may have arrived here just because we want to build any experimental level unit; in which case add a % chance of not doing GE template based on how many exp we have built
                             local bDontSwitch = false
-                            if ScenarioInfo.Options.M28PrioritiseBPs == 2 and M28Utilities.DoesCategoryContainCategory(iCategoryWanted, M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryAirNonScout * categories.EXPERIMENTAL) then
+                            if ScenarioInfo.Options.M28PrioritiseBPs == 2 and M28Utilities.DoesCategoryContainCategory(iCategoryWanted, (_m28Cat and _m28Cat[51] or _m28InitCat and _m28InitCat()[51] or (M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryAirNonScout * categories.EXPERIMENTAL))) then
                                 local iCurGameEnderCount = M28Conditions.GetCurrentM28UnitsOfCategoryInTeam(M28UnitInfo.refCategoryGameEnder, iTeam)
-                                local iCurLandAndAirExpCount = M28Conditions.GetCurrentM28UnitsOfCategoryInTeam(M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryAirNonScout * categories.EXPERIMENTAL, iTeam)
+                                local iCurLandAndAirExpCount = M28Conditions.GetCurrentM28UnitsOfCategoryInTeam((_m28Cat and _m28Cat[51] or _m28InitCat and _m28InitCat()[51] or (M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryAirNonScout * categories.EXPERIMENTAL)), iTeam)
                                 local iThreshold
                                 if iCurLandAndAirExpCount < iCurGameEnderCount then
                                     iThreshold = 90
@@ -4773,7 +4897,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                     local tBlueprints = EntityCategoryGetUnitList(iCategoryWanted)
                                     LOG('Blueprints='..repru(tBlueprints))
                                     LOG(sFunctionRef..': Will now list out the blueprints in the gameender categories which also satisfy icategorywanted, if any')
-                                    local tGEBlueprints = EntityCategoryGetUnitList(M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre)
+                                    local tGEBlueprints = EntityCategoryGetUnitList((_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre)))
                                     for iBlueprint, sBlueprint in tGEBlueprints do
                                         if EntityCategoryContains(iCategoryWanted, sBlueprint) then
                                             LOG(sFunctionRef..': Blueprint in both categories='..sBlueprint..'; Name='..(__blueprints[sBlueprint].General.UnitName or 'nil'))
@@ -4785,9 +4909,9 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                                 local tGEBlueprints
                                 if M28Team.tTeamData[iTeam][M28Team.refbBuiltParagon] then
                                     --If have paragon then want to prioritise things like rapid fire arti over t3 arti or a second paragon
-                                    tGEBlueprints = EntityCategoryGetUnitList(M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryNovaxCentre - M28UnitInfo.refCategoryParagon)
+                                    tGEBlueprints = EntityCategoryGetUnitList((_m28Cat and _m28Cat[52] or _m28InitCat and _m28InitCat()[52] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryNovaxCentre - M28UnitInfo.refCategoryParagon)))
                                 else
-                                    tGEBlueprints = EntityCategoryGetUnitList(M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre)
+                                    tGEBlueprints = EntityCategoryGetUnitList((_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre)))
                                 end
                                 local iRevisedCategory
                                 if M28Utilities.IsTableEmpty(tGEBlueprints) == false then
@@ -4990,9 +5114,9 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
             sTypeDesc = 'GameEnderTemplate'
         elseif iCategoryWanted then
             -- Determine specific type
-            if M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategorySML - categories.EXPERIMENTAL, iCategoryWanted) then
+            if M28Utilities.DoesCategoryContainCategory((_m28Cat and _m28Cat[27] or _m28InitCat and _m28InitCat()[27] or (M28UnitInfo.refCategorySML - categories.EXPERIMENTAL)), iCategoryWanted) then
                 sTypeDesc = 'NUKE (SML)'
-            elseif M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategorySML * categories.EXPERIMENTAL, iCategoryWanted) then
+            elseif M28Utilities.DoesCategoryContainCategory((_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategorySML * categories.EXPERIMENTAL)), iCategoryWanted) then
                 sTypeDesc = 'YOLONA OSS (Exp Nuke)'
             elseif M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategoryFixedT3Arti, iCategoryWanted) then
                 sTypeDesc = 'T3 STRATEGIC ARTILLERY'
@@ -5006,7 +5130,7 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
                 sTypeDesc = 'GAME ENDER'
             elseif M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategoryLandExperimental, iCategoryWanted) then
                 sTypeDesc = 'Land Experimental'
-            elseif M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL, iCategoryWanted) then
+            elseif M28Utilities.DoesCategoryContainCategory((_m28Cat and _m28Cat[53] or _m28InitCat and _m28InitCat()[53] or (M28UnitInfo.refCategoryGunship * categories.EXPERIMENTAL + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL)), iCategoryWanted) then
                 sTypeDesc = 'Air Experimental'
             end
             local tBlueprintList = EntityCategoryGetUnitList(iCategoryWanted)
@@ -5062,7 +5186,6 @@ function DecideOnExperimentalToBuild(iActionToAssign, aiBrain, tbEngineersOfFact
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Land exp cost preference - iTeamGrossMass='..iTeamGrossMass..'; iTeamMassStored='..iTeamMassStored..'; iTeamStoragePercent='..(iTeamStoragePercent or 'nil')..'; iEcoScore='..iEcoScore..'; iMinExpCost='..(iMinExpCost or 'nil')..'; iMaxExpCost='..(iMaxExpCost or 'nil')) end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iCategoryWanted, iFactionRequired, iMinExpCost, iMaxExpCost, bReserveLandExperimental
 
 end
@@ -5071,7 +5194,6 @@ function MonitorToReissueReclaimOrder(oEngineer, oNearestReclaimableEnemy, iDist
     --Call vai fork thread, intended so e.g. when engineer is approaching an enemy to reclaim, it will start reclaiming hte moment the enemy gets within reclaim range
     local sFunctionRef = 'MonitorToReissueReclaimOrder'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -5083,9 +5205,7 @@ function MonitorToReissueReclaimOrder(oEngineer, oNearestReclaimableEnemy, iDist
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code for engineer '..oEngineer.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineer)..' to reclaim enemy '..oNearestReclaimableEnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oNearestReclaimableEnemy)..'; iDistanceToReissue='..iDistanceToReissue..'; iTicksToCheck='..iTicksToCheck..'; Time='..GetGameTimeSeconds()) end
     while iRemainingTicksToWait > 0 do
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         WaitTicks(1)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
         iRemainingTicksToWait = iRemainingTicksToWait - 1
         --Abort if either unit is invalid, engineer is already reclaiming, or engineer appears to have orders changed (vai cahnge in priority or action)
@@ -5135,7 +5255,6 @@ function MonitorToReissueReclaimOrder(oEngineer, oNearestReclaimableEnemy, iDist
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 
 end
 
@@ -5410,7 +5529,6 @@ end
 function FilterToAvailableEngineersByTech(tEngineers, bInCoreZone, tLZData, tLZTeamData, iTeam, iPlateauOrPond, iLandZone, bIsWaterZone)
     local sFunctionRef = 'FilterToAvailableEngineersByTech'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -5488,7 +5606,7 @@ function FilterToAvailableEngineersByTech(tEngineers, bInCoreZone, tLZData, tLZT
         end
     end--]]
     --if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished deciding if should check for enemies (based on if enemy threats in this or nearby LZ), bCheckForEnemies='..tostring(bCheckForEnemies)..'; Is table of enemy units for this LZ empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]))..'; is tNearbyEnemiesByZone empty='..tostring(M28Utilities.IsTableEmpty(tNearbyEnemiesByZone))..'; subrefLZThreatEnemyMobileDFTotalin this LZ='..(tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0)) end
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished deciding if should check for enemies (based on if enemy threats in this or nearby LZ), bCheckForEnemies='..tostring(bCheckForEnemies)..'; If get units aroundpoint with radius of 30 is the table of units empty='..tostring(M28Utilities.IsTableEmpty(aiBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryNavalSurface + M28UnitInfo.refCategorySubmarine, tLZData[M28Map.subrefMidpoint], 30, 'Enemy')))) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished deciding if should check for enemies (based on if enemy threats in this or nearby LZ), bCheckForEnemies='..tostring(bCheckForEnemies)..'; If get units aroundpoint with radius of 30 is the table of units empty='..tostring(M28Utilities.IsTableEmpty(aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[54] or _m28InitCat and _m28InitCat()[54] or (M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryNavalSurface + M28UnitInfo.refCategorySubmarine)), tLZData[M28Map.subrefMidpoint], 30, 'Enemy')))) end
 
     local iClosestDistUntilInRangeOfMobileEnemy = 100000
     local iClosestDistUntilInRangeOfStaticEnemy = 100000
@@ -5509,7 +5627,7 @@ function FilterToAvailableEngineersByTech(tEngineers, bInCoreZone, tLZData, tLZT
     local iActualEnemySearchRange
     local iActualEnemyCategorySearch
     local iEasyEnemyCategorySearch = M28UnitInfo.refCategoryStructure
-    local iNormalEnemyCategorySearch = M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryNavalSurface + M28UnitInfo.refCategorySubmarine
+    local iNormalEnemyCategorySearch = (_m28Cat and _m28Cat[54] or _m28InitCat and _m28InitCat()[54] or (M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryNavalSurface + M28UnitInfo.refCategorySubmarine))
     local bCheckForReclaim
     if (tLZData[M28Map.subrefTotalSignificantMassReclaim] or 0) >= 20 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 8 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] <= 0.1 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] <= 300 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] <= 0.35)) then
         --If we lack a land factory, it's the first 12m, a land zone, and it's not a mexless zone that hasnt been dropped recently, then check for reclaim in the build range of the engineer and reclaim it if it's available
@@ -5564,6 +5682,20 @@ function FilterToAvailableEngineersByTech(tEngineers, bInCoreZone, tLZData, tLZT
         local bIgnoreIfEnemyUnderwater = false
         local bConsiderReclaimableEnemiesInBuildRangeOnly
         local bDontCheckForHostileCivilains = not(tLZTeamData[M28Map.refbHostileImmobileCombatCiviliansInZone])
+        -- Hoist zone-level enemy snapshots once across all engineers in this zone.
+        local tHoistedMemoryEnemies
+        local tHoistedRadarEnemiesNormal, tHoistedRadarEnemiesEasy
+        local bCanHoistRadarScan = not(M28Utilities.bCPUPerformanceMode) and aiBrain and aiBrain.GetUnitsAroundPoint
+            and tLZData and tLZData[M28Map.subrefMidpoint]
+            and ((not(bIsWaterZone) and tLZData[M28Map.subrefLZMaxSegX] and tLZData[M28Map.subrefLZMinSegX])
+                or (bIsWaterZone and tLZData[M28Map.subrefWZMaxSegX] and tLZData[M28Map.subrefWZMinSegX]))
+        local iZoneHoistRadius = 0
+        if bCanHoistRadarScan then
+            local iSegSize = M28Map.iLandZoneSegmentSize or 16
+            local iSpanX = bIsWaterZone and (tLZData[M28Map.subrefWZMaxSegX] - tLZData[M28Map.subrefWZMinSegX] + 1) or (tLZData[M28Map.subrefLZMaxSegX] - tLZData[M28Map.subrefLZMinSegX] + 1)
+            local iSpanZ = bIsWaterZone and (tLZData[M28Map.subrefWZMaxSegZ] - tLZData[M28Map.subrefWZMinSegZ] + 1) or (tLZData[M28Map.subrefLZMaxSegZ] - tLZData[M28Map.subrefLZMinSegZ] + 1)
+            iZoneHoistRadius = math.sqrt(iSpanX * iSpanX + iSpanZ * iSpanZ) * iSegSize * 0.6 + 20
+        end
         for iEngineer, oEngineer in tEngineers do
             if not(oEngineer.Dead) then --redundancy for rare error
 
@@ -5623,6 +5755,7 @@ function FilterToAvailableEngineersByTech(tEngineers, bInCoreZone, tLZData, tLZT
                                             iActualEnemyCategorySearch = iNormalEnemyCategorySearch
                                         end
                                         local tNearbyEnemiesByZone
+                                        local bFilterByActualRange = false
                                         if M28Utilities.bCPUPerformanceMode then
                                             tNearbyEnemiesByZone = tLZTeamData[M28Map.subrefTEnemyUnits]
                                             iNearestEnemy = iActualEnemySearchRange
@@ -5631,44 +5764,64 @@ function FilterToAvailableEngineersByTech(tEngineers, bInCoreZone, tLZData, tLZT
                                         elseif toNavalEnemiesAdjacentToLand and not(bCheckForEnemies) and not(bCheckForWallsToReclaim) then
                                             --Will update to reflect naval enemies below, so dont search
                                         elseif tLZTeamData[M28Map.refiRadarCoverage] >= 60 or not(bCheckForEnemies) then
-                                            tNearbyEnemiesByZone = aiBrain:GetUnitsAroundPoint(iActualEnemyCategorySearch, oEngineer:GetPosition(), iActualEnemySearchRange, 'Enemy')
+                                            if bCanHoistRadarScan then
+                                                if oEngineer[M28UnitInfo.refbEasyBrain] then
+                                                    if not(tHoistedRadarEnemiesEasy) then
+                                                        tHoistedRadarEnemiesEasy = aiBrain:GetUnitsAroundPoint(iEasyEnemyCategorySearch, tLZData[M28Map.subrefMidpoint], iZoneHoistRadius + iActualEnemySearchRange, 'Enemy') or {}
+                                                    end
+                                                    tNearbyEnemiesByZone = tHoistedRadarEnemiesEasy
+                                                else
+                                                    if not(tHoistedRadarEnemiesNormal) then
+                                                        tHoistedRadarEnemiesNormal = aiBrain:GetUnitsAroundPoint(iNormalEnemyCategorySearch, tLZData[M28Map.subrefMidpoint], iZoneHoistRadius + iActualEnemySearchRange, 'Enemy') or {}
+                                                    end
+                                                    tNearbyEnemiesByZone = tHoistedRadarEnemiesNormal
+                                                end
+                                                bFilterByActualRange = true
+                                            else
+                                                tNearbyEnemiesByZone = aiBrain:GetUnitsAroundPoint(iActualEnemyCategorySearch, oEngineer:GetPosition(), iActualEnemySearchRange, 'Enemy')
+                                            end
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Using getunitsaroundpoint to check for enemies, tLZTeamData[M28Map.refiRadarCoverage]='..(tLZTeamData[M28Map.refiRadarCoverage] or 'nil')) end
                                         else
-                                            --Rely on memory
-                                            tNearbyEnemiesByZone = {}
-                                            if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) == false then
-                                                for iUnit, oUnit in tLZTeamData[M28Map.subrefTEnemyUnits] do
-                                                    table.insert(tNearbyEnemiesByZone, oUnit)
+                                            --Rely on memory (hoisted once per zone)
+                                            if not(tHoistedMemoryEnemies) then
+                                                tHoistedMemoryEnemies = {}
+                                                if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) == false then
+                                                    for iUnit, oUnit in tLZTeamData[M28Map.subrefTEnemyUnits] do
+                                                        table.insert(tHoistedMemoryEnemies, oUnit)
+                                                    end
                                                 end
-                                            end
-                                            --Include adjacent zones
-                                            if bIsWaterZone then
-                                                --Water zone
-                                                if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoNearestCombatEnemies]) == false then
-                                                    for iUnit, oUnit in tLZTeamData[M28Map.reftoNearestCombatEnemies] do
-                                                        if not(oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam] == iLandZone) then
-                                                            table.insert( tNearbyEnemiesByZone, oUnit)
+                                                --Include adjacent zones
+                                                if bIsWaterZone then
+                                                    --Water zone
+                                                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoNearestCombatEnemies]) == false then
+                                                        for iUnit, oUnit in tLZTeamData[M28Map.reftoNearestCombatEnemies] do
+                                                            if not(oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam] == iLandZone) then
+                                                                table.insert(tHoistedMemoryEnemies, oUnit)
+                                                            end
+                                                        end
+                                                    end
+                                                else
+                                                    --Land zone
+                                                    if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoNearestDFEnemies]) == false then
+                                                        for iUnit, oUnit in tLZTeamData[M28Map.reftoNearestDFEnemies] do
+                                                            if not(oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2] == iLandZone) then
+                                                                table.insert(tHoistedMemoryEnemies, oUnit)
+                                                            end
                                                         end
                                                     end
                                                 end
-                                            else
-                                                --Land zone
-                                                if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoNearestDFEnemies]) == false then
-                                                    for iUnit, oUnit in tLZTeamData[M28Map.reftoNearestDFEnemies] do
-                                                        if not(oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2] == iLandZone) then
-                                                            table.insert( tNearbyEnemiesByZone, oUnit)
-                                                        end
-                                                    end
-                                                end
                                             end
+                                            tNearbyEnemiesByZone = tHoistedMemoryEnemies
                                         end
                                         if toNavalEnemiesAdjacentToLand then
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Updating nearby enemies to include toNavalEnemiesAdjacentToLand') end
-                                            if not(tNearbyEnemiesByZone) then tNearbyEnemiesByZone = toNavalEnemiesAdjacentToLand
+                                            if not(tNearbyEnemiesByZone) then
+                                                tNearbyEnemiesByZone = toNavalEnemiesAdjacentToLand
                                             else
-                                                for iEnemy, oEnemy in toNavalEnemiesAdjacentToLand do
-                                                    table.insert(tNearbyEnemiesByZone, oEnemy)
-                                                end
+                                                local tCombined = {}
+                                                for _, oEnemy in tNearbyEnemiesByZone do table.insert(tCombined, oEnemy) end
+                                                for _, oEnemy in toNavalEnemiesAdjacentToLand do table.insert(tCombined, oEnemy) end
+                                                tNearbyEnemiesByZone = tCombined
                                             end
                                         end
 
@@ -5676,7 +5829,7 @@ function FilterToAvailableEngineersByTech(tEngineers, bInCoreZone, tLZData, tLZT
                                         --if M28Utilities.IsTableEmpty(tSubtable) == false then
                                         --for iUnit, oUnit in tSubtable do
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of nearby enemies empty for engineer '..oEngineer.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineer)..'='..tostring(M28Utilities.IsTableEmpty(tNearbyEnemiesByZone))) end
-                                        if M28Utilities.IsTableEmpty(tNearbyEnemiesByZone) == false then
+                                        if tNearbyEnemiesByZone and tNearbyEnemiesByZone[1] then
                                             for iUnit, oUnit in tNearbyEnemiesByZone do
                                                 --It's not possible to reclaim an under construction building
                                                 if not(oUnit.Dead) and (oUnit:GetFractionComplete() == 1 or not(oUnit:IsBeingBuilt()) or M28Conditions.BuildingWasBeingBuiltButCanBeReclaimedNow(oUnit)) then
@@ -5685,6 +5838,7 @@ function FilterToAvailableEngineersByTech(tEngineers, bInCoreZone, tLZData, tLZT
                                                             iCurUnitRange = (oUnit[M28UnitInfo.refiDFRange] or 0) + (oUnit[M28UnitInfo.refiIndirectRange] or 0)
                                                             if bIsWaterZone and not(EntityCategoryContains(categories.HOVER, oEngineer.UnitId)) then iCurUnitRange = math.max(iCurUnitRange, (oUnit[M28UnitInfo.refiAntiNavyRange] or 0)) end
                                                             iCurDistToEnemy = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oEngineer:GetPosition())
+                                                            if not(bFilterByActualRange) or iCurDistToEnemy <= iActualEnemySearchRange or toNavalEnemiesAdjacentToLand then
                                                             if iCurDistToEnemy < iNearestEnemy then
                                                                 iNearestEnemy = iCurDistToEnemy
                                                                 oNearestEnemy = oUnit
@@ -5703,7 +5857,7 @@ function FilterToAvailableEngineersByTech(tEngineers, bInCoreZone, tLZData, tLZT
                                                                 end
                                                             end
                                                             --Ignore land scouts and similar unthreatening units
-                                                            if iCurUnitRange > 0 and not(EntityCategoryContains(M28UnitInfo.refCategoryLandScout - categories.SERAPHIM, oUnit.UnitId)) then
+                                                            if iCurUnitRange > 0 and not(EntityCategoryContains((_m28Cat and _m28Cat[55] or _m28InitCat and _m28InitCat()[55] or (M28UnitInfo.refCategoryLandScout - categories.SERAPHIM)), oUnit.UnitId)) then
                                                                 iCurDistUntilInRange = iCurDistToEnemy - iCurUnitRange
                                                                 if EntityCategoryContains(categories.MOBILE, oUnit.UnitId) then
                                                                     if iCurDistUntilInRange < iClosestDistUntilInRangeOfMobileEnemy then
@@ -5720,6 +5874,7 @@ function FilterToAvailableEngineersByTech(tEngineers, bInCoreZone, tLZData, tLZT
                                                                     end
                                                                 end
                                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurDistUntilInRange='..iCurDistUntilInRange) end
+                                                            end
                                                             end
                                                         end
                                                     end
@@ -5759,7 +5914,7 @@ function FilterToAvailableEngineersByTech(tEngineers, bInCoreZone, tLZData, tLZT
                                                 --Niche case - nearby enemy engineer building PD or factory - want to stop the engineer before construction completes
                                             elseif iNearestReclaimableDangerousEnemy <= iEngiBuildDistance + 10 and EntityCategoryContains(M28UnitInfo.refCategoryEngineer, oNearestReclaimableDangerousEnemy.UnitId) and oNearestReclaimableDangerousEnemy:GetWorkProgress() >= 0.5 then
                                                 local oEnemyConstructingUnit = oNearestReclaimableDangerousEnemy:GetFocusUnit()
-                                                if M28UnitInfo.IsUnitValid(oEnemyConstructingUnit) and oEnemyConstructingUnit:GetFractionComplete() <= 0.9 and EntityCategoryContains(M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryTorpedoLauncher, oEnemyConstructingUnit.UnitId) then
+                                                if M28UnitInfo.IsUnitValid(oEnemyConstructingUnit) and oEnemyConstructingUnit:GetFractionComplete() <= 0.9 and EntityCategoryContains((_m28Cat and _m28Cat[56] or _m28InitCat and _m28InitCat()[56] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryTorpedoLauncher)), oEnemyConstructingUnit.UnitId) then
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy engi is building a PD or factory so will try and stop it by reclaiming it') end
                                                     oNearestReclaimableEnemy = oNearestReclaimableDangerousEnemy
                                                 end
@@ -5953,7 +6108,6 @@ function FilterToAvailableEngineersByTech(tEngineers, bInCoreZone, tLZData, tLZT
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished recording available engineers, Is tEngineers empty='..tostring(M28Utilities.IsTableEmpty(tEngineers))..'; bHaveAvailableEngi='..tostring(bHaveAvailableEngi)..'; Is toAssignedEngineers empty='..tostring(M28Utilities.IsTableEmpty(toAssignedEngineers))) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     if bHaveAvailableEngi then return toAvailableEngineersByTech, toAssignedEngineers
     else return nil, toAssignedEngineers
     end
@@ -6017,7 +6171,6 @@ function GetCategoryToBuildOrAssistFromAction(iActionToAssign, iMinTechLevel, ai
 
     local sFunctionRef = 'GetCategoryToBuildOrAssistFromAction'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -6042,7 +6195,7 @@ function GetCategoryToBuildOrAssistFromAction(iActionToAssign, iMinTechLevel, ai
             iCategoryToBuild = refActionManageGameEnderTemplate
         end
     elseif iActionToAssign == refActionBuildQuantumGateway and tLZOrWZTeamData[M28Map.subrefbGEShieldSACU] then
-        iCategoryToBuild = M28UnitInfo.refCategoryQuantumGateway * categories.UEF
+        iCategoryToBuild = (_m28Cat and _m28Cat[57] or _m28InitCat and _m28InitCat()[57] or (M28UnitInfo.refCategoryQuantumGateway * categories.UEF))
     end
     if (iActionToAssign == refActionBuildGameEnder or iActionToAssign == refActionManageGameEnderTemplate) and ShouldMaintainLandExperimentalConstruction(aiBrain.M28Team, iPlateauOrZero, iLandOrWaterZone, aiBrain.M28AirSubteam) then
         bReserveLandExperimental = true
@@ -6056,20 +6209,20 @@ function GetCategoryToBuildOrAssistFromAction(iActionToAssign, iMinTechLevel, ai
                 iCategoryToBuild = M28UnitInfo.refCategoryT2PlusPD
             else
                 if iMinTechLevel == 1 then
-                    iCategoryToBuild = M28UnitInfo.refCategoryPD - categories.TECH3 - categories.EXPERIMENTAL
+                    iCategoryToBuild = (_m28Cat and _m28Cat[58] or _m28InitCat and _m28InitCat()[58] or (M28UnitInfo.refCategoryPD - categories.TECH3 - categories.EXPERIMENTAL))
                 elseif aiBrain[M28Overseer.refbCloseToUnitCap] then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Close to unit cap so will build T2+ PD') end
                     iCategoryToBuild = M28UnitInfo.refCategoryT2PlusPD
-                elseif iMinTechLevel > 1 or (M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiHighestFriendlyFactoryTech] >= 2 and (aiBrain[M28Economy.refiGrossMassBaseIncome] >= 4 or aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryPD * categories.TECH1) > 0)) then
+                elseif iMinTechLevel > 1 or (M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiHighestFriendlyFactoryTech] >= 2 and (aiBrain[M28Economy.refiGrossMassBaseIncome] >= 4 or aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[59] or _m28InitCat and _m28InitCat()[59] or (M28UnitInfo.refCategoryPD * categories.TECH1))) > 0)) then
                     --Want to build either T2 or T2+ PD
                     if aiBrain[M28Economy.refiGrossMassBaseIncome] <= 5 or M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiHighestFriendlyFactoryTech] <= 2 then
-                        iCategoryToBuild = M28UnitInfo.refCategoryPD - categories.TECH3 - categories.EXPERIMENTAL
+                        iCategoryToBuild = (_m28Cat and _m28Cat[58] or _m28InitCat and _m28InitCat()[58] or (M28UnitInfo.refCategoryPD - categories.TECH3 - categories.EXPERIMENTAL))
                         --Just consider T2 PD, dont have good enough tech to try for t3 anyway
                     else
-                        local iT2PD = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryPD * categories.TECH2)
-                        if (iMinTechLevel < 3 or aiBrain[M28Economy.refiGrossMassBaseIncome] < 3) and (((M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and iT2PD <= 1 and (iT2PD == 0 or aiBrain[M28Economy.refiGrossMassBaseIncome] <= 7)) or (not(M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and (iT2PD <= 5 or aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryPD * categories.TECH3) >= iT2PD))) then
+                        local iT2PD = aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[60] or _m28InitCat and _m28InitCat()[60] or (M28UnitInfo.refCategoryPD * categories.TECH2)))
+                        if (iMinTechLevel < 3 or aiBrain[M28Economy.refiGrossMassBaseIncome] < 3) and (((M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and iT2PD <= 1 and (iT2PD == 0 or aiBrain[M28Economy.refiGrossMassBaseIncome] <= 7)) or (not(M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and (iT2PD <= 5 or aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[61] or _m28InitCat and _m28InitCat()[61] or (M28UnitInfo.refCategoryPD * categories.TECH3))) >= iT2PD))) then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont have many t2 pd so will get more t2 pd (not T3)') end
-                            iCategoryToBuild = M28UnitInfo.refCategoryPD - categories.TECH3 - categories.EXPERIMENTAL
+                            iCategoryToBuild = (_m28Cat and _m28Cat[58] or _m28InitCat and _m28InitCat()[58] or (M28UnitInfo.refCategoryPD - categories.TECH3 - categories.EXPERIMENTAL))
                         else
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have some T2 PD so will consider getting T3 PD if theyre buildable') end
                             iCategoryToBuild = M28UnitInfo.refCategoryT2PlusPD
@@ -6078,7 +6231,7 @@ function GetCategoryToBuildOrAssistFromAction(iActionToAssign, iMinTechLevel, ai
                     end
                 else
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have no T1 PD so will get T1 PD') end
-                    iCategoryToBuild = M28UnitInfo.refCategoryPD * categories.TECH1
+                    iCategoryToBuild = (_m28Cat and _m28Cat[59] or _m28InitCat and _m28InitCat()[59] or (M28UnitInfo.refCategoryPD * categories.TECH1))
                 end
             end
         elseif iActionToAssign == refActionFortifyFirebase then
@@ -6094,16 +6247,16 @@ function GetCategoryToBuildOrAssistFromAction(iActionToAssign, iMinTechLevel, ai
             if M28Map.bIsCampaignMap or (aiBrain[M28Overseer.refbCloseToUnitCap] and (M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] or 0) <= 0) then
                 iCategoryToBuild = M28UnitInfo.refCategoryFixedShield
             elseif iMinTechLevel <= 2 and ((tLZOrWZData[M28Map.subrefLZOrWZMexCount] <= 1 and tLZOrWZTeamData[M28Map.subrefLZSValue] <= 14000) or (M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == false and (not(M28Team.tTeamData[aiBrain.M28Team][M28Team.refbDefendAgainstArti]) or (M28Team.tTeamData[aiBrain.M28Team][M28Team.refiEnemyT3ArtiCount] == 0 and M28Team.tTeamData[aiBrain.M28Team][M28Team.refiEnemyNovaxCount] <= 2)))) and not(aiBrain[M28Overseer.refbCloseToUnitCap]) then
-                iCategoryToBuild = M28UnitInfo.refCategoryFixedShield * categories.TECH2
+                iCategoryToBuild = (_m28Cat and _m28Cat[62] or _m28InitCat and _m28InitCat()[62] or (M28UnitInfo.refCategoryFixedShield * categories.TECH2))
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will build T2 shield') end
             elseif aiBrain[M28Overseer.refbCanBuildExperimentalShields] and ShouldAllowExperimentalStaticDefenseInZone(tLZOrWZData, tLZOrWZTeamData, aiBrain.M28Team) then
-                iCategoryToBuild = aiBrain[M28Overseer.refiExperimentalShieldCategory] or M28UnitInfo.refCategoryFixedShield - categories.TECH2 - categories.TECH1
+                iCategoryToBuild = aiBrain[M28Overseer.refiExperimentalShieldCategory] or (_m28Cat and _m28Cat[63] or _m28InitCat and _m28InitCat()[63] or (M28UnitInfo.refCategoryFixedShield - categories.TECH2 - categories.TECH1))
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to allow for experimental tech shields') end
             elseif iMinTechLevel >= 3 or (M28Team.tTeamData[aiBrain.M28Team][M28Team.refbDefendAgainstArti] and (M28Team.tTeamData[aiBrain.M28Team][M28Team.refiEnemyT3ArtiCount] > 0 or M28Team.tTeamData[aiBrain.M28Team][M28Team.refiEnemyNovaxCount] > 2)) or aiBrain[M28Overseer.refbCloseToUnitCap] or (M28Team.tTeamData[aiBrain.M28Team][M28Team.refiEnemyAirToGroundThreat] >= 12000 and (tLZOrWZTeamData[M28Map.subrefLZbCoreBase] or tLZOrWZTeamData[M28Map.subrefLZSValue] >= 8000)) then
-                iCategoryToBuild = M28UnitInfo.refCategoryFixedShield * categories.TECH3
+                iCategoryToBuild = (_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryFixedShield * categories.TECH3))
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Only want T3 shields') end
             else
-                iCategoryToBuild = M28UnitInfo.refCategoryFixedShield * categories.TECH2
+                iCategoryToBuild = (_m28Cat and _m28Cat[62] or _m28InitCat and _m28InitCat()[62] or (M28UnitInfo.refCategoryFixedShield * categories.TECH2))
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will build T2 shield') end
             end
         else
@@ -6126,15 +6279,15 @@ function GetCategoryToBuildOrAssistFromAction(iActionToAssign, iMinTechLevel, ai
         end
         --Unit cap - dont build T1 if near cap, and only build experimentals if very near cap
         if aiBrain[M28Overseer.refbCloseToUnitCap] then
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are close to unit cap, wont build T1 units, does category to build contain only T1 and not HQ or mex='..tostring(M28Utilities.DoesCategoryContainCategory(categories.TECH1, iCategoryToBuild, true))..'; Does it contain HQ or T3 or experimental='..tostring(M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategoryAllHQFactories + categories.TECH3 + categories.EXPERIMENTAL + M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPower * categories.TECH2, iCategoryToBuild))) end
-            if M28Utilities.DoesCategoryContainCategory(categories.TECH1  - M28UnitInfo.refCategoryAirStaging - M28UnitInfo.refCategoryT1Mex, iCategoryToBuild, true) and not(M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategoryAllHQFactories + categories.TECH3 + categories.EXPERIMENTAL + M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPower * categories.TECH2, iCategoryToBuild)) then
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are close to unit cap, wont build T1 units, does category to build contain only T1 and not HQ or mex='..tostring(M28Utilities.DoesCategoryContainCategory(categories.TECH1, iCategoryToBuild, true))..'; Does it contain HQ or T3 or experimental='..tostring(M28Utilities.DoesCategoryContainCategory((_m28Cat and _m28Cat[64] or _m28InitCat and _m28InitCat()[64] or (M28UnitInfo.refCategoryAllHQFactories + categories.TECH3 + categories.EXPERIMENTAL + M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPower * categories.TECH2)), iCategoryToBuild))) end
+            if M28Utilities.DoesCategoryContainCategory((_m28Cat and _m28Cat[65] or _m28InitCat and _m28InitCat()[65] or (categories.TECH1  - M28UnitInfo.refCategoryAirStaging - M28UnitInfo.refCategoryT1Mex)), iCategoryToBuild, true) and not(M28Utilities.DoesCategoryContainCategory((_m28Cat and _m28Cat[64] or _m28InitCat and _m28InitCat()[64] or (M28UnitInfo.refCategoryAllHQFactories + categories.TECH3 + categories.EXPERIMENTAL + M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPower * categories.TECH2)), iCategoryToBuild)) then
                 iCategoryToBuild = nil
             elseif aiBrain[M28Overseer.refiExpectedRemainingCap] < 15 then
-                if not(M28Utilities.DoesCategoryContainCategory(categories.TECH3 + categories.EXPERIMENTAL + M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPower * categories.TECH2, iCategoryToBuild)) then
+                if not(M28Utilities.DoesCategoryContainCategory((_m28Cat and _m28Cat[66] or _m28InitCat and _m28InitCat()[66] or (categories.TECH3 + categories.EXPERIMENTAL + M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPower * categories.TECH2)), iCategoryToBuild)) then
                     iCategoryToBuild = nil
                 end
             elseif (M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] or 0) <= 1 and aiBrain:GetCurrentUnits(iCategoryToBuild) >= 100 then
-                if M28Utilities.DoesCategoryContainCategory(categories.TECH3 + categories.EXPERIMENTAL + M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPower * categories.TECH2, iCategoryToBuild) and aiBrain:GetCurrentUnits(iCategoryToBuild) > 150 then
+                if M28Utilities.DoesCategoryContainCategory((_m28Cat and _m28Cat[66] or _m28InitCat and _m28InitCat()[66] or (categories.TECH3 + categories.EXPERIMENTAL + M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPower * categories.TECH2)), iCategoryToBuild) and aiBrain:GetCurrentUnits(iCategoryToBuild) > 150 then
                     --Do nothing
                 else
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have lots of the target category to build so wont build any more') end
@@ -6145,7 +6298,6 @@ function GetCategoryToBuildOrAssistFromAction(iActionToAssign, iMinTechLevel, ai
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is iCategoryToBuild nil after unit cap adjustment='..tostring(iCategoryToBuild == nil)) end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iCategoryToBuild, iOptionalFactionRequired, iMinExpMassCost, iMaxExpMassCost, bReserveLandExperimental
 
 end
@@ -6165,7 +6317,6 @@ end
 function GetPartCompleteBuildingInZone(iTeam, iPlateauOrPond, iLandOrWaterZone, iCategoryWanted, bIsWaterZone, iConstructionCountToIgnore)
     local sFunctionRef = 'GetPartCompleteBuildingInZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iValidCount = 0
 
@@ -6193,7 +6344,6 @@ function GetPartCompleteBuildingInZone(iTeam, iPlateauOrPond, iLandOrWaterZone, 
                     if not(oUnit:IsUnitState('BeingUpgraded')) or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] <= 0.2 or M28Conditions.HaveLowPower(iTeam) or (table.getn(tBuildingsOfCategory) >= 4 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] < 3 or iCategoryWanted == M28UnitInfo.refCategoryLandFactory)) then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Found a part complete building '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Unit state='..M28UnitInfo.GetUnitState(oUnit)..'; Fraction complete='..oUnit:GetFractionComplete()..', will return this') end
                         if (iConstructionCountToIgnore or 0) <= iValidCount then
-                            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                             return oUnit
                         else
                             iValidCount = iValidCount + 1
@@ -6203,7 +6353,6 @@ function GetPartCompleteBuildingInZone(iTeam, iPlateauOrPond, iLandOrWaterZone, 
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return nil
 end
 
@@ -6279,7 +6428,6 @@ end
 function RecordPartBuiltMex(oEngineer, oMex)
     local sFunctionRef = 'RecordPartBuiltMex'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iPlateau, iLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(oMex:GetPosition())
     local iWaterZone, iPond
@@ -6312,7 +6460,6 @@ function RecordPartBuiltMex(oEngineer, oMex)
         end
 
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 
@@ -6320,7 +6467,6 @@ end
 function ClearEngineerTracking(oEngineer)
     local sFunctionRef = 'ClearEngineerTracking'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -6512,13 +6658,11 @@ function ClearEngineerTracking(oEngineer)
         oEngineer[M28Building.reftArtiTemplateRefs] = nil
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function TrackQueuedBuilding(oEngineer, sBuildingID, tBuildLocation)
     local sFunctionRef = 'TrackQueuedBuilding'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -6569,16 +6713,18 @@ function TrackQueuedBuilding(oEngineer, sBuildingID, tBuildLocation)
             ChangeQueuedLocationsTracker(tBuildLocation, tLZOrWZData, iBuildingRadius, true)
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function RefreshQueuedBuildingsForZone(tLZOrWZData, tLZOrWZTeamData)
     --Remove queued building entries whose primary builder is no longer valid
-    if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefQueuedBuildings]) then return end
-    local iTableSize = table.getn(tLZOrWZTeamData[M28Map.subrefQueuedBuildings])
+    local tQueuedList = tLZOrWZTeamData[M28Map.subrefQueuedBuildings]
+    if not(tQueuedList) or not(tQueuedList[1]) then return end
+    local iTableSize = table.getn(tQueuedList)
+    local iNow = type(GetGameTimeSeconds) == 'function' and GetGameTimeSeconds() or nil
+    if iNow and tLZOrWZTeamData.M28QueuedRefreshTick == iNow and tLZOrWZTeamData.M28QueuedRefreshN == iTableSize then return end
     local iRevisedIndex = 1
     for iOrigIndex = 1, iTableSize do
-        local tQueued = tLZOrWZTeamData[M28Map.subrefQueuedBuildings][iOrigIndex]
+        local tQueued = tQueuedList[iOrigIndex]
         local oPrimary = tQueued and tQueued[M28Map.subrefPrimaryBuilder]
         local bKeep = true
         if not(oPrimary) or not(M28UnitInfo.IsUnitValid(oPrimary)) then
@@ -6596,28 +6742,31 @@ function RefreshQueuedBuildingsForZone(tLZOrWZData, tLZOrWZTeamData)
 
         if bKeep then
             if iOrigIndex ~= iRevisedIndex then
-                tLZOrWZTeamData[M28Map.subrefQueuedBuildings][iRevisedIndex] = tQueued
-                tLZOrWZTeamData[M28Map.subrefQueuedBuildings][iOrigIndex] = nil
+                tQueuedList[iRevisedIndex] = tQueued
+                tQueuedList[iOrigIndex] = nil
             end
             iRevisedIndex = iRevisedIndex + 1
         else
             if tQueued and tQueued[M28Map.subrefBuildingLocation] and tQueued[M28Map.subrefBuildingRadius] and tLZOrWZData and tLZOrWZData[M28Map.subrefQueuedLocationsByPosition] then
                 ChangeQueuedLocationsTracker(tQueued[M28Map.subrefBuildingLocation], tLZOrWZData, tQueued[M28Map.subrefBuildingRadius], false)
             end
-            tLZOrWZTeamData[M28Map.subrefQueuedBuildings][iOrigIndex] = nil
+            tQueuedList[iOrigIndex] = nil
         end
     end
-    if iRevisedIndex < iTableSize then
+    if iRevisedIndex <= iTableSize then
         for iRemovalEntry = iTableSize, iRevisedIndex, -1 do
-            table.remove(tLZOrWZTeamData[M28Map.subrefQueuedBuildings], iRemovalEntry)
+            table.remove(tQueuedList, iRemovalEntry)
         end
+    end
+    if iNow then
+        tLZOrWZTeamData.M28QueuedRefreshTick = iNow
+        tLZOrWZTeamData.M28QueuedRefreshN = table.getn(tQueuedList)
     end
 end
 
 function ChangeQueuedLocationsTracker(tBuildLocation, tLZOrWZData, iBuildingRadius, bAddToQueue)
     local sFunctionRef = 'ChangeQueuedLocationsTracker'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iBaseX = math.floor(tBuildLocation[1])
     local iBaseZ = math.floor(tBuildLocation[3])
@@ -6638,14 +6787,12 @@ function ChangeQueuedLocationsTracker(tBuildLocation, tLZOrWZData, iBuildingRadi
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function TrackEngineerAction(oEngineer, iActionToAssign, bIsPrimaryBuilder, iCurPriority, tOptionalPlatAndLandToMoveTo, vOptionalOtherVariable, bMarkAsSpare)
     --bIsPrimaryBuilder - true if engineer will be building the item in question (so false if assisting an engineer or repairing a building or assisting an upgrade or moving somewhere etc.
     local sFunctionRef = 'TrackEngineerAction'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local bRetreat = iActionToAssign == refActionRunToLandZone or iActionToAssign == refActionRunToWaterZone
     if bRetreat and oEngineer[refiAssignedAction] ~= iActionToAssign then
@@ -6657,7 +6804,6 @@ function TrackEngineerAction(oEngineer, iActionToAssign, bIsPrimaryBuilder, iCur
     if oEngineer[refiAssignedAction] and not(oEngineer[refiAssignedAction] == iActionToAssign) then
         if oEngineer[refiAssignedAction] == refActionSpecialShieldDefence or oEngineer[refiAssignedAction] == refActionManageGameEnderTemplate or oEngineer[refiAssignedAction] == refActionReclaimPath or oEngineer[refiAssignedAction] == refActionMexBuildPath or oEngineer[refiAssignedAction] == refActionExpandToLandZone then
             --Don't reassign this engineer - it has a protected action
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             return
         end
         --Don't clear tracking if engineer has a saved home zone - preserve it for return-to-base logic
@@ -6766,13 +6912,11 @@ function TrackEngineerAction(oEngineer, iActionToAssign, bIsPrimaryBuilder, iCur
         M28UnitInfo.PauseOrUnpauseEnergyUsage(oEngineer, false)
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, engineer '..oEngineer.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineer)..' action='..(oEngineer[refiAssignedAction] or 'nil')..'; refbBuildingExperimental='..tostring((oEngineer[refbBuildingExperimental] or false))) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function HaveSameTargetAndNotStartedBuilding(oEngineer, iOrigAction, iOrigQueueRef, sOrigBlueprint, tOrigBuildLocation)
     local sFunctionRef = 'HaveSameTargetAndNotStartedBuilding'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
     if bDebugMessages == true then
@@ -6783,10 +6927,8 @@ function HaveSameTargetAndNotStartedBuilding(oEngineer, iOrigAction, iOrigQueueR
         end
     end
     if M28UnitInfo.IsUnitValid(oEngineer) and oEngineer[refbPrimaryBuilder] and oEngineer[refiAssignedAction] == iOrigAction and not(oEngineer:IsUnitState('Building')) and not(oEngineer:IsUnitState('Repairing')) and oEngineer[reftQueuedBuildings][1][subrefQueueRef] == iOrigQueueRef and sOrigBlueprint == oEngineer[M28Orders.reftiLastOrders][oEngineer[M28Orders.refiOrderCount]][M28Orders.subrefsOrderBlueprint] then --and oEngineer[M28Orders.reftiLastOrders][oEngineer[M28Orders.refiOrderCount]][M28Orders.subreftOrderPosition] and M28Utilities.GetDistanceBetweenPositions(oEngineer[M28Orders.reftiLastOrders][oEngineer[M28Orders.refiOrderCount]][M28Orders.subreftOrderPosition], tOrigBuildLocation) <= 1 then
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return true
     else
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return false
     end
 end
@@ -6794,7 +6936,6 @@ end
 function ClearBlacklistForUnitConstructed(oUnit)
     local sFunctionRef = 'ClearBlacklistForUnitConstructed'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Time='..GetGameTimeSeconds()..'; oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Is table of blacklists empty='..tostring(M28Utilities.IsTableEmpty(oUnit[reftUnitBlacklistSegmentXZ]))) end
     if M28Utilities.IsTableEmpty(oUnit[reftUnitBlacklistSegmentXZ]) == false then
@@ -6813,7 +6954,6 @@ function ClearBlacklistForUnitConstructed(oUnit)
         end
     end
     oUnit[reftUnitBlacklistSegmentXZ] = nil
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function DelayedBlacklistReset(tLZOrWZData, iX, iZ, iResetTimeInSeconds, oOptionalUnitToTrack)
@@ -6826,7 +6966,6 @@ end
 function RecordBlacklistLocation(tLocation, iRadius, iResetTimeInSeconds, oOptionalUnitToTrack)
     local sFunctionRef = 'RecordBlacklistLocation'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -6878,13 +7017,11 @@ function RecordBlacklistLocation(tLocation, iRadius, iResetTimeInSeconds, oOptio
         end
 
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function MonitorEngineerForBlacklistLocation(oEngineer)
     local sFunctionRef = 'MonitorEngineerForBlacklistLocation'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
     local sOrigBlueprint = oEngineer[M28Orders.reftiLastOrders][oEngineer[M28Orders.refiOrderCount]][M28Orders.subrefsOrderBlueprint]
@@ -6892,7 +7029,7 @@ function MonitorEngineerForBlacklistLocation(oEngineer)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, time='..GetGameTimeSeconds()..'; oEngineer='..oEngineer.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineer)..'; sOrigBlueprint='..(sOrigBlueprint or 'nil')..'; Is table of queued buildings empty='..tostring(M28Utilities.IsTableEmpty(oEngineer[reftQueuedBuildings]))..'; Size of queued buildings table='..table.getn(oEngineer[reftQueuedBuildings] or {})) end
     if sOrigBlueprint and M28Utilities.IsTableEmpty(oEngineer[reftQueuedBuildings]) == false and table.getn(oEngineer[reftQueuedBuildings]) == 1 then
         --Ignore for mexes and hydrocarbons
-        if not(EntityCategoryContains(M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro, sOrigBlueprint)) then
+        if not(EntityCategoryContains((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro)), sOrigBlueprint)) then
             local iOrigQueueRef = oEngineer[reftQueuedBuildings][1][subrefQueueRef]
             local sTrackerRef = 'M28Q'..iOrigQueueRef
             if not(oEngineer[sTrackerRef]) then
@@ -6918,26 +7055,20 @@ function MonitorEngineerForBlacklistLocation(oEngineer)
             return false
         end
     end--]]
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 WaitSeconds(10)
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': time='..GetGameTimeSeconds()..'; oEngineer='..oEngineer.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineer)..': Finished first wait, HaveSameTargetAndNotStartedBuilding='..tostring(HaveSameTargetAndNotStartedBuilding(oEngineer, iOrigAction, iOrigQueueRef, sOrigBlueprint, tOrigBuildLocation))..'; iOrigQueueRef='..repru(iOrigQueueRef or 'nil')..'; tOrigBuildLocation='..repru(tOrigBuildLocation)..'; iOrigAction='..repru(iOrigAction or 'nil')) end
 
                 while HaveSameTargetAndNotStartedBuilding(oEngineer, iOrigAction, iOrigQueueRef, sOrigBlueprint, tOrigBuildLocation) and not(bCloseToTarget) do
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': time='..GetGameTimeSeconds()..'; oEngineer='..oEngineer.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineer)..': bCloseToTarget='..tostring(bCloseToTarget)..'; Dist between engineer pos and orig build location='..M28Utilities.GetDistanceBetweenPositions(oEngineer:GetPosition(), tOrigBuildLocation)) end
                     if M28Utilities.GetDistanceBetweenPositions(oEngineer:GetPosition(), tOrigBuildLocation) <= 12 then bCloseToTarget = true break
                     else
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                         WaitSeconds(10)
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                         iWaitCount = iWaitCount + 1
                         if iWaitCount >= 20 then break end
                     end
                 end
                 if bCloseToTarget then
-                    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                     WaitSeconds(45)
-                    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished another wait and are close to target, time='..GetGameTimeSeconds()..'; oEngineer='..oEngineer.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineer)..'; HaveSameTargetAndNotStartedBuilding()='..tostring(HaveSameTargetAndNotStartedBuilding(oEngineer, iOrigAction, iOrigQueueRef, sOrigBlueprint, tOrigBuildLocation))) end
                     if HaveSameTargetAndNotStartedBuilding(oEngineer, iOrigAction, iOrigQueueRef, sOrigBlueprint, tOrigBuildLocation) then
                         --If there are no mobile units then wait another 30s
@@ -6945,11 +7076,9 @@ function MonitorEngineerForBlacklistLocation(oEngineer)
                         local iRadius = M28UnitInfo.GetBuildingSize(sOrigBlueprint) * 0.5
                         local rNearbyRect = M28Utilities.GetRectAroundLocation(tOrigBuildLocation, iRadius)
                         local tUnitsInRect = GetUnitsInRect(rNearbyRect)
-                        if M28Utilities.IsTableEmpty(tUnitsInRect) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(categories.MOBILE * categories.LAND, tUnitsInRect)) then
+                        if M28Utilities.IsTableEmpty(tUnitsInRect) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[15] or _m28InitCat and _m28InitCat()[15] or (categories.MOBILE * categories.LAND)), tUnitsInRect)) then
                             bAddToBlacklist = false
-                            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                             WaitSeconds(30)
-                            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                             if HaveSameTargetAndNotStartedBuilding(oEngineer, iOrigAction, iOrigQueueRef, sOrigBlueprint, tOrigBuildLocation) then
                                 bAddToBlacklist = true
                             end
@@ -6978,7 +7107,6 @@ function MonitorEngineerForBlacklistLocation(oEngineer)
             oEngineer[sTrackerRef] = nil
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GetEngineerToReclaimNearbyArea(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlateauOrPond, iLandOrWaterZone, bWantEnergyNotMass, bOnlyConsiderReclaimInRangeOfEngineer, iMinIndividualValueOverride, bIsWaterZone, bOptionalReturnTrueIfGivenOrder)
@@ -6987,7 +7115,6 @@ function GetEngineerToReclaimNearbyArea(oEngineer, iPriorityOverride, tLZOrWZTea
     --bOnlyConsiderReclaimInRangeOfEngineer - if this is true then will use oEngineer position instead of the midpoint of the reclaim segment that want to target
     local sFunctionRef = 'GetEngineerToReclaimNearbyArea'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -7004,7 +7131,6 @@ function GetEngineerToReclaimNearbyArea(oEngineer, iPriorityOverride, tLZOrWZTea
             and not(EntityCategoryContains(categories.COMMAND, oEngineer.UnitId))
     if bSharedFullSearch and IsZoneReclaimTemporarilyUnavailable(tLZOrWZData, tLZOrWZTeamData, bWantEnergyNotMass, iMinIndividualValueOverride) then
         M28Profiler.IncrementPerformanceCounter('ReclaimSearchSkipped')
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return
     end
     if bSharedFullSearch then M28Profiler.IncrementPerformanceCounter('ReclaimSearchStarted') end
@@ -7090,7 +7216,7 @@ function GetEngineerToReclaimNearbyArea(oEngineer, iPriorityOverride, tLZOrWZTea
             end
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tiClosestSegmentXZ='..repru(tiClosestSegmentXZ)..'; bOnlyConsiderReclaimInRangeOfEngineer='..tostring(bOnlyConsiderReclaimInRangeOfEngineer or false)) end
-        function TryToGetReclaimForSegmentOrAroundEngineer(tiSegmentTargetToUseUnlessConsideringReclaimInRangeOfEngineer, bDontConsiderAnyValueYetOverride, bAbortAsSoonAsFoundPossibleReclaim)
+        local function TryToGetReclaimForSegmentOrAroundEngineer(tiSegmentTargetToUseUnlessConsideringReclaimInRangeOfEngineer, bDontConsiderAnyValueYetOverride, bAbortAsSoonAsFoundPossibleReclaim)
             if tiSegmentTargetToUseUnlessConsideringReclaimInRangeOfEngineer then tiClosestSegmentXZ = tiSegmentTargetToUseUnlessConsideringReclaimInRangeOfEngineer end
             if tiClosestSegmentXZ or bOnlyConsiderReclaimInRangeOfEngineer then
                 --Get reclaim in the segment
@@ -7162,7 +7288,7 @@ function GetEngineerToReclaimNearbyArea(oEngineer, iPriorityOverride, tLZOrWZTea
                             if bDebugMessages == true then
                                 LOG(sFunctionRef..': Skipping reclaim target due to existing reclaim-path assignment, iReclaim='..iReclaim..'; Assigned='..iAssignedReclaimEngineers..'; MaxAllowed='..GetMaxEngineersForReclaim(oReclaim))
                             end
-                        elseif oReclaim.CachePosition and not(oReclaim:BeenDestroyed()) and ((not(bWantEnergyNotMass) and ((bConsiderBelowMinValueIfCantFindAny and not(oNearestReclaim)) or (not(bWantEnergyNotMass) and oReclaim.MaxMassReclaim >= iCurMinToUse) or (bWantEnergyNotMass and oReclaim.MaxEnergyReclaim >= iCurMinToUse))))  then
+                        elseif oReclaim.CachePosition and not(oReclaim:BeenDestroyed()) and ((bConsiderBelowMinValueIfCantFindAny and not(oNearestReclaim)) or (not(bWantEnergyNotMass) and (oReclaim.MaxMassReclaim or 0) >= iCurMinToUse) or (bWantEnergyNotMass and (oReclaim.MaxEnergyReclaim or 0) >= iCurMinToUse)) then
                             if bDontConsiderNoRush or M28Conditions.IsLocationInNoRushArea(oReclaim.CachePosition) then
                                 iReclaimRadius = math.min((oReclaim:GetBlueprint().SizeX or 0.5), (oReclaim:GetBlueprint().SizeZ or 0.5))*0.5
                                 iCurDistToTargetPos = math.max(0, M28Utilities.GetDistanceBetweenPositions(tTargetPos, oReclaim.CachePosition) - iReclaimRadius)
@@ -7345,7 +7471,6 @@ function GetEngineerToReclaimNearbyArea(oEngineer, iPriorityOverride, tLZOrWZTea
         RecordZoneReclaimSearchFailure(tLZOrWZData, tLZOrWZTeamData, bWantEnergyNotMass, iMinIndividualValueOverride)
         M28Profiler.IncrementPerformanceCounter('ReclaimSearchFailed')
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     if bGivenOrder and bOptionalReturnTrueIfGivenOrder then return true end
 end
 
@@ -7441,7 +7566,6 @@ function QueueReclaimPath(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlatea
     --iMaxReclaimCount: Maximum number of reclaim targets to queue (default 10)
     local sFunctionRef = 'QueueReclaimPath'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local bGivenOrder = false
     local iCurPriority = (iPriorityOverride or oEngineer[refiAssignedActionPriority] or 1)
@@ -7458,7 +7582,6 @@ function QueueReclaimPath(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlatea
     local iCurrentPathEngineers = GetReclaimPathEngineerCount(iTeam)
     if iCurrentPathEngineers >= iDynamicMaxEngineers then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Already have '..iCurrentPathEngineers..' engineers doing reclaim path, dynamic max='..iDynamicMaxEngineers) end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return false
     end
 
@@ -7470,7 +7593,6 @@ function QueueReclaimPath(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlatea
     --Calculate iMaxReclaimCount based on total reclaim in zone and adjacent zones if not specified
     if IsZoneReclaimTemporarilyUnavailable(tLZOrWZData, tLZOrWZTeamData, bWantEnergyNotMass, iMinIndividualValueOverride) then
         M28Profiler.IncrementPerformanceCounter('ReclaimSearchSkipped')
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return false
     end
     if not(iMaxReclaimCount) then
@@ -7518,7 +7640,6 @@ function QueueReclaimPath(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlatea
 
     if M28Utilities.IsTableEmpty(tAllReclaim) then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No reclaim found in search area') end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return false
     end
 
@@ -7557,7 +7678,6 @@ function QueueReclaimPath(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlatea
 
     if iRemainingCount == 0 then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No valid reclaim targets after filtering') end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return false
     end
 
@@ -7652,7 +7772,6 @@ function QueueReclaimPath(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlatea
 
     if iSortedCount == 0 then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No reclaim in sorted list') end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return false
     end
 
@@ -7716,7 +7835,6 @@ function QueueReclaimPath(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlatea
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Successfully queued reclaim path with '..iSortedCount..' targets') end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return bGivenOrder
 end
 
@@ -7988,7 +8106,6 @@ function QueueMexBuildPath(oEngineer, iTeam, tLZOrWZData, tLZOrWZTeamData, iPlat
     --iMaxMexCount: Maximum number of mexes to queue (default 5)
     local sFunctionRef = 'QueueMexBuildPath'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local bGivenOrder = false
     iMaxMexCount = iMaxMexCount or 5
@@ -8003,7 +8120,6 @@ function QueueMexBuildPath(oEngineer, iTeam, tLZOrWZData, tLZOrWZTeamData, iPlat
     local tUnbuiltMexes = tLZOrWZData[M28Map.subrefMexUnbuiltLocations]
     if M28Utilities.IsTableEmpty(tUnbuiltMexes) then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No unbuilt mex locations in zone') end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return false
     end
 
@@ -8020,7 +8136,6 @@ function QueueMexBuildPath(oEngineer, iTeam, tLZOrWZData, tLZOrWZTeamData, iPlat
     if table.getn(tAvailableMexes) < 1 then
         --No mexes available
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No available mexes for build path') end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return false
     end
 
@@ -8028,7 +8143,6 @@ function QueueMexBuildPath(oEngineer, iTeam, tLZOrWZData, tLZOrWZTeamData, iPlat
     local sMexBlueprint = M28Factory.GetBlueprintThatCanBuildOfCategory(aiBrain, M28UnitInfo.refCategoryT1Mex, oEngineer, false, false, true, nil)
     if not(sMexBlueprint) then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Could not get mex blueprint') end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return false
     end
 
@@ -8077,7 +8191,6 @@ function QueueMexBuildPath(oEngineer, iTeam, tLZOrWZData, tLZOrWZTeamData, iPlat
 
     if iSortedCount < 1 then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No mexes sorted for build path') end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         return false
     end
 
@@ -8152,14 +8265,12 @@ function QueueMexBuildPath(oEngineer, iTeam, tLZOrWZData, tLZOrWZTeamData, iPlat
         oEngineer[reftAssignedMexBuildPath] = nil
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return bGivenOrder, iQueuedMexCount
 end
 
 function FilterEngineersOfTechAndEngiCountForFaction(iOptionalFactionRequired, tEngineersOfTechWanted, bOkWithNoEngisIfDontHaveFactionRequired)
     local sFunctionRef = 'FilterEngineersOfTechAndEngiCountForFaction'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local tEngineersOfFactionAndTechWanted
     tEngineersOfFactionAndTechWanted = {}
@@ -8174,7 +8285,6 @@ function FilterEngineersOfTechAndEngiCountForFaction(iOptionalFactionRequired, t
     if iRevisedEngiCount == 0 and not(bOkWithNoEngisIfDontHaveFactionRequired) then M28Utilities.ErrorHandler('After filtering to a faction we have no available engineers - this shouldnt be possible') end
     --Now replace original table os we dont have to update below references (do by returning these values now since have moved this logic to a function)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished updating list, iRevisedEngiCount='..iRevisedEngiCount) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tEngineersOfFactionAndTechWanted, iRevisedEngiCount
 
 end
@@ -8182,7 +8292,6 @@ end
 function ActiveShieldMonitor(oUnitToProtect, tLZTeamData, iTeam)
     local sFunctionRef = 'ActiveShieldMonitor'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -8208,23 +8317,23 @@ function ActiveShieldMonitor(oUnitToProtect, tLZTeamData, iTeam)
                     bEnemyHasMavorOrCloseToUnitCap = true
                 elseif M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyArtiAndExpStructure]) == false then
                     for iArti, oArti in M28Team.tTeamData[iTeam][M28Team.reftEnemyArtiAndExpStructure] do
-                        if EntityCategoryContains(M28UnitInfo.refCategoryExperimentalArti * categories.UEF, oArti.UnitId) then
+                        if EntityCategoryContains((_m28Cat and _m28Cat[67] or _m28InitCat and _m28InitCat()[67] or (M28UnitInfo.refCategoryExperimentalArti * categories.UEF)), oArti.UnitId) then
                             bEnemyHasMavorOrCloseToUnitCap = true
                         end
                     end
                 end
                 if bEnemyHasMavorOrCloseToUnitCap then
-                    iShieldCategoryToBuild = M28UnitInfo.refCategoryFixedShield * categories.SERAPHIM
+                    iShieldCategoryToBuild = (_m28Cat and _m28Cat[68] or _m28InitCat and _m28InitCat()[68] or (M28UnitInfo.refCategoryFixedShield * categories.SERAPHIM))
                 else
                     --If go for T2 shielding then will be quicker to build and cheaper, and still cover the unit provided the shield can absorb a single shot
-                    iShieldCategoryToBuild = M28UnitInfo.refCategoryFixedShield * categories.TECH2 * categories.SERAPHIM
+                    iShieldCategoryToBuild = (_m28Cat and _m28Cat[69] or _m28InitCat and _m28InitCat()[69] or (M28UnitInfo.refCategoryFixedShield * categories.TECH2 * categories.SERAPHIM))
                 end
                 iEngineerFactionRequired = iEngineerFactionRequired * categories.SERAPHIM  - categories.EXPERIMENTAL
             elseif iOptionalFactionRequired == M28UnitInfo.refFactionAeon then
-                iShieldCategoryToBuild = M28UnitInfo.refCategoryFixedShield * categories.AEON - categories.EXPERIMENTAL
+                iShieldCategoryToBuild = (_m28Cat and _m28Cat[70] or _m28InitCat and _m28InitCat()[70] or (M28UnitInfo.refCategoryFixedShield * categories.AEON - categories.EXPERIMENTAL))
                 iEngineerFactionRequired = iEngineerFactionRequired * categories.AEON
             elseif iOptionalFactionRequired == M28UnitInfo.refFactionUEF then
-                iShieldCategoryToBuild = M28UnitInfo.refCategoryFixedShield * categories.UEF  - categories.EXPERIMENTAL
+                iShieldCategoryToBuild = (_m28Cat and _m28Cat[71] or _m28InitCat and _m28InitCat()[71] or (M28UnitInfo.refCategoryFixedShield * categories.UEF  - categories.EXPERIMENTAL))
                 iEngineerFactionRequired = iEngineerFactionRequired * categories.UEF
             else
                 iShieldCategoryToBuild = M28UnitInfo.refCategoryFixedShield
@@ -8342,7 +8451,7 @@ function ActiveShieldMonitor(oUnitToProtect, tLZTeamData, iTeam)
                     end
                 end
 
-                function ConstructNewShield()
+                local function ConstructNewShield()
                     local bProceededWithConstruction = false
                     --Need to construct a new shield (need to be wanting to do this for at least a tick due to delay in constructionstarting triggering due to forked thread)
                     local tPositionToBuild
@@ -8403,7 +8512,7 @@ function ActiveShieldMonitor(oUnitToProtect, tLZTeamData, iTeam)
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have so many engineers of the wrong faction that will just try and get them to build a shield') end
                                         for iEngineer, oEngineer in toEngineersOfWrongFaction do
                                             --GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition,                                   oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
-                                            local sBlueprintToBuild = M28Factory.GetBlueprintThatCanBuildOfCategory(aiBrain, M28UnitInfo.refCategoryFixedShield * categories.TECH3, oEngineer, false,       false,          false,      nil,                                 false)
+                                            local sBlueprintToBuild = M28Factory.GetBlueprintThatCanBuildOfCategory(aiBrain, (_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryFixedShield * categories.TECH3)), oEngineer, false,       false,          false,      nil,                                 false)
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking what shields engineer '..(oEngineer.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oEngineer) or 'nil')..' can build as backup as dont have right faction; iOptionalFactionRequired='..(iOptionalFactionRequired or 'nil')..'; Will try and build unit '..(sBlueprintToBuild or 'nil')..' at position '..repru(tPositionToBuild)) end
                                             if sBlueprintToBuild then
                                                 M28Orders.IssueTrackedBuild(oEngineer, tPositionToBuild, sBlueprintToBuild, false, 'SBkEBS')
@@ -8434,7 +8543,7 @@ function ActiveShieldMonitor(oUnitToProtect, tLZTeamData, iTeam)
                                 local rShieldAreaRect = M28Utilities.GetRectAroundLocation(tLocation, iSearchRadius)
                                 local tUnitsNearby = GetUnitsInRect(rShieldAreaRect)
                                 if M28Utilities.IsTableEmpty(tUnitsNearby) == false then
-                                    local tBuildingsNearby = EntityCategoryFilterDown(M28UnitInfo.refCategoryStructure - M28UnitInfo.refCategoryFixedShield - M28UnitInfo.refCategoryMex - M28UnitInfo.refCategoryHydro, tUnitsNearby)
+                                    local tBuildingsNearby = EntityCategoryFilterDown((_m28Cat and _m28Cat[72] or _m28InitCat and _m28InitCat()[72] or (M28UnitInfo.refCategoryStructure - M28UnitInfo.refCategoryFixedShield - M28UnitInfo.refCategoryMex - M28UnitInfo.refCategoryHydro)), tUnitsNearby)
                                     if M28Utilities.IsTableEmpty(tBuildingsNearby) == false then
                                         --Do we have a shield near her?
                                         local bNearbyShield = false
@@ -8484,7 +8593,7 @@ function ActiveShieldMonitor(oUnitToProtect, tLZTeamData, iTeam)
                     return bProceededWithConstruction
                 end
 
-                function AssistShield(oShield)
+                local function AssistShield(oShield)
                     --Assist this (if bPauseEngineers is true then will make sure every engineer is paused so they dont actually complete it)
                     if oShield:GetFractionComplete() < 1 then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': AssistShield: Will repair shield '..oShield.UnitId..M28UnitInfo.GetUnitLifetimeCount(oShield)..' with fraction complete '..oShield:GetFractionComplete()) end
@@ -8622,9 +8731,7 @@ function ActiveShieldMonitor(oUnitToProtect, tLZTeamData, iTeam)
                 oUnitToProtect[refbActiveUnitShieldingThread] = false
                 break
             end
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             WaitTicks(1)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         end
         if M28Utilities.IsTableEmpty(oUnitToProtect[reftEngineersActivelyShielding]) == false then
             local tEngisToClear = {}
@@ -8643,14 +8750,12 @@ function ActiveShieldMonitor(oUnitToProtect, tLZTeamData, iTeam)
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code at time '..GetGameTimeSeconds()..'; Is game ender valid='..tostring(M28UnitInfo.IsUnitValid(oUnitToProtect) or false)..'; ActiveShieldMonitoe='..tostring(oUnitToProtect[refbActiveUnitShieldingThread] or false)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function AssignEngineerToShieldDefenceDuty(oEngineer, tLZTeamData)
     --Get the highest value unit to defend (for now will only support 1 unit for shield defence duty)
     local sFunctionRef = 'AssignEngineerToShieldDefenceDuty'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local oUnitToProtect
     local iHighestMassValue = 0
@@ -8682,14 +8787,12 @@ function AssignEngineerToShieldDefenceDuty(oEngineer, tLZTeamData)
             ForkThread(ActiveShieldMonitor, oUnitToProtect, tLZTeamData, oEngineer:GetAIBrain().M28Team)
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 
 end
 
 function GETemplateReassessGameEnderCategory(tLZData, tLZTeamData, iPlateau, iLandZone, iTeam, iTableRef, tTableRef, oFirstAeon, oFirstSeraphim, oFirstUEF, oFirstCybran, oFirstEngineer, bWantToChangeDueToNovax, bWantToChangeDueToBuildingMultipleGameEnder)
     local sFunctionRef = 'GETemplateReassessGameEnderCategory'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -8714,7 +8817,7 @@ function GETemplateReassessGameEnderCategory(tLZData, tLZTeamData, iPlateau, iLa
         tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = M28UnitInfo.refCategoryGameEnder
     elseif tLZTeamData[M28Map.subrefiTimeLastWantSACUForExp] and not(EntityCategoryContains(categories.SUBCOMMANDER, oFirstEngineer.UnitId)) and M28Utilities.GetDistanceBetweenPositions(tLZTeamData[M28Map.reftClosestEnemyBase], tLZData[M28Map.subrefMidpoint]) > 800 then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want SACUs for land zone and enemy base is too far for t3 arti so will ignore normal logic and just consider building game-enders and novax') end
-        tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryNovaxCentre
+        tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = (_m28Cat and _m28Cat[73] or _m28InitCat and _m28InitCat()[73] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryNovaxCentre))
     elseif not(oFirstUEF) and M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategoryNovaxCentre, tLZTeamData[M28Map.refiLastGameEnderTemplateCategory]) and not(M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategoryFixedT3Arti, tLZTeamData[M28Map.refiLastGameEnderTemplateCategory])) then
         --Switch from novax to T3 arti (or gameender if enemy base is very far away)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': we dont have a UEF engi but our category includes novax, will include T3 arti if enemy base is close, otherwise will include gameender') end
@@ -8739,9 +8842,9 @@ function GETemplateReassessGameEnderCategory(tLZData, tLZTeamData, iPlateau, iLa
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iClosestEnemyBaseDist='..iClosestEnemyBaseDist..'; iEnemyBasesWithinArtiThreshold='..iEnemyBasesWithinArtiThreshold..'; iEnemyBasesOutsideArtiThreshold='..iEnemyBasesOutsideArtiThreshold..'; M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]) end
         if iClosestEnemyBaseDist <= iArtiThreshold and (iFurthestEnemyBaseDist <= iArtiThreshold or iEnemyBasesWithinArtiThreshold >= 1 + 2 * iEnemyBasesOutsideArtiThreshold or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 30 + 50 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] <= 125000 then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Including T3 arti and novax as options to build') end
-            tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre
+            tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = (_m28Cat and _m28Cat[29] or _m28InitCat and _m28InitCat()[29] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre))
         else
-            tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryNovaxCentre
+            tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = (_m28Cat and _m28Cat[73] or _m28InitCat and _m28InitCat()[73] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryNovaxCentre))
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Including gameender and novax as options to build') end
         end
     elseif not(oFirstSeraphim) and M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategorySML, tLZTeamData[M28Map.refiLastGameEnderTemplateCategory]) then
@@ -8757,9 +8860,9 @@ function GETemplateReassessGameEnderCategory(tLZData, tLZTeamData, iPlateau, iLa
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No existing arti units so will cover t3 arti gameender and novax, bDontConsiderGameEnderDueToExistingConstruction='..tostring(bDontConsiderGameEnderDueToExistingConstruction or false)) end
             local iArtiThreshold = 800
             if bDontConsiderGameEnderDueToExistingConstruction and M28Utilities.GetDistanceBetweenPositions(tLZData[M28Map.subrefMidpoint], tLZTeamData[M28Map.reftClosestEnemyBase]) <= iArtiThreshold and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] <= 125000 then
-                tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre
+                tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = (_m28Cat and _m28Cat[29] or _m28InitCat and _m28InitCat()[29] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre))
             else
-                tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryNovaxCentre
+                tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = (_m28Cat and _m28Cat[74] or _m28InitCat and _m28InitCat()[74] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryNovaxCentre))
             end
         else
             --If we have a novax built, then get T3 arti if enemy base is close (unless have high mass income and enemy has t3 arti/similar, in which case look to get gameender)
@@ -8815,7 +8918,7 @@ function GETemplateReassessGameEnderCategory(tLZData, tLZTeamData, iPlateau, iLa
                         tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = M28UnitInfo.refCategoryGameEnder
                     else
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get novax or T3 arti as cant decide') end
-                        tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre
+                        tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = (_m28Cat and _m28Cat[29] or _m28InitCat and _m28InitCat()[29] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre))
                     end
                 end
             else
@@ -8824,7 +8927,7 @@ function GETemplateReassessGameEnderCategory(tLZData, tLZTeamData, iPlateau, iLa
                     tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = M28UnitInfo.refCategoryGameEnder
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have high mass income so will get gameender for second arti') end
                 elseif tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] and (M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategoryGameEnder, tLZTeamData[M28Map.refiLastGameEnderTemplateCategory]) or (iClosestEnemyBaseDist <= iArtiThreshold and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] <= 125000 and (iFurthestEnemyBaseDist <= iArtiThreshold or iEnemyBasesWithinArtiThreshold >= 1 + 2 * iEnemyBasesOutsideArtiThreshold or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 30 + 50 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]))) then
-                    tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryGameEnder
+                    tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = (_m28Cat and _m28Cat[47] or _m28InitCat and _m28InitCat()[47] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryGameEnder))
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will include T3 arti along with gameender category') end
                 else
                     tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = M28UnitInfo.refCategoryGameEnder
@@ -8876,14 +8979,14 @@ function GETemplateReassessGameEnderCategory(tLZData, tLZTeamData, iPlateau, iLa
                 end
             else
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Resorting to building any experimental since we dont seem able to build normal ones, and flagging that we are unable to build arti or gameenders') end
-                tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = M28UnitInfo.refCategoryExperimentalLevel - categories.NAVAL - categories.SERAPHIM * categories.FACTORY - categories.FACTORY * categories.GATE - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.STRUCTURE * categories.ANTIAIR - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.COUNTERINTELLIGENCE
+                tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = (_m28Cat and _m28Cat[75] or _m28InitCat and _m28InitCat()[75] or (M28UnitInfo.refCategoryExperimentalLevel - categories.NAVAL - categories.SERAPHIM * categories.FACTORY - categories.FACTORY * categories.GATE - categories.TRANSPORTATION  - categories.DEFENSE * categories.STRUCTURE * categories.DIRECTFIRE - categories.STRUCTURE * categories.ANTIAIR - categories.TRANSPORTFOCUS - categories.STRUCTURE * categories.COUNTERINTELLIGENCE))
                 M28Team.tTeamData[aiBrain.M28Team][M28Team.refbUnableToBuildArtiOrGameEnders] = true
             end
         end
     end
 
     --exclude experimental resource generator if we already have one in this template (LOUD doesnt allow them to be built close by each other, and for FAF if we have a paragon then we dont want a second)
-    if M28UnitInfo.IsUnitValid(tLZTeamData[M28Map.refoNearbyExperimentalResourceGen]) or (M28Utilities.IsTableEmpty(tTableRef[M28Map.subrefGEArtiUnits]) == false and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(categories.MASSFABRICATION * categories.EXPERIMENTAL, tTableRef[M28Map.subrefGEArtiUnits])) == false) then
+    if M28UnitInfo.IsUnitValid(tLZTeamData[M28Map.refoNearbyExperimentalResourceGen]) or (M28Utilities.IsTableEmpty(tTableRef[M28Map.subrefGEArtiUnits]) == false and M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[76] or _m28InitCat and _m28InitCat()[76] or (categories.MASSFABRICATION * categories.EXPERIMENTAL)), tTableRef[M28Map.subrefGEArtiUnits])) == false) then
         tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] = tLZTeamData[M28Map.refiLastGameEnderTemplateCategory] - categories.MASSFABRICATION * categories.EXPERIMENTAL
     end
     if bDebugMessages == true then
@@ -8919,7 +9022,6 @@ function GETemplateReassessGameEnderCategory(tLZData, tLZTeamData, iPlateau, iLa
         end
         LOG('[GE TEMPLATE DECISION] Type='..sTypeDesc..' | P'..iPlateau..'Z'..iLandZone..' | Blueprints='..sBlueprintList)
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GETemplateStartBuildingArtiOrGameEnder(tAvailableEngineers, tAvailableT3EngineersByFaction, tLZData, tLZTeamData, iPlateau, iLandZone, iTeam, tTableRef, iTableRef, oFirstAeon, oFirstSeraphim, oFirstUEF, oFirstCybran, oFirstEngineer)
@@ -8927,7 +9029,6 @@ function GETemplateStartBuildingArtiOrGameEnder(tAvailableEngineers, tAvailableT
     --Aeon (Paragon and T3 arti) > Seraphim (Yolona) > UEF (Mavor) > Cybran (Scathis)
     local sFunctionRef = 'GETemplateStartBuildingArtiOrGameEnder'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local bTriedBuildingSomething = false
 
@@ -8980,7 +9081,7 @@ function GETemplateStartBuildingArtiOrGameEnder(tAvailableEngineers, tAvailableT
                                 sArtiToBuild = M28Factory.GetBlueprintThatCanBuildOfCategory(aiBrain, tLZTeamData[M28Map.refiLastGameEnderTemplateCategory], oEngineerToBuild,    nil,        nil,        nil,            nil,                                nil,                    tTableRef[M28Map.subrefiMaxArtiSkirtSize])
                                 --Expand to include t3 arti (incase we didnt alreayd) if not found anything to build; one reason why nothing found to build could be limited build area
                                 if not(sArtiToBuild) and aiBrain then
-                                    sArtiToBuild = M28Factory.GetBlueprintThatCanBuildOfCategory(aiBrain, M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovax, oEngineerToBuild,    nil,        nil,        nil,            nil,                                nil,                    tTableRef[M28Map.subrefiMaxArtiSkirtSize])
+                                    sArtiToBuild = M28Factory.GetBlueprintThatCanBuildOfCategory(aiBrain, (_m28Cat and _m28Cat[77] or _m28InitCat and _m28InitCat()[77] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovax)), oEngineerToBuild,    nil,        nil,        nil,            nil,                                nil,                    tTableRef[M28Map.subrefiMaxArtiSkirtSize])
                                 end
                                 if sArtiToBuild then
                                     oFirstEngineer = tSACUs[1]
@@ -9000,7 +9101,7 @@ function GETemplateStartBuildingArtiOrGameEnder(tAvailableEngineers, tAvailableT
                                 sArtiToBuild = M28Factory.GetBlueprintThatCanBuildOfCategory(aiBrain, tLZTeamData[M28Map.refiLastGameEnderTemplateCategory], oEngineerToBuild,    nil,        nil,        nil,            nil,                                nil,                    tTableRef[M28Map.subrefiMaxArtiSkirtSize])
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': sArtiToBuild after reassessment='..(sArtiToBuild or 'nil')) end
                                 if not(sArtiToBuild) then
-                                    sArtiToBuild = M28Factory.GetBlueprintThatCanBuildOfCategory(aiBrain, M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovax, oEngineerToBuild,    nil,        nil,        nil,            nil,                                nil,                    tTableRef[M28Map.subrefiMaxArtiSkirtSize])
+                                    sArtiToBuild = M28Factory.GetBlueprintThatCanBuildOfCategory(aiBrain, (_m28Cat and _m28Cat[77] or _m28InitCat and _m28InitCat()[77] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovax)), oEngineerToBuild,    nil,        nil,        nil,            nil,                                nil,                    tTableRef[M28Map.subrefiMaxArtiSkirtSize])
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': sArtiToBuild after trying all gameenders and t3 arti='..(sArtiToBuild or 'nil')) end
                                 end
                             end
@@ -9056,7 +9157,7 @@ function GETemplateStartBuildingArtiOrGameEnder(tAvailableEngineers, tAvailableT
                     end
                     tTableRef[M28Map.subrefGEArtiBlockedFailureCount][iEntry] = tTableRef[M28Map.subrefGEArtiBlockedFailureCount][iEntry] + 1
                 else
-                    local tBlockingUnits = EntityCategoryFilterDown(M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryWall + categories.EXPERIMENTAL, tBlockingUnits)
+                    local tBlockingUnits = EntityCategoryFilterDown((_m28Cat and _m28Cat[78] or _m28InitCat and _m28InitCat()[78] or (M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryWall + categories.EXPERIMENTAL)), tBlockingUnits)
                     if M28Utilities.IsTableEmpty(tBlockingUnits) then
                         M28Utilities.ErrorHandler('Template location cant be built on but has no buildings in it', true)
                         if not(tTableRef[M28Map.subrefGEArtiBlockedFailureCount][iEntry]) then
@@ -9107,7 +9208,7 @@ function GETemplateStartBuildingArtiOrGameEnder(tAvailableEngineers, tAvailableT
                                     end
                                 elseif EntityCategoryContains(M28UnitInfo.refCategoryExperimentalLevel, oUnit.UnitId) and (oUnit:GetFractionComplete() >= 0.05 or oUnit:GetHealth() >= 500 or M28Utilities.GetDistanceBetweenPositions(tBuildLocation, oUnit:GetPosition()) <= 1.5) then
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have an experimental level unit that might be blocking, if it is close then will record') end
-                                    if EntityCategoryContains(categories.MOBILE - M28UnitInfo.refCategoryScathis, oUnit.UnitId) and oUnit:GetFractionComplete() < 1 then
+                                    if EntityCategoryContains((_m28Cat and _m28Cat[79] or _m28InitCat and _m28InitCat()[79] or (categories.MOBILE - M28UnitInfo.refCategoryScathis)), oUnit.UnitId) and oUnit:GetFractionComplete() < 1 then
                                         --Just assist the experimental so it gets completed
                                         oBlockingExperimentalToAssist = oUnit
                                     elseif M28Utilities.GetDistanceBetweenPositions(tBuildLocation, oUnit:GetPosition()) <= 3 then
@@ -9164,7 +9265,7 @@ function GETemplateStartBuildingArtiOrGameEnder(tAvailableEngineers, tAvailableT
                 local iCtrlKdUnits = 0
                 local oUnitToReclaim
                 for iUnit, oUnit in tLowestValueBlockingBuildings do
-                    if oUnit:GetAIBrain().M28AI and oUnit:GetFractionComplete() == 1 and not(EntityCategoryContains(M28UnitInfo.refCategoryVolatile + categories.COMMAND, oUnit.UnitId)) then
+                    if oUnit:GetAIBrain().M28AI and oUnit:GetFractionComplete() == 1 and not(EntityCategoryContains((_m28Cat and _m28Cat[80] or _m28InitCat and _m28InitCat()[80] or (M28UnitInfo.refCategoryVolatile + categories.COMMAND)), oUnit.UnitId)) then
                         --CtrlK instead of reclaiming
                         M28Orders.IssueTrackedKillUnit(oUnit)
                         iCtrlKdUnits = iCtrlKdUnits + 1
@@ -9292,14 +9393,12 @@ function GETemplateStartBuildingArtiOrGameEnder(tAvailableEngineers, tAvailableT
             tTableRef[M28Map.subrefiCyclesWaitingForEngineer] = 0
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return bTriedBuildingSomething
 end
 
 function GETemplateAssistUnit(tAvailableEngineers, tAvailableT3EngineersByFaction, iPlateau, iLandZone, iTableRef, oUnit, iOptionalMax)
     local sFunctionRef = 'GETemplateAssistUnit'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local bClearAllEngineers = false --returns true if we have flagged to clear all available engineers (as a redundancy since setting the table to nil doesnt seem to work)
 
@@ -9385,14 +9484,12 @@ function GETemplateAssistUnit(tAvailableEngineers, tAvailableT3EngineersByFactio
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'Setting all available engineers to nil, P='..iPlateau..'L'..iLandZone..' TR='..iTableRef..'; Time='..GetGameTimeSeconds()..'; bClearAllEngineers='..tostring(bClearAllEngineers or false)) end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': end of code, bClearAllEngineers='..tostring(bClearAllEngineers or false)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return bClearAllEngineers
 end
 
 function ConsiderResettingGEEngineerJustBeforeGivingNewOrder(oEngineerToBuild, tLocationToBuild, sBPToBuild)
     local sFunctionRef = 'ConsiderResettingGEEngineerJustBeforeGivingNewOrder'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if want to reset refiGETemplateTimeTryingToBuild to 0 for engineer '..oEngineerToBuild.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineerToBuild)) end
     oEngineerToBuild[refiGETemplateTimeTryingToBuild] = (oEngineerToBuild[refiGETemplateTimeTryingToBuild] or 0) + 1
@@ -9406,7 +9503,7 @@ function ConsiderResettingGEEngineerJustBeforeGivingNewOrder(oEngineerToBuild, t
         local tBlockingUnits = GetUnitsInRect(rBuildArea)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking for units in blocking area, will draw, is table of blocking units empty='..tostring(M28Utilities.IsTableEmpty(tBlockingUnits))) M28Utilities.DrawRectangle(rBuildArea) end
         if M28Utilities.IsTableEmpty(tBlockingUnits) == false then
-            local tMobileLandUnitsInRect = EntityCategoryFilterDown(categories.MOBILE * categories.LAND,tBlockingUnits)
+            local tMobileLandUnitsInRect = EntityCategoryFilterDown((_m28Cat and _m28Cat[15] or _m28InitCat and _m28InitCat()[15] or (categories.MOBILE * categories.LAND)),tBlockingUnits)
             if M28Utilities.IsTableEmpty(tMobileLandUnitsInRect) == false then
                 local oBrainWanted = oEngineerToBuild:GetAIBrain()
                 local tUnitsToTransfer = {}
@@ -9422,7 +9519,6 @@ function ConsiderResettingGEEngineerJustBeforeGivingNewOrder(oEngineerToBuild, t
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GETemplateStartBuildingShield(tAvailableEngineers, tAvailableT3EngineersByFaction, tLZTeamData, iPlateau, iLandZone, tTableRef, iTemplateRef, oFirstAeon, oFirstSeraphim, oFirstUEF, oFirstCybran, oFirstEngineer, iMaxShieldsToTryAndBuild, iOptionalMaxEngiPerAction, bOnlyGetT3)
@@ -9430,7 +9526,6 @@ function GETemplateStartBuildingShield(tAvailableEngineers, tAvailableT3Engineer
     --Aeon (Paragon and T3 arti) > Seraphim (Yolona) > UEF (Mavor) > Cybran (Scathis)
     local sFunctionRef = 'GETemplateStartBuildingShield'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     local bTriedBuildingSomething = false
 
     local sShieldToBuild = nil
@@ -9438,9 +9533,9 @@ function GETemplateStartBuildingShield(tAvailableEngineers, tAvailableT3Engineer
     local oEngineerToBuild
     local iShieldCategoryToBuild
     if bOnlyGetT3 then
-        iShieldCategoryToBuild = M28UnitInfo.refCategoryFixedShield * categories.TECH3 * categories.SIZE12 --e.g. for mods that add experimental shields we are unlikely to want more than 2 exp shields
+        iShieldCategoryToBuild = (_m28Cat and _m28Cat[81] or _m28InitCat and _m28InitCat()[81] or (M28UnitInfo.refCategoryFixedShield * categories.TECH3 * categories.SIZE12)) --e.g. for mods that add experimental shields we are unlikely to want more than 2 exp shields
     else
-        iShieldCategoryToBuild = M28UnitInfo.refCategoryFixedShield * categories.SIZE12
+        iShieldCategoryToBuild = (_m28Cat and _m28Cat[82] or _m28InitCat and _m28InitCat()[82] or (M28UnitInfo.refCategoryFixedShield * categories.SIZE12))
     end
 
     local iFactionRef
@@ -9659,14 +9754,13 @@ function GETemplateStartBuildingShield(tAvailableEngineers, tAvailableT3Engineer
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consider reclaiming blocking units if still have avaialble engis, Is table empty='..tostring(M28Utilities.IsTableEmpty(tAvailableEngineers))..'; iLocationsToBuild='..iLocationsToBuild..'; iMaxShieldsToTryAndBuild='..iMaxShieldsToTryAndBuild..'; bUseArtiInsteadOfLastShieldLocation='..tostring(bUseArtiInsteadOfLastShieldLocation or false)) end
         if M28Utilities.IsTableEmpty(tAvailableEngineers) == false and iLocationsToBuild < iMaxShieldsToTryAndBuild and (iLocationsToBuild == 0 or not(bUseArtiInsteadOfLastShieldLocation)) then
             --Look to reclaim buildings that are blocking us with remaining engineers, unless they are very high value buildings
-            M28Profiler.FunctionProfiler(sFunctionRef..'ReclaimBlockers', M28Profiler.refProfilerStart)
             local iLowestValueBlockingBuildings = 150000 --basic threshold to prevent reclaiming really high value buildings
             local tLowestValueBlockingBuildings, iCurValueBlockingBuildings, iLowestValueRef
             local bHavePotentiallyValidLocation = false
             local tUnitsToConsiderReclaiming
             local iXDif, iZDif
 
-            function ConsiderUnitsToReclaim(tBuildLocation, iEntry)
+            local function ConsiderUnitsToReclaim(tBuildLocation, iEntry)
                 local tBlockingUnits = GetUnitsInRect(M28Utilities.GetRectAroundLocation(tBuildLocation, iBuildingSize * 0.5 - 0.3))
                 if not(tBlockingUnits) then
                     M28Utilities.ErrorHandler('Tempalte location cant be built on but has no units in it', true)
@@ -9676,7 +9770,7 @@ function GETemplateStartBuildingShield(tAvailableEngineers, tAvailableT3Engineer
                     end
                     tTableRef[M28Map.subrefGEShieldBlockedFailureCount][iEntry] = tTableRef[M28Map.subrefGEShieldBlockedFailureCount][iEntry] + 1
                 else
-                    local tBlockingUnits = EntityCategoryFilterDown(M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryWall, tBlockingUnits)
+                    local tBlockingUnits = EntityCategoryFilterDown((_m28Cat and _m28Cat[83] or _m28InitCat and _m28InitCat()[83] or (M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryWall)), tBlockingUnits)
                     if M28Utilities.IsTableEmpty(tBlockingUnits) then
                         M28Utilities.ErrorHandler('Template location cant be built on but has no buildings in it', true)
                         if not(tTableRef[M28Map.subrefGEShieldBlockedFailureCount][iEntry]) then
@@ -9725,7 +9819,7 @@ function GETemplateStartBuildingShield(tAvailableEngineers, tAvailableT3Engineer
                                 else
                                     local bShieldToAdd = false
                                     --e.g. has another engineer unrelated to template logic gone and built in our template, but managed to build in the right place?
-                                    if EntityCategoryContains(M28UnitInfo.refCategoryFixedShield - categories.TECH2, oUnit.UnitId) then
+                                    if EntityCategoryContains((_m28Cat and _m28Cat[84] or _m28InitCat and _m28InitCat()[84] or (M28UnitInfo.refCategoryFixedShield - categories.TECH2)), oUnit.UnitId) then
                                         iXDif = math.abs(oUnit:GetPosition()[1] - tBuildLocation[1])
                                         if iXDif <= 0.5 or (iXDif >= 2.5 and iXDif <= 3.5) then
                                             iZDif = math.abs(oUnit:GetPosition()[3] - tBuildLocation[3])
@@ -9787,14 +9881,13 @@ function GETemplateStartBuildingShield(tAvailableEngineers, tAvailableT3Engineer
                     end
                 end
             end
-            M28Profiler.FunctionProfiler(sFunctionRef..'ReclaimBlockers', M28Profiler.refProfilerEnd)
             if not(bHavePotentiallyValidLocation) and M28Utilities.IsTableEmpty(tTableRef[M28Map.subrefGEArtiLocations][2]) == false then ConsiderUnitsToReclaim(tTableRef[M28Map.subrefGEArtiLocations][2], 2) end
             if bHavePotentiallyValidLocation then
                 --Get all engineers to reclaim the units here
                 local oUnitToReclaim
                 local iCtrlKdUnits = 0
                 for iUnit, oUnit in tLowestValueBlockingBuildings do
-                    if oUnit:GetAIBrain().M28AI and oUnit:GetFractionComplete() == 1 and not(EntityCategoryContains(M28UnitInfo.refCategoryVolatile + categories.COMMAND, oUnit.UnitId)) then
+                    if oUnit:GetAIBrain().M28AI and oUnit:GetFractionComplete() == 1 and not(EntityCategoryContains((_m28Cat and _m28Cat[80] or _m28InitCat and _m28InitCat()[80] or (M28UnitInfo.refCategoryVolatile + categories.COMMAND)), oUnit.UnitId)) then
                         --CtrlK instead of reclaiming
                         M28Orders.IssueTrackedKillUnit(oUnit)
                         iCtrlKdUnits = iCtrlKdUnits + 1
@@ -9879,21 +9972,19 @@ function GETemplateStartBuildingShield(tAvailableEngineers, tAvailableT3Engineer
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return bTriedBuildingSomething
 end
 
 function GETemplateConsiderDefences(tAvailableEngineers, tAvailableT3EngineersByFaction, tLZTeamData, iPlateau, iLandZone, tTableRef, iTemplateRef, iTeam, iOptionalMaxEngiPerAction)
     local sFunctionRef = 'GETemplateConsiderDefences'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local bTriedBuildingSomething = false
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if we want to get defences such as SMD, iLandZone='..iLandZone..'; iTemplateRef='..iTemplateRef..'; Do we have active shield monitor='..tostring(tTableRef[M28Map.subrefGEbActiveShieldMonitor])) end
 
     if tTableRef[M28Map.subrefGEbActiveShieldMonitor] or (not(M28Building.bShieldsCanDischarge) and tTableRef[M28Map.subrefGEShieldUnits] and table.getn(tTableRef[M28Map.subrefGEShieldUnits]) >= 5) then
-        function BuildDefensiveUnit(iCategoryWanted, tPotentialBuildLocations, bOptionalRemoveInvalidPotentialBuildLocations)
+        local function BuildDefensiveUnit(iCategoryWanted, tPotentialBuildLocations, bOptionalRemoveInvalidPotentialBuildLocations)
             local oEngineerToBuild
             for iFaction, tEngineers in tAvailableT3EngineersByFaction do
                 for iEngineer, oEngineer in tEngineers do
@@ -9976,7 +10067,7 @@ function GETemplateConsiderDefences(tAvailableEngineers, tAvailableT3EngineersBy
                     local iXDif, iZDif
                     local iBuildingSize = M28UnitInfo.GetBuildingSize(sBPToBuild)
 
-                    function ConsiderUnitsToReclaim(tSearchLocation, iEntry)
+                    local function ConsiderUnitsToReclaim(tSearchLocation, iEntry)
                         local tBlockingUnits = GetUnitsInRect(M28Utilities.GetRectAroundLocation(tSearchLocation, iBuildingSize * 0.5 - 0.3))
                         if not(tBlockingUnits) then
                             M28Utilities.ErrorHandler('Tempalte location cant be built on but has no units in it', true)
@@ -9986,7 +10077,7 @@ function GETemplateConsiderDefences(tAvailableEngineers, tAvailableT3EngineersBy
                             end
                             tTableRef[M28Map.subrefGEDefenceBlockedFailureCount][iEntry] = tTableRef[M28Map.subrefGEDefenceBlockedFailureCount][iEntry] + 1
                         else
-                            local tBlockingUnits = EntityCategoryFilterDown(M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryWall, tBlockingUnits)
+                            local tBlockingUnits = EntityCategoryFilterDown((_m28Cat and _m28Cat[83] or _m28InitCat and _m28InitCat()[83] or (M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryWall)), tBlockingUnits)
                             if M28Utilities.IsTableEmpty(tBlockingUnits) then
                                 M28Utilities.ErrorHandler('Template location cant be built on but has no buildings in it', true)
                                 if not(tTableRef[M28Map.subrefGEDefenceBlockedFailureCount][iEntry]) then
@@ -10080,7 +10171,7 @@ function GETemplateConsiderDefences(tAvailableEngineers, tAvailableT3EngineersBy
                             local iCtrlKdUnits = 0
                             local oUnitToReclaim
                             for iUnit, oUnit in tLowestValueBlockingBuildings do
-                                if oUnit:GetAIBrain().M28AI and oUnit:GetFractionComplete() == 1 and not(EntityCategoryContains(M28UnitInfo.refCategoryVolatile + categories.COMMAND, oUnit.UnitId)) then
+                                if oUnit:GetAIBrain().M28AI and oUnit:GetFractionComplete() == 1 and not(EntityCategoryContains((_m28Cat and _m28Cat[80] or _m28InitCat and _m28InitCat()[80] or (M28UnitInfo.refCategoryVolatile + categories.COMMAND)), oUnit.UnitId)) then
                                     --CtrlK instead of reclaiming
                                     M28Orders.IssueTrackedKillUnit(oUnit)
                                     iCtrlKdUnits = iCtrlKdUnits + 1
@@ -10137,7 +10228,7 @@ function GETemplateConsiderDefences(tAvailableEngineers, tAvailableT3EngineersBy
         end
         --Consider getting SMD if we dont have one and enemy has nukes, and we have an SMD location for this table
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if want SMD for template '..iTemplateRef..'; in P'..iPlateau..'Z'..iLandZone..'; Is table of enemy nukes empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyNukeLaunchers]))..'; Do we have a valid SMD unit in this template already='..tostring(M28UnitInfo.IsUnitValid(tTableRef[M28Map.subrefGESMDUnit]))..'; Is table of available t3 engineers empty='..tostring(M28Utilities.IsTableEmpty(tAvailableT3EngineersByFaction))..'; Is SMD location for this template empty='..tostring(M28Utilities.IsTableEmpty(tTableRef[M28Map.subrefGESMDLocation]))) end
-        if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyNukeLaunchers]) == false and not(M28UnitInfo.IsUnitValid(tTableRef[M28Map.subrefGESMDUnit])) and M28Utilities.IsTableEmpty(tTableRef[M28Map.subrefGESMDLocation]) == false and M28Utilities.IsTableEmpty(tAvailableT3EngineersByFaction) == false and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategorySML - categories.BATTLESHIP, M28Team.tTeamData[iTeam][M28Team.reftEnemyNukeLaunchers])) == false then
+        if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyNukeLaunchers]) == false and not(M28UnitInfo.IsUnitValid(tTableRef[M28Map.subrefGESMDUnit])) and M28Utilities.IsTableEmpty(tTableRef[M28Map.subrefGESMDLocation]) == false and M28Utilities.IsTableEmpty(tAvailableT3EngineersByFaction) == false and M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[85] or _m28InitCat and _m28InitCat()[85] or (M28UnitInfo.refCategorySML - categories.BATTLESHIP)), M28Team.tTeamData[iTeam][M28Team.reftEnemyNukeLaunchers])) == false then
             --Enemy has nuke (non sera battleship version) and we lack SMD for this template, so get SMD unless we have another template in this zone that has SMD
             local bHaveOtherTemplateWithSMD = false
             for iTemplate, tSubtable in tLZTeamData[M28Map.reftActiveGameEnderTemplates] do
@@ -10184,14 +10275,14 @@ function GETemplateConsiderDefences(tAvailableEngineers, tAvailableT3EngineersBy
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurSAMs='..iCurSAMs..'; iSAMsWanted='..iSAMsWanted..'; iCurPD='..iCurPD..'; iCurT2Arti='..iCurT2Arti..'; iTotalDefenceLocations='..iTotalDefenceLocations) end
 
             if iCurSAMs < iSAMsWanted then
-                BuildDefensiveUnit(M28UnitInfo.refCategoryGroundAA * categories.SIZE4 * categories.TECH3, tTableRef[M28Map.subrefGEAvailableDefenceLocations], true)
+                BuildDefensiveUnit((_m28Cat and _m28Cat[86] or _m28InitCat and _m28InitCat()[86] or (M28UnitInfo.refCategoryGroundAA * categories.SIZE4 * categories.TECH3)), tTableRef[M28Map.subrefGEAvailableDefenceLocations], true)
             end
             if not(bTriedBuildingSomething) then
                 --T2 arti builder
                 if ((M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftEnemyFirebasesInRange]) == false or (tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] or 0) >= 10000) and iCurT2Arti < 4) or (iCurT2Arti < (tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] or 0) / 1000) or (iCurT2Arti == 0 and tLZTeamData[M28Map.subrefLZThreatEnemyBestMobileIndirectRange] > 50) then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want T2 arti, unless no space') end
                     if iCurSAMs > 0 or iCurT2Arti < iTotalDefenceLocations - 2 then
-                        BuildDefensiveUnit(M28UnitInfo.refCategoryFixedT2Arti * categories.SIZE4, tTableRef[M28Map.subrefGEAvailableDefenceLocations], true)
+                        BuildDefensiveUnit((_m28Cat and _m28Cat[87] or _m28InitCat and _m28InitCat()[87] or (M28UnitInfo.refCategoryFixedT2Arti * categories.SIZE4)), tTableRef[M28Map.subrefGEAvailableDefenceLocations], true)
                     end
                 end
                 if not(bTriedBuildingSomething) then
@@ -10200,7 +10291,7 @@ function GETemplateConsiderDefences(tAvailableEngineers, tAvailableT3EngineersBy
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want PD unless no space') end
                         if iCurSAMs > 0 or iCurPD < iTotalDefenceLocations - 2 then
                             --Ravager size category invalid (although for FAF have drafted a PR to fix it 2025-11)
-                            BuildDefensiveUnit(M28UnitInfo.refCategoryPD * categories.SIZE4 + categories.xeb2306, tTableRef[M28Map.subrefGEAvailableDefenceLocations], true)
+                            BuildDefensiveUnit((_m28Cat and _m28Cat[88] or _m28InitCat and _m28InitCat()[88] or (M28UnitInfo.refCategoryPD * categories.SIZE4 + categories.xeb2306)), tTableRef[M28Map.subrefGEAvailableDefenceLocations], true)
                         end
                     end
                 end
@@ -10208,7 +10299,6 @@ function GETemplateConsiderDefences(tAvailableEngineers, tAvailableT3EngineersBy
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, bTriedBuildingSomething='..tostring(bTriedBuildingSomething)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return bTriedBuildingSomething
 end
 
@@ -10243,7 +10333,6 @@ end
 function GameEnderTemplateManager(tLZData, tLZTeamData, iTemplateRef, iPlateau, iLandZone, iTeam)
     local sFunctionRef = 'GameEnderTemplateManager'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -10251,7 +10340,7 @@ function GameEnderTemplateManager(tLZData, tLZTeamData, iTemplateRef, iPlateau, 
     local bCallAgainAfterDelay
 
     local function RemoveEngineerFromGETemplate(oEngineer)
-        if tLZTeamData[M28Map.subrefbGEShieldSACU] and EntityCategoryContains(categories.UEF * categories.SUBCOMMANDER, oEngineer.UnitId) then
+        if tLZTeamData[M28Map.subrefbGEShieldSACU] and EntityCategoryContains((_m28Cat and _m28Cat[89] or _m28InitCat and _m28InitCat()[89] or (categories.UEF * categories.SUBCOMMANDER)), oEngineer.UnitId) then
             --Dont remove - shield SACU
             bCallAgainAfterDelay = true
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want to remove UEF SACU from GE template as it is using shield SACUs') end
@@ -10282,9 +10371,7 @@ function GameEnderTemplateManager(tLZData, tLZTeamData, iTemplateRef, iPlateau, 
         end
         if M28Overseer.refiCurGETemplateGlobalCount == 1 then iTicksToWait = math.min(iTicksToWait, 4) end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Count='..M28Overseer.refiCurGETemplateGlobalCount..'; iTicksToWait='..iTicksToWait..'; iCurTick='..iCurTick..'; Time='..GetGameTimeSeconds()) end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         WaitTicks(iTicksToWait)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         local iShieldLocations = table.getn(tTableRef[M28Map.subrefGEShieldLocations])
         local iArtiLocations = table.getn(tTableRef[M28Map.subrefGEArtiLocations])
         tTableRef[M28Map.subrefGEbDontNeedEngineers] = false
@@ -10302,7 +10389,7 @@ function GameEnderTemplateManager(tLZData, tLZTeamData, iTemplateRef, iPlateau, 
         --Dont do shield SACUs on a 5km map or non-FAF or poor eco
         if M28Utilities.bFAFActive and M28Building.bShieldsCanDischarge and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 90 and M28Map.iMapSize >= 500 then
             --Do we have UEF T3 engineers, SACUs, or any tech factory or gateway in this zone?
-            bUsingSACUShieldTemplate = not(M28Utilities.IsTableEmpty(EntityCategoryFilterDown((M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway + M28UnitInfo.refCategoryEngineer * categories.TECH3 + categories.SUBCOMMANDER) * categories.UEF, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])))
+            bUsingSACUShieldTemplate = not(M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[90] or _m28InitCat and _m28InitCat()[90] or ((M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryQuantumGateway + M28UnitInfo.refCategoryEngineer * categories.TECH3 + categories.SUBCOMMANDER) * categories.UEF)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])))
             if bUsingSACUShieldTemplate then
                 --Set this flag for the zone
                 tLZTeamData[M28Map.subrefbGEShieldSACU] = true
@@ -10346,15 +10433,15 @@ function GameEnderTemplateManager(tLZData, tLZTeamData, iTemplateRef, iPlateau, 
 
                 if M28Utilities.IsTableEmpty(tTableRef[M28Map.subrefGEEngineers]) == false then
                     for iEngineer, oEngineer in tTableRef[M28Map.subrefGEEngineers] do
-                        if not(oEngineer:IsUnitState('Upgrading')) and (not(oEngineer[M28UnitInfo.refbSpecialMicroActive]) or not(bUsingSACUShieldTemplate) or not(EntityCategoryContains(categories.UEF * categories.SUBCOMMANDER, oEngineer.UnitId))) then
+                        if not(oEngineer:IsUnitState('Upgrading')) and (not(oEngineer[M28UnitInfo.refbSpecialMicroActive]) or not(bUsingSACUShieldTemplate) or not(EntityCategoryContains((_m28Cat and _m28Cat[89] or _m28InitCat and _m28InitCat()[89] or (categories.UEF * categories.SUBCOMMANDER)), oEngineer.UnitId))) then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to add engineer '..oEngineer.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineer)..' to table of available engineers') end
                             table.insert(tAvailableEngineers, oEngineer)
-                            if EntityCategoryContains(categories.ENGINEER * categories.TECH3 + categories.SUBCOMMANDER, oEngineer.UnitId) then
-                                if not(oFirstUEF) and EntityCategoryContains(categories.UEF * categories.TECH3, oEngineer.UnitId) then oFirstUEF = oEngineer end
-                                if not(oFirstAeon) and EntityCategoryContains(categories.AEON * categories.TECH3, oEngineer.UnitId) then oFirstAeon = oEngineer end
-                                if not(oFirstCybran) and EntityCategoryContains(categories.CYBRAN * categories.TECH3, oEngineer.UnitId) then oFirstCybran = oEngineer end
-                                if not(oFirstSeraphim) and EntityCategoryContains(categories.SERAPHIM * categories.TECH3, oEngineer.UnitId) then oFirstSeraphim = oEngineer end
-                                if not(oFirstEngineer) and EntityCategoryContains(M28UnitInfo.refCategoryEngineer * categories.TECH3 + categories.SUBCOMMANDER * categories.TECH3, oEngineer.UnitId) then oFirstEngineer = oEngineer end
+                            if EntityCategoryContains((_m28Cat and _m28Cat[91] or _m28InitCat and _m28InitCat()[91] or (categories.ENGINEER * categories.TECH3 + categories.SUBCOMMANDER)), oEngineer.UnitId) then
+                                if not(oFirstUEF) and EntityCategoryContains((_m28Cat and _m28Cat[92] or _m28InitCat and _m28InitCat()[92] or (categories.UEF * categories.TECH3)), oEngineer.UnitId) then oFirstUEF = oEngineer end
+                                if not(oFirstAeon) and EntityCategoryContains((_m28Cat and _m28Cat[93] or _m28InitCat and _m28InitCat()[93] or (categories.AEON * categories.TECH3)), oEngineer.UnitId) then oFirstAeon = oEngineer end
+                                if not(oFirstCybran) and EntityCategoryContains((_m28Cat and _m28Cat[94] or _m28InitCat and _m28InitCat()[94] or (categories.CYBRAN * categories.TECH3)), oEngineer.UnitId) then oFirstCybran = oEngineer end
+                                if not(oFirstSeraphim) and EntityCategoryContains((_m28Cat and _m28Cat[95] or _m28InitCat and _m28InitCat()[95] or (categories.SERAPHIM * categories.TECH3)), oEngineer.UnitId) then oFirstSeraphim = oEngineer end
+                                if not(oFirstEngineer) and EntityCategoryContains((_m28Cat and _m28Cat[96] or _m28InitCat and _m28InitCat()[96] or (M28UnitInfo.refCategoryEngineer * categories.TECH3 + categories.SUBCOMMANDER * categories.TECH3)), oEngineer.UnitId) then oFirstEngineer = oEngineer end
                                 if not(oEngineer[M28Building.reftArtiTemplateRefs]) then
                                     --oEngineer[M28Building.reftArtiTemplateRefs] = {iPlateau, iLandZone, iTemplateRef}
                                     RecordEngineerAsPartofGameEnderTemplate(oEngineer, iPlateau, iLandZone, iTemplateRef, nil, false)
@@ -10364,10 +10451,10 @@ function GameEnderTemplateManager(tLZData, tLZTeamData, iTemplateRef, iPlateau, 
                     end
 
                     tAvailableT3EngineersByFaction = {}
-                    if oFirstAeon then tAvailableT3EngineersByFaction[M28UnitInfo.refFactionAeon] = EntityCategoryFilterDown(categories.AEON * categories.TECH3, tAvailableEngineers) end
-                    if oFirstUEF then tAvailableT3EngineersByFaction[M28UnitInfo.refFactionUEF] = EntityCategoryFilterDown(categories.UEF * categories.TECH3, tAvailableEngineers) end
-                    if oFirstCybran then tAvailableT3EngineersByFaction[M28UnitInfo.refFactionCybran] = EntityCategoryFilterDown(categories.CYBRAN * categories.TECH3, tAvailableEngineers) end
-                    if oFirstSeraphim then tAvailableT3EngineersByFaction[M28UnitInfo.refFactionSeraphim] = EntityCategoryFilterDown(categories.SERAPHIM * categories.TECH3, tAvailableEngineers) end
+                    if oFirstAeon then tAvailableT3EngineersByFaction[M28UnitInfo.refFactionAeon] = EntityCategoryFilterDown((_m28Cat and _m28Cat[93] or _m28InitCat and _m28InitCat()[93] or (categories.AEON * categories.TECH3)), tAvailableEngineers) end
+                    if oFirstUEF then tAvailableT3EngineersByFaction[M28UnitInfo.refFactionUEF] = EntityCategoryFilterDown((_m28Cat and _m28Cat[92] or _m28InitCat and _m28InitCat()[92] or (categories.UEF * categories.TECH3)), tAvailableEngineers) end
+                    if oFirstCybran then tAvailableT3EngineersByFaction[M28UnitInfo.refFactionCybran] = EntityCategoryFilterDown((_m28Cat and _m28Cat[94] or _m28InitCat and _m28InitCat()[94] or (categories.CYBRAN * categories.TECH3)), tAvailableEngineers) end
+                    if oFirstSeraphim then tAvailableT3EngineersByFaction[M28UnitInfo.refFactionSeraphim] = EntityCategoryFilterDown((_m28Cat and _m28Cat[95] or _m28InitCat and _m28InitCat()[95] or (categories.SERAPHIM * categories.TECH3)), tAvailableEngineers) end
                     if not(oFirstAeon) and not(oFirstUEF) and not(oFirstCybran) and not(oFirstSeraphim) then tAvailableT3EngineersByFaction[M28UnitInfo.refFactionUnrecognised] = EntityCategoryFilterDown(categories.TECH3, tAvailableEngineers) end
                     if M28UnitInfo.IsUnitValid(oFirstEngineer) or iTeam then --We might have T1-2 engineers that dont qualify as a first available negi but could still do some stuff
                         if not(iTeam) then iTeam = oFirstEngineer:GetAIBrain().M28Team end --mostly a redundancy since should always have a team from the function calling this
@@ -10433,7 +10520,7 @@ function GameEnderTemplateManager(tLZData, tLZTeamData, iTemplateRef, iPlateau, 
 
                         if tTableRef[M28Map.subrefbForceRefreshOfArtiToBuild] and M28Utilities.IsTableEmpty(tAvailableEngineers) == false then
                             tTableRef[M28Map.subrefbForceRefreshOfArtiToBuild] = false
-                            local bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLandZone, true,                                                      nil,            M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti, false, iTemplateRef)
+                            local bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLandZone, true,                                                      nil,            (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti)), false, iTemplateRef)
                             GETemplateReassessGameEnderCategory(tLZData, tLZTeamData, iPlateau, iLandZone, iTeam, iTemplateRef, tTableRef, oFirstAeon, oFirstSeraphim, oFirstUEF, oFirstCybran, oFirstEngineer, false, iMassToComplete >= 80000)
                         end
 
@@ -10441,7 +10528,7 @@ function GameEnderTemplateManager(tLZData, tLZTeamData, iTemplateRef, iPlateau, 
                         if iCompletedArti == 0 and iUnderConstructionArti == 0 then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try and build an arti or gameender, is table of available engineers empty='..tostring(M28Utilities.IsTableEmpty(tAvailableEngineers))..'; oFirstEngineer='..(oFirstEngineer.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oFirstEngineer) or 'nil')..'; Is tAvailableT3EngineersByFaction empty='..tostring(M28Utilities.IsTableEmpty(tAvailableT3EngineersByFaction))) end
                             --GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLandZone, bOptionalReturnMassToCompleteOtherZoneUnderConstruction, iOptionalSearchRange, iOptionalCategoryFilter,                 bOptionalClearEngineersInOtherZonesWithoutConstruction, iOptionalTableRefToIgnoreForThisZone)
-                            local bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLandZone, true,                                                      nil,            M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti, false, iTemplateRef)
+                            local bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLandZone, true,                                                      nil,            (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti)), false, iTemplateRef)
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Deciding if we want to build another gameender unit from this template, iTeam='..(iTeam or 'nil')..'; iOtherLandZonesWithExperimental='..(iOtherLandZonesWithExperimental or 'nil')..'; iMassToComplete='..(iMassToComplete or 'nil')..'; Stored mass='..(M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] or 'nil')..'; Gross mass='..(M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] or 'nil')..'; Av mass%='..(M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] or 'nil')..'; P'..iPlateau..'Z'..iLandZone..'T'..iTemplateRef..' Time='..GetGameTimeSeconds()) end
                             if (iOtherLandZonesWithExperimental or 0) > 0 and (iMassToComplete or 0) >= math.max(100000, (M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] or 0) * 2) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 200*M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or M28Conditions.TeamHasLowMass(iTeam)) and M28Utilities.GetDistanceBetweenPositions(tLZTeamData[M28Map.reftClosestEnemyBase], tLZData[M28Map.subrefMidpoint]) <= 800 and M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategoryGameEnder, tLZTeamData[M28Map.refiLastGameEnderTemplateCategory]) then
                                 --NOTE: IF CHANGING ABOVE THEN CHANGE THE SAME PLACE LATER IN CODE
@@ -10551,7 +10638,7 @@ function GameEnderTemplateManager(tLZData, tLZTeamData, iTemplateRef, iPlateau, 
                                                 end
                                             end
                                         elseif tTableRef[M28Map.subrefbHaveTooSmallShields] and iCompletedShields >= iShieldLocations and (oFirstSeraphim or oFirstUEF) then
-                                            local tUEFAndSeraEngis = EntityCategoryFilterDown((categories.UEF + categories.SERAPHIM) * categories.TECH3, tAvailableEngineers)
+                                            local tUEFAndSeraEngis = EntityCategoryFilterDown((_m28Cat and _m28Cat[97] or _m28InitCat and _m28InitCat()[97] or ((categories.UEF + categories.SERAPHIM) * categories.TECH3)), tAvailableEngineers)
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consider destroying a shield to rebuild with a larger one if we have UEF or Sera engineers, is tUEFAndSeraEngis empty='..tostring(M28Utilities.IsTableEmpty(tUEFAndSeraEngis))) end
                                             if M28Utilities.IsTableEmpty(tUEFAndSeraEngis) == false then
                                                 --Destroy one of the small shields
@@ -10666,7 +10753,7 @@ function GameEnderTemplateManager(tLZData, tLZTeamData, iTemplateRef, iPlateau, 
                                                         if not(oSACUOrGatewayToAssist) and bWantMoreSACUs then
                                                             if not(M28UnitInfo.IsUnitValid(oGatewayForShieldSACUs)) then
                                                                 --Search for if there is a valid one
-                                                                local tGatewaysInLZ = EntityCategoryFilterDown(M28UnitInfo.refCategoryQuantumGateway * categories.UEF, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                                                                local tGatewaysInLZ = EntityCategoryFilterDown((_m28Cat and _m28Cat[57] or _m28InitCat and _m28InitCat()[57] or (M28UnitInfo.refCategoryQuantumGateway * categories.UEF)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                                                                 if M28Utilities.IsTableEmpty(tGatewaysInLZ) == false then
                                                                     local iCurDist
                                                                     local iClosestGateway = 10000
@@ -10795,7 +10882,7 @@ function GameEnderTemplateManager(tLZData, tLZTeamData, iTemplateRef, iPlateau, 
                                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have available engineers and no arti to build or assist so want to start building a second (if its possible), iCompletedArti='..iCompletedArti..'; iArtiLocations='..iArtiLocations..'; bTriedBuildingSomething='..tostring(bTriedBuildingSomething)) end
                                                         if iCompletedArti < iArtiLocations and (iCompletedArti >= 1 or not(bTriedBuildingSomething)) and not(oNearestCompletionArti) then
                                                             --First check we have the mass to support                                                                                                        --GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLandZone, bOptionalReturnMassToCompleteOtherZoneUnderConstruction, iOptionalSearchRange, iOptionalCategoryFilter)
-                                                            local bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLandZone, true,                                                      nil,            M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti, false, iTemplateRef)
+                                                            local bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLandZone, true,                                                      nil,            (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti)), false, iTemplateRef)
 
                                                             local bAvoidGameEnder = false
                                                             if (iOtherLandZonesWithExperimental or 0) > 0 and (iMassToComplete or 0) >= math.max(100000, (M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] or 0) * 2) and not(M28Team.tTeamData[iTeam][M28Team.refbBuiltParagon]) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 200*M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or M28Conditions.TeamHasLowMass(iTeam)) and M28Utilities.GetDistanceBetweenPositions(tLZTeamData[M28Map.reftClosestEnemyBase], tLZData[M28Map.subrefMidpoint]) <= 800 and M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategoryGameEnder, tLZTeamData[M28Map.refiLastGameEnderTemplateCategory]) then bAvoidGameEnder = true end
@@ -10913,9 +11000,7 @@ function GameEnderTemplateManager(tLZData, tLZTeamData, iTemplateRef, iPlateau, 
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont have engineers') end
                 end
 
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 WaitSeconds(1)
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
             else
                 --No valid units so should abort the loop
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': have no valid units so will abort, P='..iPlateau..'Z='..iLandZone..'T='..iTemplateRef) end
@@ -10948,7 +11033,6 @@ function GameEnderTemplateManager(tLZData, tLZTeamData, iTemplateRef, iPlateau, 
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code for template '..iTemplateRef..' at time='..GetGameTimeSeconds()..'; tTableRef[M28Map.subrefGEbActiveMonitor]='..tostring(tTableRef[M28Map.subrefGEbActiveMonitor] or false)..'; bCallAgainAfterDelay='..tostring(bCallAgainAfterDelay or false)) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     if bCallAgainAfterDelay then
         WaitSeconds(20)
         ForkThread(GameEnderTemplateManager, tLZData, tLZTeamData, iTemplateRef, iPlateau, iLandZone, iTeam)
@@ -10970,7 +11054,6 @@ end
 function RecordEngineerAsPartofGameEnderTemplate(oEngineer, iPlateau, iLandZone, iTemplateRef, tOptionalLZTeamData, bAddedToNewTemplate)
     local sFunctionRef = 'RecordEngineerAsPartofGameEnderTemplate'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -11010,7 +11093,7 @@ function RecordEngineerAsPartofGameEnderTemplate(oEngineer, iPlateau, iLandZone,
         oEngineer[refbPrimaryBuilder] = true
         oEngineer[refiAssignedActionPriority] = 1
         --Record engineer as being part of shield SACUs if it is a UEF shield SACU and we have flagged we want to use shieldSACU logic
-        if EntityCategoryContains(categories.UEF * categories.SUBCOMMANDER, oEngineer.UnitId) and tLZTeamData[M28Map.subrefbGEShieldSACU] and not(oEngineer:GetAIBrain().M28Easy) then
+        if EntityCategoryContains((_m28Cat and _m28Cat[89] or _m28InitCat and _m28InitCat()[89] or (categories.UEF * categories.SUBCOMMANDER)), oEngineer.UnitId) and tLZTeamData[M28Map.subrefbGEShieldSACU] and not(oEngineer:GetAIBrain().M28Easy) then
             local tTableRef = tLZTeamData[M28Map.reftActiveGameEnderTemplates][iTemplateRef]
             local bRecordedAlready = false
             if not(tTableRef[M28Map.subreftoGEShieldSACUs]) then tTableRef[M28Map.subreftoGEShieldSACUs] = {}
@@ -11033,13 +11116,11 @@ function RecordEngineerAsPartofGameEnderTemplate(oEngineer, iPlateau, iLandZone,
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to track engineer action') end
     TrackEngineerAction(oEngineer, refActionManageGameEnderTemplate, oEngineer[refbPrimaryBuilder], iCurPriority, nil, nil, false)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code at time='..GetGameTimeSeconds()) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function AssignEngineerToGameEnderTemplate(oEngineer, tLZData, tLZTeamData, iPlateau, iLandZone)
     local sFunctionRef = 'AssignEngineerToGameEnderTemplate'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Will find a gameender tempalte for oEngineer to join, or create a new one if there's no active one
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to assign engineer '..oEngineer.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngineer)..' to gameendertemplate for iPlateau='..iPlateau..'; iLandZone='..iLandZone..'; Engi team='..oEngineer:GetAIBrain().M28Team) end
@@ -11090,7 +11171,7 @@ function AssignEngineerToGameEnderTemplate(oEngineer, tLZData, tLZTeamData, iPla
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iTemplateRef after checking active templates='..(iTemplateRef or 'nil')) end
     if not(iTemplateRef) then
         bAddedToNewTemplate = true
-        function AddBaseTableToLZTeamData(tBaseTable)
+        local function AddBaseTableToLZTeamData(tBaseTable)
             local bProceed = true
             local tNewMidpoint = GetBuildingMidpointPositionFromPathingSegments(tBaseTable[M28Map.subrefiSegX], tBaseTable[M28Map.subrefiSegZ])
             if not(tLZTeamData[M28Map.reftActiveGameEnderTemplates]) then
@@ -11118,7 +11199,7 @@ function AssignEngineerToGameEnderTemplate(oEngineer, tLZData, tLZTeamData, iPla
             end
             if bProceed then
                 --Work out if we have sera or UEF T3 engis in this zone
-                local tSeraAndUEFT3Engis = EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer * categories.UEF * categories.TECH3 + M28UnitInfo.refCategoryEngineer * categories.SERAPHIM * categories.TECH3, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                local tSeraAndUEFT3Engis = EntityCategoryFilterDown((_m28Cat and _m28Cat[98] or _m28InitCat and _m28InitCat()[98] or (M28UnitInfo.refCategoryEngineer * categories.UEF * categories.TECH3 + M28UnitInfo.refCategoryEngineer * categories.SERAPHIM * categories.TECH3)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                 local bHaveLargeShields = not(M28Utilities.IsTableEmpty(tSeraAndUEFT3Engis))
                 local tArtiLocations, tShieldLocations, tDefensiveLocations
                 local iMaxArtiSize
@@ -11289,7 +11370,6 @@ function AssignEngineerToGameEnderTemplate(oEngineer, tLZData, tLZTeamData, iPla
         end
         ClearEngineerTracking(oEngineer)
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function CanStartQuantumGateway(aiBrain, tZoneTeamData)
@@ -11307,7 +11387,7 @@ function CanStartQuantumGateway(aiBrain, tZoneTeamData)
     -- units, then remember the milestone so late losses do not close the gate.
     if aiBrain.M28T3CombatEstablished then return true, 't3-combat-established', 3 end
     local iCombatBuilt = 0
-    for _, oUnit in aiBrain:GetListOfUnits(categories.MOBILE * categories.TECH3 * (categories.DIRECTFIRE + categories.INDIRECTFIRE) - M28UnitInfo.refCategoryEngineer, false) do
+    for _, oUnit in aiBrain:GetListOfUnits((_m28Cat and _m28Cat[99] or _m28InitCat and _m28InitCat()[99] or (categories.MOBILE * categories.TECH3 * (categories.DIRECTFIRE + categories.INDIRECTFIRE) - M28UnitInfo.refCategoryEngineer)), false) do
         if not(oUnit.Dead) and oUnit:GetFractionComplete() == 1 then
             iCombatBuilt = iCombatBuilt + 1
             if iCombatBuilt >= 3 then
@@ -11333,7 +11413,7 @@ function GetEconomicZoneAACoverage(iTeam, iPlateau, tZoneData, tZoneTeamData)
     local tCached = tZoneTeamData.M28EconomicAACoverage
     if tCached and iNow - tCached.time < 5 then return tCached.threat end
     local tAnchors = {}
-    for _, oMex in EntityCategoryFilterDown(M28UnitInfo.refCategoryT2Mex + M28UnitInfo.refCategoryT3Mex, tZoneTeamData[M28Map.subreftoLZOrWZAlliedUnits] or {}) do
+    for _, oMex in EntityCategoryFilterDown((_m28Cat and _m28Cat[100] or _m28InitCat and _m28InitCat()[100] or (M28UnitInfo.refCategoryT2Mex + M28UnitInfo.refCategoryT3Mex)), tZoneTeamData[M28Map.subreftoLZOrWZAlliedUnits] or {}) do
         if not(oMex.Dead) then table.insert(tAnchors, oMex:GetPosition()) end
     end
     if table.getn(tAnchors) == 0 then tAnchors = {tZoneData[M28Map.subrefMidpoint]} end
@@ -11378,7 +11458,6 @@ function ConsiderActionToAssign(iActionToAssign, iMinTechWanted, iTotalBuildPowe
     local sFunctionRef = 'ConsiderActionToAssign'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
     local bQueuedLandExperimentalReserve = false
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if iActionToAssign == refActionBuildQuantumGateway then
         local aiOwner = ArmyBrains[tLZOrWZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]]
@@ -11389,7 +11468,6 @@ function ConsiderActionToAssign(iActionToAssign, iMinTechWanted, iTotalBuildPowe
                     {allowed = bAllowed, combat_milestone_count = iCombatBuilt or 'not-queried', priority = iCurPriority, bp = iTotalBuildPowerWanted})
             end
             if not(bAllowed) then
-                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                 return
             end
         end
@@ -11505,7 +11583,7 @@ function ConsiderActionToAssign(iActionToAssign, iMinTechWanted, iTotalBuildPowe
                         if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 280 then
                             iSearchCategory = M28UnitInfo.refCategoryGameEnder
                         else
-                            iSearchCategory = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti
+                            iSearchCategory = (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti))
                         end
                     end
                     local bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateauOrPond, iLandOrWaterZone, true, iSearchRange, iSearchCategory)
@@ -11558,8 +11636,8 @@ function ConsiderActionToAssign(iActionToAssign, iMinTechWanted, iTotalBuildPowe
         elseif iMinTechWanted > 1 and (M28Map.bIsCampaignMap or M28Overseer.bUnitRestrictionsArePresent) and (iActionToAssign == refActionBuildLandFactory or iActionToAssign == refActionBuildAirFactory or iActionToAssign == refActionBuildPower or iActionToAssign == refActionBuildSecondLandFactory or iActionToAssign == refActionBuildSecondAirFactory) and M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
             --Check we have engineers of the relevant tech level to be able to build the factory
             local iEngiCategoryWanted
-            if iMinTechWanted >= 3 then iEngiCategoryWanted = M28UnitInfo.refCategoryEngineer * categories.TECH3
-            else iEngiCategoryWanted = M28UnitInfo.refCategoryEngineer - categories.TECH1
+            if iMinTechWanted >= 3 then iEngiCategoryWanted = (_m28Cat and _m28Cat[101] or _m28InitCat and _m28InitCat()[101] or (M28UnitInfo.refCategoryEngineer * categories.TECH3))
+            else iEngiCategoryWanted = (_m28Cat and _m28Cat[102] or _m28InitCat and _m28InitCat()[102] or (M28UnitInfo.refCategoryEngineer - categories.TECH1))
             end
             local tExistingEngineersOfCategory = EntityCategoryFilterDown(iEngiCategoryWanted, tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is tExistingEngineersOfCategory empty='..tostring(M28Utilities.IsTableEmpty(tExistingEngineersOfCategory))) end
@@ -11583,8 +11661,8 @@ function ConsiderActionToAssign(iActionToAssign, iMinTechWanted, iTotalBuildPowe
             --Do we have already assigned engineers with a lower priority that we could use?
             local iEngiCategoryWanted
             if iMinTechWanted <= 1 then iEngiCategoryWanted = M28UnitInfo.refCategoryEngineer
-            elseif iMinTechWanted == 2 then iEngiCategoryWanted = M28UnitInfo.refCategoryEngineer * categories.TECH2 + M28UnitInfo.refCategoryEngineer * categories.TECH3
-            else iEngiCategoryWanted = M28UnitInfo.refCategoryEngineer * categories.TECH3
+            elseif iMinTechWanted == 2 then iEngiCategoryWanted = (_m28Cat and _m28Cat[103] or _m28InitCat and _m28InitCat()[103] or (M28UnitInfo.refCategoryEngineer * categories.TECH2 + M28UnitInfo.refCategoryEngineer * categories.TECH3))
+            else iEngiCategoryWanted = (_m28Cat and _m28Cat[101] or _m28InitCat and _m28InitCat()[101] or (M28UnitInfo.refCategoryEngineer * categories.TECH3))
             end
             local toAssignedEngisOfTechLevel = EntityCategoryFilterDown(iEngiCategoryWanted, toAssignedEngineers)
             if M28Utilities.IsTableEmpty(toAssignedEngisOfTechLevel) == false then
@@ -11711,7 +11789,7 @@ function ConsiderActionToAssign(iActionToAssign, iMinTechWanted, iTotalBuildPowe
                     if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.5 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 15 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] then iConstructionCountToIgnore = 1 end
                 elseif iActionToAssign == refActionBuildMassStorage and table.getn(tLZOrWZData[M28Map.subrefLZOrWZMassStorageLocationsAvailable]) >= 5 then iConstructionCountToIgnore = 1
                 elseif iConstructionCountToIgnore > 0 and iActionToAssign == refActionBuildSecondExperimental then
-                    if M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti + M28UnitInfo.refCategoryParagon + M28UnitInfo.refCategorySML * categories.EXPERIMENTAL, iCategoryWanted) then
+                    if M28Utilities.DoesCategoryContainCategory((_m28Cat and _m28Cat[104] or _m28InitCat and _m28InitCat()[104] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti + M28UnitInfo.refCategoryParagon + M28UnitInfo.refCategorySML * categories.EXPERIMENTAL)), iCategoryWanted) then
                         iConstructionCountToIgnore = 0
                     end
                 end
@@ -11986,7 +12064,7 @@ function ConsiderActionToAssign(iActionToAssign, iMinTechWanted, iTotalBuildPowe
                                 else
                                     iAdjacencyCategory = tiActionAdjacentCategory[iActionToAssign]
                                     if not(iAdjacencyCategory) and (iActionToAssign == refActionBuildExperimental or iActionToAssign == refActionBuildSecondExperimental) then
-                                        if M28Utilities.DoesCategoryContainCategory(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti * categories.STRUCTURE + M28UnitInfo.refCategorySML, iCategoryWanted) then
+                                        if M28Utilities.DoesCategoryContainCategory((_m28Cat and _m28Cat[105] or _m28InitCat and _m28InitCat()[105] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti * categories.STRUCTURE + M28UnitInfo.refCategorySML)), iCategoryWanted) then
                                             iAdjacencyCategory = M28UnitInfo.refCategoryT3Power
                                         end
                                     end
@@ -12269,7 +12347,7 @@ function ConsiderActionToAssign(iActionToAssign, iMinTechWanted, iTotalBuildPowe
                                     iCurProgress = (oUnit:GetWorkProgress() or 0)
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurProgress='..iCurProgress..' for upgrading unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iMexProgressAdust='..iMexProgressAdjust) end
                                     if iMexProgressAdjust and EntityCategoryContains(M28UnitInfo.refCategoryMex, oUnit.UnitId) then iCurProgress = iCurProgress + iMexProgressAdjust
-                                    elseif iLandFacProgressAdjust and EntityCategoryContains(M28UnitInfo.refCategoryLandFactory - categories.TECH1, oUnit.UnitId) then iCurProgress = iCurProgress + iLandFacProgressAdjust
+                                    elseif iLandFacProgressAdjust and EntityCategoryContains((_m28Cat and _m28Cat[106] or _m28InitCat and _m28InitCat()[106] or (M28UnitInfo.refCategoryLandFactory - categories.TECH1)), oUnit.UnitId) then iCurProgress = iCurProgress + iLandFacProgressAdjust
                                     end
                                     if iCurProgress > iBestProgress then
                                         iBestProgress = iCurProgress
@@ -12547,7 +12625,6 @@ function ConsiderActionToAssign(iActionToAssign, iMinTechWanted, iTotalBuildPowe
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GetHighestTechEngiAvailable(toAvailableEngineersByTech)
@@ -12581,7 +12658,6 @@ function GetBPToAssignToSMD(iPlateau, iLandZone, iTeam, tLZTeamData, bCoreZone, 
     --Returns BP to assign, and whether it should be assigned to assist the SMD (returns true) rather than building a new SMD
     local sFunctionRef = 'GetBPToAssignToSMD'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     
 
@@ -12708,7 +12784,7 @@ function GetBPToAssignToSMD(iPlateau, iLandZone, iTeam, tLZTeamData, bCoreZone, 
                 if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == false then
                     iSMDWanted = 0
                     --Dont get pre-emptive SMD if in LOUD (where they cost a lot more) unless we have built a lot of high level units first or the game has been going on ages
-                elseif (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and GetGameTimeSeconds() <= 4500 and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] <= math.min(4, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] * 1.5) and (bHaveLowMass or M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] <= M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) and (bHaveLowMass or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.TECH3) < 50 * math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] * 0.5)) then
+                elseif (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and GetGameTimeSeconds() <= 4500 and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] <= math.min(4, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] * 1.5) and (bHaveLowMass or M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] <= M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) and (bHaveLowMass or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[107] or _m28InitCat and _m28InitCat()[107] or ((M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.TECH3))) < 50 * math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] * 0.5)) then
                     iSMDWanted = 0
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to be slower to get preemptive SMD in LOUD/QUIET due to how much nukes cost') end
                 end
@@ -12737,7 +12813,7 @@ function GetBPToAssignToSMD(iPlateau, iLandZone, iTeam, tLZTeamData, bCoreZone, 
             if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) then
                 bOptionalAvailableT3Engineers = false
             else
-                bOptionalAvailableT3Engineers = not(M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory * categories.TECH3 + M28UnitInfo.refCategoryEngineer * categories.TECH3, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])))
+                bOptionalAvailableT3Engineers = not(M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[108] or _m28InitCat and _m28InitCat()[108] or (M28UnitInfo.refCategoryFactory * categories.TECH3 + M28UnitInfo.refCategoryEngineer * categories.TECH3)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])))
             end
 
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bOptionalAvailableT3Engineers='..tostring(bOptionalAvailableT3Engineers)..'; P'..iPlateau..'Z'..iLandZone) end
@@ -12748,14 +12824,12 @@ function GetBPToAssignToSMD(iPlateau, iLandZone, iTeam, tLZTeamData, bCoreZone, 
     end
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, iBPWanted='..(iBPWanted or 'nil')..'; bAssistSMD='..tostring(bAssistSMD)..'; oUnderConstructionShield='..(oUnderConstructionShield.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnderConstructionShield) or 'nil')..'; Plateau of nearest friendly base='..(NavUtils.GetTerrainLabel(M28Map.refPathingTypeHover, tLZTeamData[M28Map.reftClosestFriendlyBase]) or 'nil')) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iBPWanted, bAssistSMD, oUnshieldedSMD, oUnderConstructionShield
 end
 
 function GetBPToAssignToMassStorage(iPlateauOrZero, iLandOrWaterZone, iTeam, tLZOrWZData, tLZOrWZTeamData, bCoreZone, bHaveLowMass, bWantMorePower)
     local sFunctionRef = 'GetBPToAssignToMassStorage'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -12783,7 +12857,7 @@ function GetBPToAssignToMassStorage(iPlateauOrZero, iLandOrWaterZone, iTeam, tLZ
                             local tNearbyUnits = GetUnitsInRect(M28Utilities.GetRectAroundLocation(tStorageLocation, 4))
                             if M28Utilities.IsTableEmpty(tNearbyUnits) == false then
                                 for iNearbyUnit, oNearbyUnit in tNearbyUnits do
-                                    if EntityCategoryContains(M28UnitInfo.refCategoryMex - categories.TECH1, oNearbyUnit.UnitId) and oNearbyUnit:GetFractionComplete() >= 0.9 and (bDontCheckOwnership or (oNearbyUnit:GetAIBrain().M28AI and (M28Orders.bDontConsiderCombinedArmy or oNearbyUnit.M28Active))) then
+                                    if EntityCategoryContains((_m28Cat and _m28Cat[109] or _m28InitCat and _m28InitCat()[109] or (M28UnitInfo.refCategoryMex - categories.TECH1)), oNearbyUnit.UnitId) and oNearbyUnit:GetFractionComplete() >= 0.9 and (bDontCheckOwnership or (oNearbyUnit:GetAIBrain().M28AI and (M28Orders.bDontConsiderCombinedArmy or oNearbyUnit.M28Active))) then
                                         bHaveT2PlusMexWantingStorage = true
                                         break
                                     end
@@ -12829,14 +12903,12 @@ function GetBPToAssignToMassStorage(iPlateauOrZero, iLandOrWaterZone, iTeam, tLZ
         end
         if not(bCanBuild) then iBPWanted = 0 end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iBPWanted
 end
 
 function GetBPToAssignToAssistUpgrade(tLZTeamData, iTeam, bCoreZone, bHaveLowMass, bHaveLowPower, bWantMorePower)
     local sFunctionRef = 'GetBPToAssignToAssistUpgrade'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -12868,7 +12940,6 @@ function GetBPToAssignToAssistUpgrade(tLZTeamData, iTeam, bCoreZone, bHaveLowMas
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': iBPWanted=' .. iBPWanted) end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iBPWanted
 end
 
@@ -12876,7 +12947,6 @@ function GetBPForShieldAssistance(tLZTeamData, iTeam)
     --Assist shields to defend against arti
     local sFunctionRef = 'GetBPForShieldAssistance'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iBPWanted = 0
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code for game time='..GetGameTimeSeconds()..'; Are we defending against arti='..tostring(M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti])) end
@@ -12895,7 +12965,7 @@ function GetBPForShieldAssistance(tLZTeamData, iTeam)
                                 iEnemyT3ArtiValue = iEnemyT3ArtiValue + 0.25
                             end
 
-                        elseif EntityCategoryContains(M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti, oUnit.UnitId) then
+                        elseif EntityCategoryContains((_m28Cat and _m28Cat[110] or _m28InitCat and _m28InitCat()[110] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti)), oUnit.UnitId) then
                             if oUnit:GetFractionComplete() >= 0.75 then
                                 iEnemyT3ArtiValue = iEnemyT3ArtiValue + 1
                                 if EntityCategoryContains(M28UnitInfo.refCategoryExperimentalArti, oUnit.UnitId) then iEnemyT3ArtiValue = iEnemyT3ArtiValue + 1 end
@@ -12975,14 +13045,12 @@ function GetBPForShieldAssistance(tLZTeamData, iTeam)
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, iBPWanted='..iBPWanted) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iBPWanted
 end
 
 function GetBPMinTechAndUnitForFixedShields(tLZData, tLZTeamData, iTeam, bCoreZone, bHaveLowMass, bWantMorePower, bConsideringSecondShield, iLandZoneRef, iPlateau)
     local sFunctionRef = 'GetBPMinTechAndUnitForFixedShields'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -13088,7 +13156,7 @@ function GetBPMinTechAndUnitForFixedShields(tLZData, tLZTeamData, iTeam, bCoreZo
             end
 
             --Also consider high value T2 arti/PD/MML that want shielding
-            local tHighValueUnits = EntityCategoryFilterDown(categories.STRUCTURE * (categories.ARTILLERY * (categories.TECH2 + categories.TECH3) + categories.DIRECTFIRE * (categories.TECH2 + categories.TECH3) + categories.INDIRECTFIRE * (categories.TECH2 + categories.TECH3)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+            local tHighValueUnits = EntityCategoryFilterDown((_m28Cat and _m28Cat[111] or _m28InitCat and _m28InitCat()[111] or (categories.STRUCTURE * (categories.ARTILLERY * (categories.TECH2 + categories.TECH3) + categories.DIRECTFIRE * (categories.TECH2 + categories.TECH3) + categories.INDIRECTFIRE * (categories.TECH2 + categories.TECH3)))), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             if M28Utilities.IsTableEmpty(tHighValueUnits) == false then
                 for iUnit, oUnit in tHighValueUnits do
                     if not(oUnit[refiFailedShieldConstructionCount]) or (oUnit[refiFailedShieldConstructionCount] or 0) <= iLowestShieldAttempt then
@@ -13108,7 +13176,7 @@ function GetBPMinTechAndUnitForFixedShields(tLZData, tLZTeamData, iTeam, bCoreZo
                 end
             end
             if oUnitToShield then
-                if (not(EntityCategoryContains(M28UnitInfo.refCategoryMex, oUnitToShield.UnitId)) or (EntityCategoryContains(M28UnitInfo.refCategoryT3Mex, oUnitToShield.UnitId) and not(bHaveLowMass) and (tLZData[M28Map.subrefLZOrWZMexCount] >= 3 or tLZTeamData[M28Map.subrefMexCountByTech][3] >= 2) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]))) and (iHighestMassValue >= iHighMassThreshold or (M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti] and (M28Team.tTeamData[iTeam][M28Team.refiEnemyT3ArtiCount] > 0.5 or M28Team.tTeamData[iTeam][M28Team.refiEnemyNovaxCount] > 2)) or M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] >= 12000 or (EntityCategoryContains(categories.STRUCTURE * (categories.ARTILLERY * (categories.TECH2 + categories.TECH3) + categories.DIRECTFIRE * (categories.TECH2 + categories.TECH3) + categories.INDIRECTFIRE * (categories.TECH2 + categories.TECH3)), oUnitToShield.UnitId))) then
+                if (not(EntityCategoryContains(M28UnitInfo.refCategoryMex, oUnitToShield.UnitId)) or (EntityCategoryContains(M28UnitInfo.refCategoryT3Mex, oUnitToShield.UnitId) and not(bHaveLowMass) and (tLZData[M28Map.subrefLZOrWZMexCount] >= 3 or tLZTeamData[M28Map.subrefMexCountByTech][3] >= 2) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]))) and (iHighestMassValue >= iHighMassThreshold or (M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti] and (M28Team.tTeamData[iTeam][M28Team.refiEnemyT3ArtiCount] > 0.5 or M28Team.tTeamData[iTeam][M28Team.refiEnemyNovaxCount] > 2)) or M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] >= 12000 or (EntityCategoryContains((_m28Cat and _m28Cat[111] or _m28InitCat and _m28InitCat()[111] or (categories.STRUCTURE * (categories.ARTILLERY * (categories.TECH2 + categories.TECH3) + categories.DIRECTFIRE * (categories.TECH2 + categories.TECH3) + categories.INDIRECTFIRE * (categories.TECH2 + categories.TECH3)))), oUnitToShield.UnitId))) then
                     iTechLevelWanted = 3
                     --Think have logic elsewhere which will make a T3 shield be built if nowhere for T2 shield that will cover it
                 end
@@ -13154,7 +13222,6 @@ function GetBPMinTechAndUnitForFixedShields(tLZData, tLZTeamData, iTeam, bCoreZo
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oUnitToShield='..(oUnitToShield.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnitToShield) or 'nil')..'; iBPWanted='..iBPWanted..'; iTechLevelWanted='..iTechLevelWanted..'; iHighestMassValue='..iHighestMassValue) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iBPWanted, iTechLevelWanted, oUnitToShield
 end
 
@@ -13170,7 +13237,6 @@ function GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLan
 
     local sFunctionRef = 'GetExperimentalsBeingBuiltInThisAndOtherLandZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -13311,14 +13377,12 @@ function GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLan
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, iOtherLandZonesWithExperimental='..iOtherLandZonesWithExperimental..'; iMassToComplete='..(iMassToComplete or 'nil')) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete
 end
 
 function GetBPByTechWantedForAlternativeLandZone(iPlateau, iTeam, tLZData, iAdjLZ, iPathingRef, iHighestTechEngiAvailable, bNearbyZone, bIslandPathing, bRequireUnbuiltMexes, bCheckIfEngisRecentlyRun)
     local sFunctionRef = 'GetBPByTechWantedForAlternativeLandZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -13327,7 +13391,7 @@ function GetBPByTechWantedForAlternativeLandZone(iPlateau, iTeam, tLZData, iAdjL
     if not(M28Map.bIsCampaignMap) or M28Conditions.IsLocationInPlayableArea(tAltLZ[M28Map.subrefMidpoint]) or M28Team.tTeamData[iTeam][M28Team.rebTeamOnlyHasCampaignAI] then
         local tAltLZTeamData = tAltLZ[M28Map.subrefLZTeamData][iTeam]
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, Does iAdjLZ '..iAdjLZ..' for plateau '..iPlateau..' want BP='..tostring(tAltLZ[M28Map.subrefLZTeamData][iTeam][M28Map.subrefTbWantBP])..'; bIslandPathing='..tostring(bIslandPathing or false)..'; base tLZData[M28Map.subrefLZIslandRef]='..(tLZData[M28Map.subrefLZIslandRef] or 'nil')..'; iAdjLZ tAltLZ[M28Map.subrefLZIslandRef]='..(tAltLZ[M28Map.subrefLZIslandRef] or 'nil')..'; Is table of unbuilt mexes empty='..tostring(M28Utilities.IsTableEmpty(tAltLZ[M28Map.subrefMexUnbuiltLocations]))..'; bRequireUnbuiltMexes='..tostring(bRequireUnbuiltMexes or false)) end
-        if (not(bRequireUnbuiltMexes) or (M28Utilities.IsTableEmpty(tAltLZ[M28Map.subrefMexUnbuiltLocations]) == false and (not(tAltLZ[M28Map.subrefLZTeamData][iTeam][M28Map.subrefLZbCoreBase]) or M28Utilities.IsTableEmpty(tAltLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryEngineer, tAltLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])))))
+        if (not(bRequireUnbuiltMexes) or (M28Utilities.IsTableEmpty(tAltLZ[M28Map.subrefMexUnbuiltLocations]) == false and (not(tAltLZ[M28Map.subrefLZTeamData][iTeam][M28Map.subrefLZbCoreBase]) or M28Utilities.IsTableEmpty(tAltLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[112] or _m28InitCat and _m28InitCat()[112] or (M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryEngineer)), tAltLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])))))
         --Allow engineers when ally combat >= 50% enemy combat
         and (not(bCheckIfEngisRecentlyRun) or not(tAltLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ])
             or ((tAltLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) >= (tAltLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) * 0.5)
@@ -13418,7 +13482,6 @@ function GetBPByTechWantedForAlternativeLandZone(iPlateau, iTeam, tLZData, iAdjL
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, iAdjLZ='..iAdjLZ..'; tiBPWantedByTech='..repru(tiBPWantedByTech)) end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tiBPWantedByTech
 end
 
@@ -13458,7 +13521,7 @@ function GetZoneAndFactionForPriorityEngineerTravel(tBaseLZTeamData, iTeam, iBas
                     if tLZTeamData[M28Map.subreftbBPByFactionWanted][iFactionRef] then
                         if  iBasePlateau == iGameEnderPlateau and not(iGameEnderZone == iBaseLandZone) then
                             --How many T3 engineers of this faction do we have traveling to this zone already?
-                            local iEngiCatWanted = M28UnitInfo.refCategoryEngineer * categories.TECH3
+                            local iEngiCatWanted = (_m28Cat and _m28Cat[101] or _m28InitCat and _m28InitCat()[101] or (M28UnitInfo.refCategoryEngineer * categories.TECH3))
                             if iFactionRef == M28UnitInfo.refFactionUEF then iEngiCatWanted = iEngiCatWanted * categories.UEF
                             elseif iFactionRef == M28UnitInfo.refFactionAeon then iEngiCatWanted = iEngiCatWanted * categories.AEON
                             elseif iFactionRef == M28UnitInfo.refFactionCybran then iEngiCatWanted = iEngiCatWanted * categories.CYBRAN
@@ -13491,7 +13554,6 @@ end
 function GetPDThreatAboveRangeThresholdAlongPath(iPlateau, iLandZone, tLZData, tLZTeamData, iTeam, iRangeThreshold, tTarget)
     local sFunctionRef = 'GetPDThreatAboveRangeThresholdAlongPath'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, for iPlateau='..iPlateau..'; iLandZone='..iLandZone..'; iTeam='..iTeam..'; iRangeThreshold='..iRangeThreshold..'; tTarget='..repru(tTarget)..'; Dist from target to LZ mid='..M28Utilities.GetDistanceBetweenPositions(tTarget, tLZData[M28Map.subrefMidpoint])) end
     local iCurPDThreat = 0
@@ -13524,7 +13586,6 @@ function GetPDThreatAboveRangeThresholdAlongPath(iPlateau, iLandZone, tLZData, t
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurPDThreat after factoring in adjacent zones='..iCurPDThreat) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iCurPDThreat
 end
 
@@ -13707,7 +13768,7 @@ end
 function GetCurrentStaticDefenseMassInZone(tLZOrWZTeamData)
     local iMass = 0
     if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
-        local tStaticDefences = EntityCategoryFilterDown(M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategoryFixedShield, tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+        local tStaticDefences = EntityCategoryFilterDown((_m28Cat and _m28Cat[113] or _m28InitCat and _m28InitCat()[113] or (M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategoryFixedShield)), tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
         if M28Utilities.IsTableEmpty(tStaticDefences) == false then
             for iUnit, oUnit in tStaticDefences do
                 if M28UnitInfo.IsUnitValid(oUnit) then
@@ -13842,7 +13903,7 @@ function ShouldStartLandExperimentalAlongsideStaticHighTech(iTeam, iPlateau, iLa
         return false
     end
 
-    local iStaticHighTechCategory = M28UnitInfo.refCategorySML + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre + M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryExperimentalArti
+    local iStaticHighTechCategory = (_m28Cat and _m28Cat[114] or _m28InitCat and _m28InitCat()[114] or (M28UnitInfo.refCategorySML + M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryNovaxCentre + M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryExperimentalArti))
     local bHaveStaticHighTechForThisZone, iOtherZonesWithStaticHighTech = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLandZone, false, nil, iStaticHighTechCategory, nil, nil, iOptionalAirSubteam)
     if not(bHaveStaticHighTechForThisZone) and iOtherZonesWithStaticHighTech == 0 then
         return false
@@ -13895,7 +13956,6 @@ function AssignBuildExperimentalOrT3NavyAction(fnHaveActionToAssign, iPlateau, i
     --HaveActionToAssign(iActionToAssign, iMinTechLevelWanted, iBuildPowerWanted, vOptionalVariable, bDontIncreaseLZBPWanted, bBPIsInAdditionToExisting, iOptionalSpecificFactionWanted, bDontUseLowerTechEngineersToAssist, bMarkAsSpare)
     local sFunctionRef = 'AssignBuildExperimentalOrT3NavyAction'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Check if a teammate has units nearby that we might want to assist instead
     if bDebugMessages == true then
@@ -13912,7 +13972,7 @@ function AssignBuildExperimentalOrT3NavyAction(fnHaveActionToAssign, iPlateau, i
         local oNonM28UnitToAssistInstead
         local iCategoryToSearch
         if iActionToAssign == refActionAssistNavalFactory then
-            iCategoryToSearch = categories.NAVAL + M28UnitInfo.refCategoryExperimentalLevel * categories.MOBILE - categories.TECH1 - categories.TECH2
+            iCategoryToSearch = (_m28Cat and _m28Cat[115] or _m28InitCat and _m28InitCat()[115] or (categories.NAVAL + M28UnitInfo.refCategoryExperimentalLevel * categories.MOBILE - categories.TECH1 - categories.TECH2))
             if M28Map.iMapSize >= 1000 then iClosestDist = 225
             else iClosestDist = 175 --Tried with 125 but was a bit too short
             end
@@ -13920,9 +13980,9 @@ function AssignBuildExperimentalOrT3NavyAction(fnHaveActionToAssign, iPlateau, i
         elseif iActionToAssign == refActionBuildLandExperimental then
             iCategoryToSearch = M28UnitInfo.refCategoryLandExperimental
         elseif iActionToAssign == refActionBuildAirExperimental then
-            iCategoryToSearch = M28UnitInfo.refCategoryExperimentalLevel * categories.AIR
+            iCategoryToSearch = (_m28Cat and _m28Cat[116] or _m28InitCat and _m28InitCat()[116] or (M28UnitInfo.refCategoryExperimentalLevel * categories.AIR))
         elseif iActionToAssign == refActionBuildGameEnder then
-            iCategoryToSearch = M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti
+            iCategoryToSearch = (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti))
         else
             iCategoryToSearch = M28UnitInfo.refCategoryExperimentalLevel
         end
@@ -13932,7 +13992,7 @@ function AssignBuildExperimentalOrT3NavyAction(fnHaveActionToAssign, iPlateau, i
 
         for iCurEntry = table.getn(tUnits), 1, -1 do
             local oUnit = tUnits[iCurEntry]
-            if M28UnitInfo.IsUnitValid(oUnit) and oUnit:GetFractionComplete() <= 0.9 and (oUnit:GetFractionComplete() <= 0.75 or EntityCategoryContains(M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti, oUnit.UnitId)) then --No point assisting a near-complete unit as it will likely be done by the time we get there
+            if M28UnitInfo.IsUnitValid(oUnit) and oUnit:GetFractionComplete() <= 0.9 and (oUnit:GetFractionComplete() <= 0.75 or EntityCategoryContains((_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti)), oUnit.UnitId)) then --No point assisting a near-complete unit as it will likely be done by the time we get there
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Fraction complete='..oUnit:GetFractionComplete()..'; Has desired category='..tostring(EntityCategoryContains(iCategoryToSearch, oUnit.UnitId))..'; Dist='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tLZOrWZData[M28Map.subrefMidpoint])..'; Expected plateau='..(NavUtils.GetLabel(M28Map.refPathingTypeHover, oUnit:GetPosition()) or 'nil')..'; iPlateau='..(iPlateau or 'nil')) end
                 if EntityCategoryContains(iCategoryToSearch, oUnit.UnitId) then
                     iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tLZOrWZData[M28Map.subrefMidpoint])
@@ -13992,7 +14052,7 @@ function AssignBuildExperimentalOrT3NavyAction(fnHaveActionToAssign, iPlateau, i
         local bGoodMassForMobileExp = M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 25 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] >= 0
         local bAllowMobileExpDespiteGameEnder = bIsMobileExpAction and bGoodMassForMobileExp
         if bIsMobileExpAction and iOtherLandZonesWithExperimental > 0 then
-            local iNukeOrGameEnderCategory = M28UnitInfo.refCategorySML + M28UnitInfo.refCategoryGameEnder
+            local iNukeOrGameEnderCategory = (_m28Cat and _m28Cat[117] or _m28InitCat and _m28InitCat()[117] or (M28UnitInfo.refCategorySML + M28UnitInfo.refCategoryGameEnder))
             local bHaveNukeOrGameEnderForThisZone, iOtherLandZonesWithNukeOrGameEnder, iMassToCompleteNukeOrGameEnder = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLandOrWaterZone, true, 500, iNukeOrGameEnderCategory, nil, nil, nil)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if nukes or gameenders are the thing blocking a mobile experimental, bHaveNukeOrGameEnderForThisZone='..tostring(bHaveNukeOrGameEnderForThisZone)..'; iOtherLandZonesWithNukeOrGameEnder='..iOtherLandZonesWithNukeOrGameEnder..'; iMassToCompleteNukeOrGameEnder='..(iMassToCompleteNukeOrGameEnder or 'nil')) end
             if iOtherLandZonesWithNukeOrGameEnder > 0 then
@@ -14036,7 +14096,7 @@ function AssignBuildExperimentalOrT3NavyAction(fnHaveActionToAssign, iPlateau, i
 
         if aiBrain:GetFactionIndex() == M28UnitInfo.refFactionAeon or aiBrain:GetFactionIndex() == M28UnitInfo.refFactionSeraphim then bAreSeraOrAeon = true end
         if bAreSeraOrAeon then bPrioritiseSniperBots = M28Conditions.PrioritiseSniperBots(tLZOrWZData, iTeam, tLZOrWZTeamData, iPlateau, iLandOrWaterZone) end
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Exp constructed count='..M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount]..'; Island ref='..(tLZOrWZData[M28Map.subrefLZIslandRef] or 0)..'; Is table of enemy land exp empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]))..'; time last near unit cap='..(M28Team.tTeamData[iTeam][M28Team.refiTimeLastNearUnitCap] or 'nil')..'; T3 mex in zone='..(tLZOrWZTeamData[M28Map.subrefMexCountByTech][3] or 'nil')..'; Mex count in zone='..(tLZOrWZData[M28Map.subrefLZOrWZMexCount] or 'nil')..'; Number of land and indirect T3 built in game='..M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3)..'; Air to ground threat='..(M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat] or 0)..'; Want more factories='..tostring(M28Conditions.WantMoreFactories(iTeam, iPlateau, iLandOrWaterZone, true))..'; Enemy base island ref='..(NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZOrWZTeamData[M28Map.reftClosestEnemyBase]) or 'nil')..'; Our island ref='..(tLZOrWZData[M28Map.subrefLZIslandRef] or 'nil')..'; Cur naval facs='..M28Conditions.GetCurrentM28UnitsOfCategoryInTeam(M28UnitInfo.refCategoryNavalFactory, iTeam)..'; Cur land and air facs='..M28Conditions.GetCurrentM28UnitsOfCategoryInTeam(M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory, iTeam)..'; bAreSeraOrAeon='..tostring(bAreSeraOrAeon or false)..'; bPrioritiseSniperBots='..tostring(bPrioritiseSniperBots)..'; Do we want more factories='..tostring(M28Conditions.WantMoreFactories(iTeam, iPlateau, iLandOrWaterZone, true))..'; Do we want air fac='..tostring(M28Conditions.DoWeWantAirFactoryInsteadOfLandFactory(iTeam, tLZOrWZData, tLZOrWZTeamData))..'; Number of T3 air facs in zone='..M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZOrWZTeamData, M28UnitInfo.refCategoryAirFactory)..'; Time='..GetGameTimeSeconds()) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Exp constructed count='..M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount]..'; Island ref='..(tLZOrWZData[M28Map.subrefLZIslandRef] or 0)..'; Is table of enemy land exp empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]))..'; time last near unit cap='..(M28Team.tTeamData[iTeam][M28Team.refiTimeLastNearUnitCap] or 'nil')..'; T3 mex in zone='..(tLZOrWZTeamData[M28Map.subrefMexCountByTech][3] or 'nil')..'; Mex count in zone='..(tLZOrWZData[M28Map.subrefLZOrWZMexCount] or 'nil')..'; Number of land and indirect T3 built in game='..M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[118] or _m28InitCat and _m28InitCat()[118] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3)))..'; Air to ground threat='..(M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat] or 0)..'; Want more factories='..tostring(M28Conditions.WantMoreFactories(iTeam, iPlateau, iLandOrWaterZone, true))..'; Enemy base island ref='..(NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZOrWZTeamData[M28Map.reftClosestEnemyBase]) or 'nil')..'; Our island ref='..(tLZOrWZData[M28Map.subrefLZIslandRef] or 'nil')..'; Cur naval facs='..M28Conditions.GetCurrentM28UnitsOfCategoryInTeam(M28UnitInfo.refCategoryNavalFactory, iTeam)..'; Cur land and air facs='..M28Conditions.GetCurrentM28UnitsOfCategoryInTeam((_m28Cat and _m28Cat[119] or _m28InitCat and _m28InitCat()[119] or (M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory)), iTeam)..'; bAreSeraOrAeon='..tostring(bAreSeraOrAeon or false)..'; bPrioritiseSniperBots='..tostring(bPrioritiseSniperBots)..'; Do we want more factories='..tostring(M28Conditions.WantMoreFactories(iTeam, iPlateau, iLandOrWaterZone, true))..'; Do we want air fac='..tostring(M28Conditions.DoWeWantAirFactoryInsteadOfLandFactory(iTeam, tLZOrWZData, tLZOrWZTeamData))..'; Number of T3 air facs in zone='..M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZOrWZTeamData, M28UnitInfo.refCategoryAirFactory)..'; Time='..GetGameTimeSeconds()) end
 
         --Tech and turtle - always get experimental instead of more factories
         if aiBrain[M28Overseer.refbPrioritiseHighTech] or aiBrain[M28Overseer.refbPrioritiseDefence] then
@@ -14052,11 +14112,10 @@ function AssignBuildExperimentalOrT3NavyAction(fnHaveActionToAssign, iPlateau, i
                     fnHaveActionToAssign((iActionToAssign or refActionBuildExperimental),  (iMinTechLevelWanted or 3), (iBuildPowerWanted or 5), vOptionalVariable, bDontIncreaseLZBPWanted, bBPIsInAdditionToExisting, iOptionalSpecificFactionWanted, bDontUseLowerTechEngineersToAssist, bMarkAsSpare)
                 end
             end
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             return nil
         end
 
-        function GetFactoryToAssist(iCategoryToSearch)
+        local function GetFactoryToAssist(iCategoryToSearch)
             local oFactoryToAssist
             local tFactoriesInZone = EntityCategoryFilterDown(iCategoryToSearch, tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             local iHighestTechLevel = 0
@@ -14083,7 +14142,7 @@ function AssignBuildExperimentalOrT3NavyAction(fnHaveActionToAssign, iPlateau, i
         end
 
         local iLifetimeCountVar --If havent built enough t3 land combat then will get more
-        local iLifetimeCountCategory = (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3
+        local iLifetimeCountCategory = (_m28Cat and _m28Cat[120] or _m28InitCat and _m28InitCat()[120] or ((M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber) * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3))
         if aiBrain[M28Overseer.refbPrioritiseLowTech] then
             if M28Utilities.bLoudModActive then
                 iLifetimeCountVar = 40
@@ -14101,10 +14160,10 @@ function AssignBuildExperimentalOrT3NavyAction(fnHaveActionToAssign, iPlateau, i
             else
                 iLifetimeCountVar = 10
             end
-            iLifetimeCountCategory = M28UnitInfo.refCategoryAllNavy * (categories.TECH3 + categories.EXPERIMENTAL)
+            iLifetimeCountCategory = (_m28Cat and _m28Cat[121] or _m28InitCat and _m28InitCat()[121] or (M28UnitInfo.refCategoryAllNavy * (categories.TECH3 + categories.EXPERIMENTAL)))
         else
             if aiBrain[M28Overseer.refbPrioritiseAir] then
-                iLifetimeCountCategory = M28UnitInfo.refCategoryAirNonScout * categories.TECH3
+                iLifetimeCountCategory = (_m28Cat and _m28Cat[122] or _m28InitCat and _m28InitCat()[122] or (M28UnitInfo.refCategoryAirNonScout * categories.TECH3))
                 if M28Conditions.TeamHasLowMass(iTeam) then
                     iLifetimeCountVar = math.max((iLifetimeCountVar or 30), 50)
                 elseif M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] <= 0.4 or M28Conditions.HaveLowPower(iTeam) then
@@ -14113,10 +14172,10 @@ function AssignBuildExperimentalOrT3NavyAction(fnHaveActionToAssign, iPlateau, i
                     iLifetimeCountVar = math.max((iLifetimeCountVar or 15), 30)
                 end
             elseif aiBrain[M28Overseer.refbPrioritiseLand] then
-                iLifetimeCountCategory = M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3
+                iLifetimeCountCategory = (_m28Cat and _m28Cat[118] or _m28InitCat and _m28InitCat()[118] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3))
             elseif aiBrain[M28Overseer.refbPrioritiseNavy] and aiBrain:GetEconomyStoredRatio('MASS') <= 0.5 then
                 iLifetimeCountVar = math.max((iLifetimeCountVar or 50), 50)
-                iLifetimeCountCategory = iLifetimeCountCategory + M28UnitInfo.refCategoryAllNavy * (categories.TECH3 + categories.EXPERIMENTAL)
+                iLifetimeCountCategory = iLifetimeCountCategory + M28UnitInfo.refCategoryAllNavy * ((_m28Cat and _m28Cat[123] or _m28InitCat and _m28InitCat()[123] or (categories.TECH3 + categories.EXPERIMENTAL)))
             end
         end
 
@@ -14124,7 +14183,7 @@ function AssignBuildExperimentalOrT3NavyAction(fnHaveActionToAssign, iPlateau, i
 
         if not(bIsWaterZone) then
             if (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] <= M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] + 1 and ((M28Team.tTeamData[iTeam][M28Team.refiLowestUnitCapAdjustmentLevel] or 5) > 3 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] <= 0.3 and M28Team.tTeamData[iTeam][M28Team.refiLowestUnitCapAdjustmentLevel] > 1)) and
-                    (((bPrioritiseSniperBots and M28Conditions.TeamHasLowMass(iTeam)) or (bAreSeraOrAeon or M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] < 1) and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryExperimentalLevel) <= 1 and GetGameTimeSeconds() <= 1800 and (tLZOrWZData[M28Map.subrefLZIslandRef] or 0) > 0 and (M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) or (bAreSeraOrAeon and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryMegalith + M28UnitInfo.refCategoryFatboy, M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals])))) and not (M28Team.tTeamData[iTeam][M28Team.refiTimeLastNearUnitCap]) and (tLZOrWZTeamData[M28Map.subrefMexCountByTech][3] < math.min(4, tLZOrWZData[M28Map.subrefLZOrWZMexCount]) or GetGameTimeSeconds() <= 1080 / M28Team.tTeamData[iTeam][M28Team.refiHighestBrainBuildMultiplier] or bAreSeraOrAeon) and (M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat] or 0) <= 15000 + 7500 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and ((bAreSeraOrAeon and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3) <= 10 + 8 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) or (not (bAreSeraOrAeon) and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3) <= 6 + 4 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) and M28Conditions.WantMoreFactories(iTeam, iPlateau, iLandOrWaterZone, true) and NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZOrWZTeamData[M28Map.reftClosestEnemyBase]) == tLZOrWZData[M28Map.subrefLZIslandRef] and ((bAreSeraOrAeon and M28Conditions.GetCurrentM28UnitsOfCategoryInTeam(M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory, iTeam) <= 6 + 6 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) or (not (bAreSeraOrAeon) and M28Conditions.GetCurrentM28UnitsOfCategoryInTeam(M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory, iTeam) <= 6 + 4 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) and M28Conditions.GetCurrentM28UnitsOfCategoryInTeam(M28UnitInfo.refCategoryNavalFactory * categories.TECH3, iTeam) <= math.max(0, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] - 2))
+                    (((bPrioritiseSniperBots and M28Conditions.TeamHasLowMass(iTeam)) or (bAreSeraOrAeon or M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] < 1) and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryExperimentalLevel) <= 1 and GetGameTimeSeconds() <= 1800 and (tLZOrWZData[M28Map.subrefLZIslandRef] or 0) > 0 and (M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) or (bAreSeraOrAeon and M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[124] or _m28InitCat and _m28InitCat()[124] or (M28UnitInfo.refCategoryMegalith + M28UnitInfo.refCategoryFatboy)), M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals])))) and not (M28Team.tTeamData[iTeam][M28Team.refiTimeLastNearUnitCap]) and (tLZOrWZTeamData[M28Map.subrefMexCountByTech][3] < math.min(4, tLZOrWZData[M28Map.subrefLZOrWZMexCount]) or GetGameTimeSeconds() <= 1080 / M28Team.tTeamData[iTeam][M28Team.refiHighestBrainBuildMultiplier] or bAreSeraOrAeon) and (M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat] or 0) <= 15000 + 7500 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and ((bAreSeraOrAeon and M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[118] or _m28InitCat and _m28InitCat()[118] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3))) <= 10 + 8 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) or (not (bAreSeraOrAeon) and M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[118] or _m28InitCat and _m28InitCat()[118] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryIndirectT3))) <= 6 + 4 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) and M28Conditions.WantMoreFactories(iTeam, iPlateau, iLandOrWaterZone, true) and NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZOrWZTeamData[M28Map.reftClosestEnemyBase]) == tLZOrWZData[M28Map.subrefLZIslandRef] and ((bAreSeraOrAeon and M28Conditions.GetCurrentM28UnitsOfCategoryInTeam((_m28Cat and _m28Cat[119] or _m28InitCat and _m28InitCat()[119] or (M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory)), iTeam) <= 6 + 6 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) or (not (bAreSeraOrAeon) and M28Conditions.GetCurrentM28UnitsOfCategoryInTeam((_m28Cat and _m28Cat[119] or _m28InitCat and _m28InitCat()[119] or (M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory)), iTeam) <= 6 + 4 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) and M28Conditions.GetCurrentM28UnitsOfCategoryInTeam((_m28Cat and _m28Cat[125] or _m28InitCat and _m28InitCat()[125] or (M28UnitInfo.refCategoryNavalFactory * categories.TECH3)), iTeam) <= math.max(0, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] - 2))
                             or (iLifetimeCountVar and M28Conditions.GetTeamLifetimeBuildCount(iTeam, iLifetimeCountCategory) < iLifetimeCountVar + iLifetimeCountVar * (math.min(3, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) + math.min(2, M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount])) and (M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) or table.getn(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) <= 2)))) then
 
                 --Increase build power a bit in case we already ahve engineers assigned to build a factory
@@ -14244,13 +14303,11 @@ function AssignBuildExperimentalOrT3NavyAction(fnHaveActionToAssign, iPlateau, i
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, iLandZone, tEngineers)
     local sFunctionRef = 'ConsiderCoreBaseLandZoneEngineerAssignment'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -14339,7 +14396,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
     end
 
     local bPowerBridgeRequested = false
-    function HaveActionToAssign(iActionToAssign, iMinTechLevelWanted, iBuildPowerWanted, vOptionalVariable, bDontIncreaseLZBPWanted, bBPIsInAdditionToExisting, iOptionalSpecificFactionWanted, bDontUseLowerTechEngineersToAssist, bMarkAsSpare, bPowerRecovery)
+    local function HaveActionToAssign(iActionToAssign, iMinTechLevelWanted, iBuildPowerWanted, vOptionalVariable, bDontIncreaseLZBPWanted, bBPIsInAdditionToExisting, iOptionalSpecificFactionWanted, bDontUseLowerTechEngineersToAssist, bMarkAsSpare, bPowerRecovery)
         --Done as subfunction for convenience so can just note the key values for the action in question and add on the others that wont change
         --vOptionalVariable can be used for action specific information to save having to recalculate the same thing - could be a table, nil, or a value
         if bPowerBridgeRequested and iActionToAssign == refActionBuildThirdPower then return end
@@ -14569,9 +14626,9 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
                     break
                 end
             end
-            if M28Conditions.IsTableOfUnitsStillValid(M28Team.tTeamData[iTeam][M28Team.reftEnemyAirExperimentals]) or (M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.subrefiOurAirAAThreat] <= 1200 and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirAA * categories.TECH3) == 0) then
+            if M28Conditions.IsTableOfUnitsStillValid(M28Team.tTeamData[iTeam][M28Team.reftEnemyAirExperimentals]) or (M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.subrefiOurAirAAThreat] <= 1200 and aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[126] or _m28InitCat and _m28InitCat()[126] or (M28UnitInfo.refCategoryAirAA * categories.TECH3))) == 0) then
                 --Do we have any T3 AA here already?
-                local tExistingAirAA = EntityCategoryFilterDown(M28UnitInfo.refCategoryStructureAA * categories.TECH3, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                local tExistingAirAA = EntityCategoryFilterDown((_m28Cat and _m28Cat[127] or _m28InitCat and _m28InitCat()[127] or (M28UnitInfo.refCategoryStructureAA * categories.TECH3)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                 local iExistingT3AA = 0
                 local iShieldedT3AA = 0
                 local bEnemyAirExpThreat = not(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyAirExperimentals]))
@@ -14784,13 +14841,13 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
                     --Reduce BP wanted if there is nearby T2 arti (as we probably want to get more T2 arti instead)
                     if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == false then iBPWanted = iBPWanted * 0.5 end
                     --Reduce BP wanted if we are only at T2, and lack many T2 engis in the zone, and want more power, and location is far away
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Reducing BP if we havent built many t2 engineers and PD location is far away, highest friendly tech='..M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech]..'; Dist to target build location='..M28Utilities.GetDistanceBetweenPositions(tTargetBuildLocation, tLZData[M28Map.subrefMidpoint])..'; iT2PlusEngisInZone='..M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryEngineer - categories.TECH1)..'; T2 LC='..M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryEngineer - categories.TECH1)..'; bWantMorePower='..tostring(bWantMorePower)..'; tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal]='..tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal]) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Reducing BP if we havent built many t2 engineers and PD location is far away, highest friendly tech='..M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech]..'; Dist to target build location='..M28Utilities.GetDistanceBetweenPositions(tTargetBuildLocation, tLZData[M28Map.subrefMidpoint])..'; iT2PlusEngisInZone='..M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, (_m28Cat and _m28Cat[102] or _m28InitCat and _m28InitCat()[102] or (M28UnitInfo.refCategoryEngineer - categories.TECH1)))..'; T2 LC='..M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[102] or _m28InitCat and _m28InitCat()[102] or (M28UnitInfo.refCategoryEngineer - categories.TECH1)))..'; bWantMorePower='..tostring(bWantMorePower)..'; tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal]='..tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal]) end
                     if bWantMorePower and iBPWanted > 10 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] <= 2 then
                         local iDistToTarget = M28Utilities.GetDistanceBetweenPositions(tTargetBuildLocation, tLZData[M28Map.subrefMidpoint])
                         if iDistToTarget > 40 then
-                            local iT2PlusEngisInZone = M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryEngineer - categories.TECH1)
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iT2PlusEngisInZone='..iT2PlusEngisInZone..'; T1 LC of engis='..M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryEngineer - categories.TECH1)) end
-                            if iT2PlusEngisInZone <= 4 and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryEngineer - categories.TECH1) <= 8 then
+                            local iT2PlusEngisInZone = M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, (_m28Cat and _m28Cat[102] or _m28InitCat and _m28InitCat()[102] or (M28UnitInfo.refCategoryEngineer - categories.TECH1)))
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iT2PlusEngisInZone='..iT2PlusEngisInZone..'; T1 LC of engis='..M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[102] or _m28InitCat and _m28InitCat()[102] or (M28UnitInfo.refCategoryEngineer - categories.TECH1)))) end
+                            if iT2PlusEngisInZone <= 4 and M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[102] or _m28InitCat and _m28InitCat()[102] or (M28UnitInfo.refCategoryEngineer - categories.TECH1))) <= 8 then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Reducing BP wanted, enemy combat in zone='..(tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)..'; iBPWanted before reduction='..iBPWanted) end
                                 if (tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) < 10 and iDistToTarget >= 70 then
                                     iBPWanted = math.min(iBPWanted, 25)
@@ -15310,7 +15367,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
     --Gateway for shieldSACU gameender
     iCurPriority = iCurPriority + 1
     if tLZTeamData[M28Map.subrefbGEShieldSACU] then
-        local tCompletedGateway = EntityCategoryFilterDown(M28UnitInfo.refCategoryQuantumGateway * categories.UEF, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+        local tCompletedGateway = EntityCategoryFilterDown((_m28Cat and _m28Cat[57] or _m28InitCat and _m28InitCat()[57] or (M28UnitInfo.refCategoryQuantumGateway * categories.UEF)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
         local iCompletedGateway = 0
         if M28Utilities.IsTableEmpty(tCompletedGateway) == false then
             for iGateway, oGateway in tCompletedGateway do
@@ -15538,7 +15595,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
         if tLZTeamData[M28Map.subreftbBPByFactionWanted][M28UnitInfo.refFactionUEF] or tLZTeamData[M28Map.subreftbBPByFactionWanted][M28UnitInfo.refFactionSeraphim] then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of available T3 engineers empty='..tostring(M28Utilities.IsTableEmpty(toAvailableEngineersByTech[3]))) end
             if M28Utilities.IsTableEmpty(toAvailableEngineersByTech[3]) == false then
-                local tUEFAndSeraphimEngineers = EntityCategoryFilterDown(categories.UEF + categories.SERAPHIM, toAvailableEngineersByTech[3])
+                local tUEFAndSeraphimEngineers = EntityCategoryFilterDown((_m28Cat and _m28Cat[128] or _m28InitCat and _m28InitCat()[128] or (categories.UEF + categories.SERAPHIM)), toAvailableEngineersByTech[3])
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of UEF and sera engineers empty='..tostring(M28Utilities.IsTableEmpty(tUEFAndSeraphimEngineers))) end
                 if M28Utilities.IsTableEmpty(tUEFAndSeraphimEngineers) == false then
                     --We have UEF/Sera T3 engineers, and this zone is flagged as wanting engineers of that faction, so assign an additional engineer
@@ -15669,7 +15726,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
             and (GetGameTimeSeconds() >= 360 or tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 or tLZTeamData[M28Map.subrefMexCountByTech][2] >= 3 or (not(tLZTeamData[M28Map.refbBaseInSafePosition]) and tLZTeamData[M28Map.subrefMexCountByTech][2] >= 2) or aiBrain[M28Economy.refiGrossMassBaseIncome] >= 10)
     then
         --Is the number of storage in this LZ <= lowest storage count?
-        local toStorageInThisLZ = EntityCategoryFilterDown(M28UnitInfo.refCategoryEnergyStorage + M28UnitInfo.refCategoryParagon + M28UnitInfo.refCategoryQuantumOptics, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+        local toStorageInThisLZ = EntityCategoryFilterDown((_m28Cat and _m28Cat[129] or _m28InitCat and _m28InitCat()[129] or (M28UnitInfo.refCategoryEnergyStorage + M28UnitInfo.refCategoryParagon + M28UnitInfo.refCategoryQuantumOptics)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
         local iStorageInThisLZ = 0
         if M28Utilities.IsTableEmpty(toStorageInThisLZ) == false then
             for iUnit, oUnit in toStorageInThisLZ do
@@ -15721,7 +15778,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
             iUnderConstructionInOtherZonesWithLowResources = M28Conditions.GetNumberOfUnderConstructionUnitsOfCategoryInOtherCoreZones(tLZTeamData, iTeam, M28UnitInfo.refCategoryAirStaging)
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iExistingAirStaging='..iExistingAirStaging..'; bHaveLowMass='..tostring(bHaveLowMass)..'; iAirStagingInThisZoneUnderConstruction='..iAirStagingInThisZoneUnderConstruction..'; iUnderConstructionInOtherZonesWithLowResources='..iUnderConstructionInOtherZonesWithLowResources..'; bPrioritiseProduction='..tostring(bPrioritiseProduction)) end
-        local iAircraft = oExistingM28Brain and oExistingM28Brain:GetCurrentUnits(M28UnitInfo.refCategoryAllNonExpAir - categories.ENGINEER - categories.SCOUT) or 0
+        local iAircraft = oExistingM28Brain and oExistingM28Brain:GetCurrentUnits((_m28Cat and _m28Cat[130] or _m28InitCat and _m28InitCat()[130] or (M28UnitInfo.refCategoryAllNonExpAir - categories.ENGINEER - categories.SCOUT))) or 0
         local bPersistentStagingQueue = M28Air.GetDesiredAirStagingSlots(iAircraft, iStagingSlots, iStagingWaiting, iOldestStagingWait) > iStagingSlots
         if iAirStagingInThisZoneUnderConstruction == 0 and iUnderConstructionInOtherZonesWithLowResources == 0
                 and (iExistingAirStaging == 0 or (iExistingAirStaging == 1 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] > 1) or (iExistingAirStaging < 3 and not(bHaveLowMass)) or (iExistingAirStaging < 10 and bPersistentStagingQueue))
@@ -15896,7 +15953,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
         if bWantMorePower and (bHaveLowPower or M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] < M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] * 0.05 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 250 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] <= 0.99)) then
             iCategoryWanted = M28UnitInfo.refCategoryPower
         else
-            iCategoryWanted = M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory
+            iCategoryWanted = (_m28Cat and _m28Cat[119] or _m28InitCat and _m28InitCat()[119] or (M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory))
             --LOUD specific - get quantum gateways if at T3 since they use up 15 mass/s by a t3 engineer, vs 2 mass/s for an air fac, if evenflow is enabled
             if M28Utilities.bLoudModActive and M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyLandFactoryTech] >= 3 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.5 then
                 --Do we have at least 2 gateways in this zone?
@@ -16053,8 +16110,8 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
     iCurPriority = iCurPriority + 1
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': First experimental - consider rushing if have t3 mex, M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount]='..M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount]..'; M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..'; Gross energy='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy]..'; Active brain count='..M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]..'; T3 mexes='..tLZTeamData[M28Map.subrefMexCountByTech][3]) end
     if M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] < 1 and (tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] == 0 or (not(bWantT3LandForRavagers) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.2)) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 14 + 5 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 250 + 75 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 then
-        local bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLandZone, true, nil, M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL, nil, nil, aiBrain.M28AirSubteam)
-        if bHaveExperimentalForThisLandZone or (iOtherLandZonesWithExperimental == 0 and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryExperimentalLevel) < 3 and tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(tLZData[M28Map.subrefLZOrWZMexCount], 1) and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryEngineer * categories.TECH3) >= 10) then
+        local bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete = GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLandZone, true, nil, (_m28Cat and _m28Cat[131] or _m28InitCat and _m28InitCat()[131] or (M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL)), nil, nil, aiBrain.M28AirSubteam)
+        if bHaveExperimentalForThisLandZone or (iOtherLandZonesWithExperimental == 0 and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryExperimentalLevel) < 3 and tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(tLZData[M28Map.subrefLZOrWZMexCount], 1) and M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[132] or _m28InitCat and _m28InitCat()[132] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryEngineer * categories.TECH3))) >= 10) then
 
             iBPWanted = 90
             if not(bHaveLowPower) then
@@ -16175,7 +16232,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
                 --Do we already have a completed naval factory here and at least 1 engineer? if so not as high priority
                 bConsiderWaterZone = true
                 if M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
-                    local tFactoriesAndEngineers = EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryNavalFactory, tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                    local tFactoriesAndEngineers = EntityCategoryFilterDown((_m28Cat and _m28Cat[133] or _m28InitCat and _m28InitCat()[133] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryNavalFactory)), tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                     if M28Utilities.IsTableEmpty(tFactoriesAndEngineers) == false then
                         local iEngiCount = 0
                         local iCompletedFactoryCount = 0
@@ -16246,7 +16303,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
             HaveActionToAssign(refActionBuildTMD, 2, iBPWanted, oUnitWantingTMD)
             --Consider second TMD builder if enemy has lots of TML
             if (iEnemyTMLCount or 0) >= 3 then
-                local oSecondUnitWantingTMD = M28Building.GetUnitWantingTMD(tLZData, tLZTeamData, iTeam, iLandZone, false, categories.TECH3 + categories.EXPERIMENTAL, true)
+                local oSecondUnitWantingTMD = M28Building.GetUnitWantingTMD(tLZData, tLZTeamData, iTeam, iLandZone, false, (_m28Cat and _m28Cat[123] or _m28InitCat and _m28InitCat()[123] or (categories.TECH3 + categories.EXPERIMENTAL)), true)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oSecondUnitWantingTMD='..(oSecondUnitWantingTMD.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oSecondUnitWantingTMD) or 'nil')) end
                 if oSecondUnitWantingTMD then
                     HaveActionToAssign(refActionBuildSecondTMD, 2, iBPWanted, oSecondUnitWantingTMD)
@@ -16266,7 +16323,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
         local bHaveSufficientTech = false
         if M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] >= 3 then bHaveSufficientTech = true
         elseif M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] >= 2 then
-            local tT2PlusFactories = EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory - categories.TECH1, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+            local tT2PlusFactories = EntityCategoryFilterDown((_m28Cat and _m28Cat[134] or _m28InitCat and _m28InitCat()[134] or (M28UnitInfo.refCategoryFactory - categories.TECH1)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             if M28Utilities.IsTableEmpty(tT2PlusFactories) == false then
                 for iUnit, oUnit in tT2PlusFactories do
                     if oUnit:GetFractionComplete() >= 1 and oUnit:GetAIBrain().M28AI then
@@ -16909,7 +16966,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
     iCurPriority = iCurPriority + 1
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Higher priority fab and gateway builder, M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech]='..M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech]..'; gross energy='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy]..'; bLowMexMap='..tostring(M28Map.bIsLowMexMap)..'; M28Overseer.iMassFabRatio='..(M28Overseer.iMassFabRatio or 'nil')..'; bWantMorePower='..tostring(bWantMorePower)) end
     if M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] >= 3 and M28Map.bIsLowMexMap and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 250 + 500 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and not(bHaveLowPower) then
-        if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 320 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 500 or not(bWantMorePower) or M28Team.tTeamData[iTeam][M28Team.subrefbEnemyGettingFabsOrRAS] or (M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryMassFab + M28UnitInfo.refCategoryQuantumGateway) <= 6 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and ArmyBrains[tLZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]]:GetCurrentUnits(M28UnitInfo.refCategoryQuantumGateway) == 0)) then
+        if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 320 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 500 or not(bWantMorePower) or M28Team.tTeamData[iTeam][M28Team.subrefbEnemyGettingFabsOrRAS] or (M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[135] or _m28InitCat and _m28InitCat()[135] or (M28UnitInfo.refCategoryMassFab + M28UnitInfo.refCategoryQuantumGateway))) <= 6 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and ArmyBrains[tLZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]]:GetCurrentUnits(M28UnitInfo.refCategoryQuantumGateway) == 0)) then
             if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftEnemyFirebasesInRange]) then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consider building mass fab or gateway') end
                 ConsiderBuildingMassFabOrGateway(iTeam, iLandZone, tLZTeamData, HaveActionToAssign, bWantMorePower)
@@ -16923,7 +16980,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
         iBPWanted = 90
         if not(bHaveLowMass) then iBPWanted = 180 end
         local oClosestFactory
-        local tAeonAndSeraFactories = EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory * categories.AEON + M28UnitInfo.refCategoryLandFactory * categories.SERAPHIM, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+        local tAeonAndSeraFactories = EntityCategoryFilterDown((_m28Cat and _m28Cat[136] or _m28InitCat and _m28InitCat()[136] or (M28UnitInfo.refCategoryLandFactory * categories.AEON + M28UnitInfo.refCategoryLandFactory * categories.SERAPHIM)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
         if M28Utilities.IsTableEmpty(tAeonAndSeraFactories) == false then
             local oClosestFactory = M28Utilities.GetNearestUnit(tAeonAndSeraFactories, tLZData[M28Map.subrefMidpoint])
             if oClosestFactory then
@@ -17011,7 +17068,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
     --Assign engineers to experimental eg in case original constructing engineers died
     iCurPriority = iCurPriority + 1
     if tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 then
-        local oExperimentalToAssist = GetPartCompleteBuildingInZone(iTeam, iPlateau, iLandZone, M28UnitInfo.refCategoryExperimentalLevel - categories.NAVAL, false)
+        local oExperimentalToAssist = GetPartCompleteBuildingInZone(iTeam, iPlateau, iLandZone, (_m28Cat and _m28Cat[19] or _m28InitCat and _m28InitCat()[19] or (M28UnitInfo.refCategoryExperimentalLevel - categories.NAVAL)), false)
         if oExperimentalToAssist then
             iBPWanted = 30
             if oExperimentalToAssist:GetFractionComplete() >= 0.6 then
@@ -17043,9 +17100,9 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
         --Be more likely to start 2nd pgen if only recently got to T2 and have high mass and low power
         if iTechToUse == 2 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.3 and M28Utilities.IsTableEmpty(toAvailableEngineersByTech[2]) then
             --Do we have T2 engi completed in this zone?
-            local iConstructedT2EngiOrPgen = M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryEngineer - categories.TECH1)
+            local iConstructedT2EngiOrPgen = M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, (_m28Cat and _m28Cat[102] or _m28InitCat and _m28InitCat()[102] or (M28UnitInfo.refCategoryEngineer - categories.TECH1)))
             if iConstructedT2EngiOrPgen == 0 then
-                local tT2PgenInZone = EntityCategoryFilterDown(M28UnitInfo.refCategoryPower * categories.TECH2, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                local tT2PgenInZone = EntityCategoryFilterDown((_m28Cat and _m28Cat[137] or _m28InitCat and _m28InitCat()[137] or (M28UnitInfo.refCategoryPower * categories.TECH2)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                 if M28Utilities.IsTableEmpty(tT2PgenInZone) then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Although we have T2 tech on our team, we have no t2 engis in this zone, and no t2 pgen (part complete or completed) in this zone, so will act as though we have t1 when deciding what to build') end
                     iTechToUse = 1
@@ -17274,7 +17331,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
 
         if iCurrentThreatRatio < iThreatRatioWanted or (tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] < 800 * (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] - 1) and (M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] > (tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0) or (not(bHaveLowMass) and not(bHaveLowPower) and (tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(3, tLZData[M28Map.subrefLZOrWZMexCount] * 0.5) or (tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] >= 3 and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] >= math.max(700, (M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] or 0) * 1.2)))))) then
             --Do we already have fixed AA in this LZ?
-            local iAACategory = M28UnitInfo.refCategoryStructureAA - categories.TECH1
+            local iAACategory = (_m28Cat and _m28Cat[138] or _m28InitCat and _m28InitCat()[138] or (M28UnitInfo.refCategoryStructureAA - categories.TECH1))
             if M28Team.subrefiHighestFriendlyFactoryTech >= 3 then iAACategory = iAACategory * categories.TECH3 end
             local tExistingFixedAA = EntityCategoryFilterDown(iAACategory, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             local bHaveFixedAA = false
@@ -17336,7 +17393,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
             iFactoryAction = refActionBuildLandFactory
         end
 
-        local tFactoriesInZone = EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+        local tFactoriesInZone = EntityCategoryFilterDown((_m28Cat and _m28Cat[119] or _m28InitCat and _m28InitCat()[119] or (M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
         if M28Utilities.IsTableEmpty(tFactoriesInZone) == false then
             for iUnit, oUnit in tFactoriesInZone do
                 if oUnit:GetFractionComplete() < 1 and not(oUnit:IsUnitState('Upgrading')) and not(oUnit:IsUnitState('BeingUpgraded')) then
@@ -17531,7 +17588,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
 
     --Focus on building our own experimental if we have one already under construction and enemy has any non fatboy experimentals, and we have at least 1 T3 mex
     iCurPriority = iCurPriority + 1
-    if (not(bHaveLowPower) or not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])) and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == false and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] < M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(categories.ALLUNITS - M28UnitInfo.refCategoryFatboy, M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals])) == false and (tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 7000) then
+    if (not(bHaveLowPower) or not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])) and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == false and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] < M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[139] or _m28InitCat and _m28InitCat()[139] or (categories.ALLUNITS - M28UnitInfo.refCategoryFatboy)), M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals])) == false and (tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 7000) then
         local iHighestCompleteExperimentalInZone = 0
         if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
             local tExperimentalsUnderConstruction = EntityCategoryFilterDown(M28UnitInfo.refCategoryLandExperimental, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
@@ -17577,7 +17634,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
     --Assist air fac if at T2+ and want more factories
     iCurPriority = iCurPriority + 1
     if not(bWantMorePower) and (not(bHaveLowMass) or bWantMoreFactories) and not(bSaveMassForMML) then
-        if M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] >= 2 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] >= 3 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryAllAir - categories.TECH1) <= 5) then
+        if M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] >= 2 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] >= 3 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[140] or _m28InitCat and _m28InitCat()[140] or (M28UnitInfo.refCategoryAllAir - categories.TECH1))) <= 5) then
             --Check we have more power than when we last were unable to build air units
             if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] > (M28Team.tTeamData[iTeam][M28Team.refiEnergyWhenAirFactoryLastUnableToBuildAir] or 0) * 1.25 then
                 if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
@@ -17617,7 +17674,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
         --Do we have enough storage to 1-shot any enemy unit?
         if M28Team.tTeamData[iTeam][M28Team.subrefiLowestEnergyStorageCount] < math.max(1, math.ceil((M28Team.tTeamData[iTeam][M28Team.refiEnemyHighestMobileLandHealth] / 0.9 - 1000) / (0.25 * M28Building.iEnergyStorageExpectedCapacity))) then
             --Is the number of storage in this LZ <= lowest storage count?
-            local toStorageInThisLZ = EntityCategoryFilterDown(M28UnitInfo.refCategoryEnergyStorage + M28UnitInfo.refCategoryParagon + M28UnitInfo.refCategoryQuantumOptics, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+            local toStorageInThisLZ = EntityCategoryFilterDown((_m28Cat and _m28Cat[129] or _m28InitCat and _m28InitCat()[129] or (M28UnitInfo.refCategoryEnergyStorage + M28UnitInfo.refCategoryParagon + M28UnitInfo.refCategoryQuantumOptics)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             local iStorageInThisLZ
             if M28Utilities.IsTableEmpty(toStorageInThisLZ) == false then
                 iStorageInThisLZ = table.getn(toStorageInThisLZ)
@@ -17884,10 +17941,10 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
 
     --Preemptive SMD
     iCurPriority = iCurPriority + 1
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurPriority='..iCurPriority..'; About to consider if want SMD, is table of enemy nukes empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyNukeLaunchers]))..'; tLZTeamData[M28Map.subrefLZSValue]='..tLZTeamData[M28Map.subrefLZSValue]..'; Lifetime T3 nonstructure count='..M28Conditions.GetTeamLifetimeBuildCount(iTeam, categories.TECH3 - categories.STRUCTURE)..'; Team mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..'; T3 mex count='..tLZTeamData[M28Map.subrefMexCountByTech][3]..'; Total LZ mex count='..tLZData[M28Map.subrefLZOrWZMexCount]..'; Have low mass='..tostring(bHaveLowMass)..'; M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]='..M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]..'; Condition 1 is met='..tostring((tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 and (not(bHaveLowMass) or tLZTeamData[M28Map.subrefMexCountByTech][3] > 0) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 30 + 20 * (1-M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])))..'; Condition 2 is met='..tostring((tLZData[M28Map.subrefLZOrWZMexCount] >= 2 and tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(4, tLZData[M28Map.subrefLZOrWZMexCount]) and tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 and (tLZTeamData[M28Map.subrefMexCountByTech][2] == 0 or tLZTeamData[M28Map.subrefMexCountByTech][3] >= 5)))..'; Condition 3 is met='..tostring((tLZTeamData[M28Map.subrefMexCountByTech][3] >= 1 and tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] / M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] >= 30))) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurPriority='..iCurPriority..'; About to consider if want SMD, is table of enemy nukes empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyNukeLaunchers]))..'; tLZTeamData[M28Map.subrefLZSValue]='..tLZTeamData[M28Map.subrefLZSValue]..'; Lifetime T3 nonstructure count='..M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[141] or _m28InitCat and _m28InitCat()[141] or (categories.TECH3 - categories.STRUCTURE)))..'; Team mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..'; T3 mex count='..tLZTeamData[M28Map.subrefMexCountByTech][3]..'; Total LZ mex count='..tLZData[M28Map.subrefLZOrWZMexCount]..'; Have low mass='..tostring(bHaveLowMass)..'; M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]='..M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]..'; Condition 1 is met='..tostring((tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 and (not(bHaveLowMass) or tLZTeamData[M28Map.subrefMexCountByTech][3] > 0) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 30 + 20 * (1-M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])))..'; Condition 2 is met='..tostring((tLZData[M28Map.subrefLZOrWZMexCount] >= 2 and tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(4, tLZData[M28Map.subrefLZOrWZMexCount]) and tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 and (tLZTeamData[M28Map.subrefMexCountByTech][2] == 0 or tLZTeamData[M28Map.subrefMexCountByTech][3] >= 5)))..'; Condition 3 is met='..tostring((tLZTeamData[M28Map.subrefMexCountByTech][3] >= 1 and tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] / M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] >= 30))) end
     if tLZTeamData[M28Map.subrefLZSValue] >= 20000 and not(bHaveLowPower) and (tLZTeamData[M28Map.subrefLZSValue] >= 30000 or not(bHaveLowMass)) and (not(bPrioritiseProduction) or (GetGameTimeSeconds() >= 2400 and (tLZTeamData[M28Map.subrefMexCountByTech][3] >= 3 or GetGameTimeSeconds() >= 3000))) and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] >= 3 and not(bSaveMassForMML) then
         --Only build SMD if we have built a lot of T3 units or have built experimentals or have very high eco
-        if tLZTeamData[M28Map.subrefLZSValue] >= 45000 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 30 and (not(M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) or tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(4, tLZData[M28Map.subrefLZOrWZMexCount]))) or ((not(M28Utilities.bLoudModActive) and M28Conditions.GetTeamLifetimeBuildCount(iTeam, categories.TECH3 - categories.STRUCTURE) >= 15 + 5 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) or (M28Utilities.bLoudModActive and M28Conditions.GetTeamLifetimeBuildCount(iTeam, categories.TECH3 - categories.STRUCTURE) >= 20 + 10 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) then
+        if tLZTeamData[M28Map.subrefLZSValue] >= 45000 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 30 and (not(M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) or tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(4, tLZData[M28Map.subrefLZOrWZMexCount]))) or ((not(M28Utilities.bLoudModActive) and M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[141] or _m28InitCat and _m28InitCat()[141] or (categories.TECH3 - categories.STRUCTURE))) >= 15 + 5 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) or (M28Utilities.bLoudModActive and M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[141] or _m28InitCat and _m28InitCat()[141] or (categories.TECH3 - categories.STRUCTURE))) >= 20 + 10 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) then
             --Also require several T3 mexes unless we have very high mass
             if (tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 and (not(bHaveLowMass) or tLZTeamData[M28Map.subrefMexCountByTech][3] > 0) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 28 + 20 * (M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] - 1))
                     or (tLZData[M28Map.subrefLZOrWZMexCount] >= 2 and tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(4, tLZData[M28Map.subrefLZOrWZMexCount]) and tLZTeamData[M28Map.subrefMexCountByTech][1] == 0 and (tLZTeamData[M28Map.subrefMexCountByTech][2] == 0 or tLZTeamData[M28Map.subrefMexCountByTech][3] >= 5))
@@ -17937,8 +17994,8 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
     iCurPriority = iCurPriority + 1
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if want T2 radar for core base, radar coverage='..(tLZTeamData[M28Map.refiRadarCoverage] or 'nil')..'; M28UnitInfo.iT1RadarSize='..M28UnitInfo.iT1RadarSize..'; Mobile DF threat near our side='..M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyMobileDFThreatNearOurSide]..'; Brain energy='..aiBrain[M28Economy.refiGrossEnergyBaseIncome]..'; bHaveLowPower='..tostring(bHaveLowPower)) end
     if tLZTeamData[M28Map.refiRadarCoverage] <= M28UnitInfo.iT1RadarSize and not(tLZTeamData[M28Map.refbBaseInSafePosition]) and (aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 250 or M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyMobileDFThreatNearOurSide] >= 800) and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] or 0) >= 2 and tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] >= 3 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 160 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 6 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]  and not(bHaveLowPower) and not (M28Team.tTeamData[iTeam][M28Team.subrefbTeamHasOmniVision]) then
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..'; Cur T2 skirmisher count='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategorySkirmisher - categories.TECH1)) end
-        if aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 250 or aiBrain:GetCurrentUnits(M28UnitInfo.refCategorySkirmisher - categories.TECH1) >= 2 then
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..'; Cur T2 skirmisher count='..aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[142] or _m28InitCat and _m28InitCat()[142] or (M28UnitInfo.refCategorySkirmisher - categories.TECH1)))) end
+        if aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 250 or aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[142] or _m28InitCat and _m28InitCat()[142] or (M28UnitInfo.refCategorySkirmisher - categories.TECH1))) >= 2 then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': is table of radar empty='..tostring(M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryT2Radar, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])))) end
             if M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryT2Radar, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])) then
                 iBPWanted = 15
@@ -18044,7 +18101,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
         --T3 radar
         iCurPriority = iCurPriority + 1
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to build T3 radar, tLZTeamData[M28Map.refiRadarCoverage]='..tLZTeamData[M28Map.refiRadarCoverage]..'; M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy]='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy]..'; Net energy='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy]..'; Gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..'; Closest enemy base dist to midpoint='..M28Utilities.GetDistanceBetweenPositions(tLZData[M28Map.subrefMidpoint], tLZTeamData[M28Map.reftClosestEnemyBase])..'; tLZTeamData[M28Map.subrefMexCountByTech]='..repru(tLZTeamData[M28Map.subrefMexCountByTech])) end
-        if (M28Map.bIsCampaignMap or DoesZoneQualifyForStrategicRadar(tLZTeamData)) and not(bSaveMassForMML) and (not(bPrioritiseProduction) or tLZTeamData[M28Map.subrefMexCountByTech][3] >= tLZData[M28Map.subrefLZOrWZMexCount] and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] >= 2) and tLZTeamData[M28Map.refiRadarCoverage] <= M28UnitInfo.iT2RadarSize and ((M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 500 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] >= 200) or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 350 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] >= 100 and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryMobileLand * categories.TECH3 - M28UnitInfo.refCategoryEngineer) >= 40) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 10 and (M28Utilities.GetDistanceBetweenPositions(tLZData[M28Map.subrefMidpoint], tLZTeamData[M28Map.reftClosestEnemyBase]) > tLZTeamData[M28Map.refiRadarCoverage] or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 20) then
+        if (M28Map.bIsCampaignMap or DoesZoneQualifyForStrategicRadar(tLZTeamData)) and not(bSaveMassForMML) and (not(bPrioritiseProduction) or tLZTeamData[M28Map.subrefMexCountByTech][3] >= tLZData[M28Map.subrefLZOrWZMexCount] and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] >= 2) and tLZTeamData[M28Map.refiRadarCoverage] <= M28UnitInfo.iT2RadarSize and ((M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 500 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] >= 200) or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 350 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] >= 100 and M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[143] or _m28InitCat and _m28InitCat()[143] or (M28UnitInfo.refCategoryMobileLand * categories.TECH3 - M28UnitInfo.refCategoryEngineer))) >= 40) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 10 and (M28Utilities.GetDistanceBetweenPositions(tLZData[M28Map.subrefMidpoint], tLZTeamData[M28Map.reftClosestEnemyBase]) > tLZTeamData[M28Map.refiRadarCoverage] or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 20) then
             --Require T3 mexes before building T3 radar
             if tLZTeamData[M28Map.subrefMexCountByTech][3] >= 2 or (tLZTeamData[M28Map.subrefMexCountByTech][3] == 1 and tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][1] == 0) then
                 if M28UnitInfo.iT3RadarSize - M28UnitInfo.iT2RadarSize >= 100 or M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryT3Radar) == 0 then
@@ -18303,7 +18360,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
             if not(ArmyBrains[tLZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]].HostileCampaignAI) then
                 local oUnitToCapture
                 if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] <= 75 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] then
-                    local tPotentialCapture = EntityCategoryFilterDown(categories.ALLUNITS - M28UnitInfo.refCategoryT3Power, tLZData[M28Map.subreftoUnitsToCapture])
+                    local tPotentialCapture = EntityCategoryFilterDown((_m28Cat and _m28Cat[144] or _m28InitCat and _m28InitCat()[144] or (categories.ALLUNITS - M28UnitInfo.refCategoryT3Power)), tLZData[M28Map.subreftoUnitsToCapture])
                     if M28Utilities.IsTableEmpty(tPotentialCapture) == false then
                         oUnitToCapture = M28Utilities.GetNearestUnit(tPotentialCapture, tLZData[M28Map.subrefMidpoint])
                     end
@@ -18541,7 +18598,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Spare engineer action, iHighestTechEngiAvaialble='..iHighestTechEngiAvailable..'; Have low mass='..tostring(bHaveLowMass)..'; Mass stored on team='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored]..'; Have low power='..tostring(bHaveLowPower)) end
         if iHighestTechEngiAvailable > 0 and (not(bHaveLowMass) or M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 5000) and not(bHaveLowPower) then
             --Dont assist part complete shields due to risk we are using for active shielding
-            local oBuildingToAssist = GetPartCompleteBuildingInZone(iTeam, iPlateau, iLandZone, M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryExperimentalLevel - M28UnitInfo.refCategoryFixedShield -categories.NAVAL, false)
+            local oBuildingToAssist = GetPartCompleteBuildingInZone(iTeam, iPlateau, iLandZone, (_m28Cat and _m28Cat[145] or _m28InitCat and _m28InitCat()[145] or (M28UnitInfo.refCategoryStructure + M28UnitInfo.refCategoryExperimentalLevel - M28UnitInfo.refCategoryFixedShield -categories.NAVAL)), false)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oBuildingToAssist='..(oBuildingToAssist.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oBuildingToAssist) or 'nil')) end
             if oBuildingToAssist then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will assign all remaining engineers to repair building') end
@@ -18642,7 +18699,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
             if tLZTeamData[M28Map.subrefMexCountByTech][1] then
                 tPotentialMexes = EntityCategoryFilterDown(M28UnitInfo.refCategoryT1Mex, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             else
-                tPotentialMexes = EntityCategoryFilterDown(M28UnitInfo.refCategoryT2Mex + M28UnitInfo.refCategoryT1Mex, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                tPotentialMexes = EntityCategoryFilterDown((_m28Cat and _m28Cat[146] or _m28InitCat and _m28InitCat()[146] or (M28UnitInfo.refCategoryT2Mex + M28UnitInfo.refCategoryT1Mex)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             end
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of potential mexes empty='..tostring(M28Utilities.IsTableEmpty(tPotentialMexes))) end
             if M28Utilities.IsTableEmpty(tPotentialMexes) == false then
@@ -18659,12 +18716,10 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
     end
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, tLZTeamData[M28Map.subrefTBuildPowerByTechWanted] before general adjustments='..repru(tLZTeamData[M28Map.subrefTBuildPowerByTechWanted])..'; tLZTeamData[M28Map.subrefSpareBPByTech]='..repru(tLZTeamData[M28Map.subrefSpareBPByTech])) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, iLandZone, tEngineers)
     local sFunctionRef = 'ConsiderMinorLandZoneEngineerAssignment'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -18746,7 +18801,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
 
 
 
-    function HaveActionToAssign(iActionToAssign, iMinTechLevelWanted, iBuildPowerWanted, vOptionalVariable, bDontIncreaseLZBPWanted, bBPIsInAdditionToExisting, iOptionalSpecificFactionWanted, bDontUseLowerTechEngineersToAssist, bMarkAsSpare)
+    local function HaveActionToAssign(iActionToAssign, iMinTechLevelWanted, iBuildPowerWanted, vOptionalVariable, bDontIncreaseLZBPWanted, bBPIsInAdditionToExisting, iOptionalSpecificFactionWanted, bDontUseLowerTechEngineersToAssist, bMarkAsSpare)
         --Done as subfunction for convenience so can just note the key values for the action in question and add on the others that wont change
         if ShouldHoldFreshRadarStart(iActionToAssign, tLZTeamData) then return end
         ConsiderActionToAssign(iActionToAssign, iMinTechLevelWanted, iBuildPowerWanted, vOptionalVariable, bDontIncreaseLZBPWanted, bBPIsInAdditionToExisting, iCurPriority, tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, toAvailableEngineersByTech, toAssignedEngineers, false, iOptionalSpecificFactionWanted, bDontUseLowerTechEngineersToAssist, bMarkAsSpare)
@@ -18957,7 +19012,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
 
     local iFactoriesWanted = 0
     local iExistingFactory
-    function GetExistingFactoryNumber()
+    local function GetExistingFactoryNumber()
         if not(iExistingFactory) then
             iExistingFactory = 0
             local tExistingFactory = EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
@@ -18988,7 +19043,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
                 iFactoriesWanted = math.max(1, math.min(4, iFactoriesWanted, tLZData[M28Map.subrefLZOrWZMexCount] - 2))
                 if not(bHaveLowMass) and M28Conditions.ZoneWantsT1Spam(tLZTeamData, iTeam) then iFactoriesWanted = iFactoriesWanted + 1 end
                 --Consider getting more factories if enemy has nearby factories, i.e. factor in adjacent zones
-                if (tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] or (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] == 1 and tLZTeamData[M28Map.refiModDistancePercent] >= 0.2 and M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][tLZData[M28Map.subrefLZIslandRef]] >= 8 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 4 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 100 and tLZTeamData[M28Map.subrefMexCountByTech][1] + tLZTeamData[M28Map.subrefMexCountByTech][2] >= math.min(5, tLZData[M28Map.subrefLZOrWZMexCount]))) and not(bAdjacentToCoreZone) and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] < 2 or (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] < 3 and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber - categories.TECH1) <= 15)) and M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 50 then
+                if (tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] or (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] == 1 and tLZTeamData[M28Map.refiModDistancePercent] >= 0.2 and M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][tLZData[M28Map.subrefLZIslandRef]] >= 8 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 4 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 100 and tLZTeamData[M28Map.subrefMexCountByTech][1] + tLZTeamData[M28Map.subrefMexCountByTech][2] >= math.min(5, tLZData[M28Map.subrefLZOrWZMexCount]))) and not(bAdjacentToCoreZone) and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] < 2 or (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] < 3 and M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[147] or _m28InitCat and _m28InitCat()[147] or (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber - categories.TECH1))) <= 15)) and M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZAdjacentLandZones]) == false and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 50 then
                     local iMexesIncludingAdjacentZones = tLZData[M28Map.subrefLZOrWZMexCount]
                     local bEnemyHasCombatOrFactory = tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]
                     local iEnemyNetCombatThreat = (tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) - (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0)
@@ -19166,7 +19221,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
                         if iHighestNearbyEnemyRange > M28Building.tiWorstPDRangeByTech[2] or M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] < 2 then bConsiderT2PD = false
                         elseif M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] == 2 then
                             --Do we have T2 factories or engineers of any kind in this zone?
-                            local tT2Units = EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory - categories.TECH1, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                            local tT2Units = EntityCategoryFilterDown((_m28Cat and _m28Cat[148] or _m28InitCat and _m28InitCat()[148] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory - categories.TECH1)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                             local bHaveT2FactoriesOrEngineers = false
                             if M28Utilities.IsTableEmpty(tT2Units) == false then
                                 for iUnit, oUnit in tT2Units do
@@ -19181,7 +19236,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
                     end
                     if bConsiderT3PD then
                         --Do we have T3 factories or engineers of any kind in this zone?
-                        local tT3Units = EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory - categories.TECH1 + categories.TECH2, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                        local tT3Units = EntityCategoryFilterDown((_m28Cat and _m28Cat[149] or _m28InitCat and _m28InitCat()[149] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory - categories.TECH1 + categories.TECH2)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                         local bHaveT3FactoriesOrEngineers = false
                         if M28Utilities.IsTableEmpty(tT3Units) == false then
                             for iUnit, oUnit in tT3Units do
@@ -19544,7 +19599,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
     iCurPriority = iCurPriority + 1
     if (tLZTeamData[M28Map.subrefLZFortify] or (aiBrain[M28Overseer.refbPrioritiseDefence] and (tLZTeamData[M28Map.subrefMexCountByTech][2] > 0 or tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 or tLZTeamData[M28Map.subrefMexCountByTech][1] >= 3))) and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] >= 2 then
         local bHaveSufficientTech = false
-        local tT2PlusFactories = EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory - categories.TECH1, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+        local tT2PlusFactories = EntityCategoryFilterDown((_m28Cat and _m28Cat[134] or _m28InitCat and _m28InitCat()[134] or (M28UnitInfo.refCategoryFactory - categories.TECH1)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
         if M28Utilities.IsTableEmpty(tT2PlusFactories) == false then
             for iUnit, oUnit in tT2PlusFactories do
                 if oUnit:GetFractionComplete() >= 1 and oUnit:GetAIBrain().M28AI then
@@ -19625,7 +19680,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
                 --Consider another TMD if we have multiple T2+ mexes and have a mex that wants TMD - get the unit closest to our base
                 if table.getn(tLZTeamData[M28Map.reftUnitsWantingTMD]) >= 2 and (tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 or tLZTeamData[M28Map.subrefMexCountByTech][2] >= 2) then
                     --GetUnitWantingTMD(tLZData, tLZTeamData, iTeam, iOptionalLandZone, bReturnTMLCountAsWell, iOptionalCategoryWanted, bGetClosestUnitToOurBase)
-                    local oSecondUnitWantingTMD = M28Building.GetUnitWantingTMD(tLZData, tLZTeamData, iTeam, iLandZone,     false,                      M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPD, true)
+                    local oSecondUnitWantingTMD = M28Building.GetUnitWantingTMD(tLZData, tLZTeamData, iTeam, iLandZone,     false,                      (_m28Cat and _m28Cat[150] or _m28InitCat and _m28InitCat()[150] or (M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryPD)), true)
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oSecondUnitWantingTMD='..(oSecondUnitWantingTMD.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oSecondUnitWantingTMD) or 'nil')) end
                     if oSecondUnitWantingTMD then
                         iCurPriority = iCurPriority + 1
@@ -19666,10 +19721,10 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
 
     --radar to support longer ranged units (prioritised more if in LOUD)
     iCurPriority = iCurPriority + 1
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Radar builder check if we have LR units wanting support, tLZTeamData[M28Map.refiRadarCoverage]='..tLZTeamData[M28Map.refiRadarCoverage]..'; M28UnitInfo.iT1RadarSize='..M28UnitInfo.iT1RadarSize..'; tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal]='..tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal]..'; tLZTeamData[M28Map.subrefLZAllyBestCombatRange]='..tLZTeamData[M28Map.subrefLZAllyBestCombatRange]..'; bHaveLowPower='..tostring(bHaveLowPower)..'; Gross E='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy]..'; Gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..'; Table of enemy firebases is empty?='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftEnemyFirebasesInRange]))..'; Enemies in adj zone='..tostring(tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ])..'; Cur T2+ skirmisher count='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategorySkirmisher - categories.TECH1)..'; brain gross E='..aiBrain[M28Economy.refiGrossEnergyBaseIncome]) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Radar builder check if we have LR units wanting support, tLZTeamData[M28Map.refiRadarCoverage]='..tLZTeamData[M28Map.refiRadarCoverage]..'; M28UnitInfo.iT1RadarSize='..M28UnitInfo.iT1RadarSize..'; tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal]='..tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal]..'; tLZTeamData[M28Map.subrefLZAllyBestCombatRange]='..tLZTeamData[M28Map.subrefLZAllyBestCombatRange]..'; bHaveLowPower='..tostring(bHaveLowPower)..'; Gross E='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy]..'; Gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..'; Table of enemy firebases is empty?='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftEnemyFirebasesInRange]))..'; Enemies in adj zone='..tostring(tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ])..'; Cur T2+ skirmisher count='..aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[142] or _m28InitCat and _m28InitCat()[142] or (M28UnitInfo.refCategorySkirmisher - categories.TECH1)))..'; brain gross E='..aiBrain[M28Economy.refiGrossEnergyBaseIncome]) end
     if tLZTeamData[M28Map.refiRadarCoverage] < math.min(50, M28UnitInfo.iT1RadarSize - 5) and tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] >= 250 and (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] >= 2000 or tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] >= 2) and (tLZTeamData[M28Map.subrefLZAllyBestCombatRange] >= 60 or tLZTeamData[M28Map.subrefLZAllyBestCombatRange] >= 34 and tLZTeamData[M28Map.refiRadarCoverage] < M28UnitInfo.iT1RadarSize -50) and (not(bHaveLowPower) or ((M28Utilities.bLoudModActive or M28Utilities.bQuietModActive or (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefLZThreatAllyStructureDFByRange]) == false and tLZTeamData[M28Map.subrefLZSValue] >= 1000)) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 250 or aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 150))) and not(bTeammateHasBuiltHere) and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 8 and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftEnemyFirebasesInRange]) then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': 2nd level of check') end
-        if M28Utilities.bLoudModActive or M28Utilities.bQuietModActive or (tLZTeamData[M28Map.subrefMexCountByTech][2] +  tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 and (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] >= 4000 or (tLZTeamData[M28Map.subrefMexCountByTech][2] +  tLZTeamData[M28Map.subrefMexCountByTech][3] >= 2 and aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 150 and tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] >= 2 and aiBrain:GetCurrentUnits(M28UnitInfo.refCategorySkirmisher - categories.TECH1) >= 2))) then
+        if M28Utilities.bLoudModActive or M28Utilities.bQuietModActive or (tLZTeamData[M28Map.subrefMexCountByTech][2] +  tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 and (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] >= 4000 or (tLZTeamData[M28Map.subrefMexCountByTech][2] +  tLZTeamData[M28Map.subrefMexCountByTech][3] >= 2 and aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 150 and tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] >= 2 and aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[142] or _m28InitCat and _m28InitCat()[142] or (M28UnitInfo.refCategorySkirmisher - categories.TECH1))) >= 2))) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': 3rd level, will decide whether to get t1/t2 and how much BP') end
             if M28Utilities.bLoudModActive or M28Utilities.bQuietModActive or (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] >= 3 and tLZTeamData[M28Map.subrefLZAllyBestCombatRange] >= 70) then
                 iBPWanted = 5
@@ -19710,7 +19765,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
                         if tAdjLZTeamData[M28Map.subrefTbWantBP] and tAdjLZTeamData[M28Map.subrefTBuildPowerByTechWanted][1] > 0 and M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subrefTEngineersTravelingHere]) and
                                 (M28Utilities.IsTableEmpty(tAdjLZData[M28Map.subrefMexUnbuiltLocations]) == false and (not(tAdjLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]) or bHaveArmyProtectionAdj or GetGameTimeSeconds() - (tAdjLZTeamData[M28Map.refiTimeLastRunFromEnemyLand] or 0) >= 40) and not(tAdjLZTeamData[M28Map.subrefLZCoreExpansion]) and not(tAdjLZTeamData[M28Map.subrefLZbCoreBase]) and M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subrefTEnemyUnits]))
                                 --Enemy has mexes but nothing to protect them
-                                or (not(tAdjLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and tAdjLZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] > 0 and tAdjLZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] < 240 and (M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryEngineer, tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))))
+                                or (not(tAdjLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and tAdjLZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] > 0 and tAdjLZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] < 240 and (M28Utilities.IsTableEmpty(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[151] or _m28InitCat and _m28InitCat()[151] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryEngineer)), tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))))
                         then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will send engineer(s) to the iAdjLZ='..iAdjLZ) end
                             HaveActionToAssign(refActionMoveToLandZone, 1, iNearbyZonesWantingEngineers * 5 + 5, iAdjLZ, true)
@@ -19932,7 +19987,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
             if not(aiBrain.HostileCampaignAI) then
                 local oUnitToCapture
                 if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] <= 75 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] then
-                    local tPotentialCapture = EntityCategoryFilterDown(categories.ALLUNITS - M28UnitInfo.refCategoryT3Power, tLZData[M28Map.subreftoUnitsToCapture])
+                    local tPotentialCapture = EntityCategoryFilterDown((_m28Cat and _m28Cat[144] or _m28InitCat and _m28InitCat()[144] or (categories.ALLUNITS - M28UnitInfo.refCategoryT3Power)), tLZData[M28Map.subreftoUnitsToCapture])
                     if M28Utilities.IsTableEmpty(tPotentialCapture) == false then
                         oUnitToCapture = M28Utilities.GetNearestUnit(tPotentialCapture, tLZData[M28Map.subrefMidpoint])
                     end
@@ -20056,7 +20111,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
                     --Do we already have a completed naval factory here and at least 1 engineer? if so not as high priority
                     bConsiderWaterZone = true
                     if M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
-                        local tFactoriesAndEngineers = EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryNavalFactory, tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                        local tFactoriesAndEngineers = EntityCategoryFilterDown((_m28Cat and _m28Cat[133] or _m28InitCat and _m28InitCat()[133] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryNavalFactory)), tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                         if M28Utilities.IsTableEmpty(tFactoriesAndEngineers) == false then
                             local iEngiCount = 0
                             local iCompletedFactoryCount = 0
@@ -20306,7 +20361,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
     iCurPriority = iCurPriority + 1
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': T2 radar creep - bHaveLowMass='..tostring(bHaveLowMass)..'; bWantMorePower='..tostring(bWantMorePower)..'; Radar coverage='..tLZTeamData[M28Map.refiRadarCoverage]..'; Map size='..M28Map.iMapSize..'; Gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..'; tLZTeamData[M28Map.subrefMexCountByTech]='..repru(tLZTeamData[M28Map.subrefMexCountByTech])) end
     if (M28Map.bIsCampaignMap or DoesZoneQualifyForStrategicRadar(tLZTeamData)) and not(bHaveLowPower) and not(bTeammateHasBuiltHere) and not(bEngineersRecentlyRunFromEnemy) and tLZTeamData[M28Map.refiRadarCoverage] < math.max(M28UnitInfo.iT2RadarSize - 50, math.min(M28UnitInfo.iT2RadarSize - 20, M28UnitInfo.iT1RadarSize)) and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftEnemyFirebasesInRange]) and (
-            (tLZTeamData[M28Map.subrefLZSValue] >= 3000 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 300 and tLZTeamData[M28Map.subrefMexCountByTech][3] >= 1 and (tLZTeamData[M28Map.refiRadarCoverage] <= M28UnitInfo.iT1RadarSize or not(bHaveLowMass)) and M28Map.iMapSize > M28UnitInfo.iT3RadarSize and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 60 and (not(bHaveLowMass) or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 150) and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] >= 3 and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL) >= 4)
+            (tLZTeamData[M28Map.subrefLZSValue] >= 3000 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 300 and tLZTeamData[M28Map.subrefMexCountByTech][3] >= 1 and (tLZTeamData[M28Map.refiRadarCoverage] <= M28UnitInfo.iT1RadarSize or not(bHaveLowMass)) and M28Map.iMapSize > M28UnitInfo.iT3RadarSize and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 60 and (not(bHaveLowMass) or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 150) and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] >= 3 and M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[152] or _m28InitCat and _m28InitCat()[152] or (M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryBomber * categories.EXPERIMENTAL))) >= 4)
                     or (tLZTeamData[M28Map.refiRadarCoverage] < 50 and not(tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and (tLZTeamData[M28Map.subrefLZSValue] > 0 or tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] > tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] * 2 or not(tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ])) and M28Utilities.IsTableEmpty(M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.reftoPriorityUnitsWantingLandScout]) == false)) then
         --Check we dont have any radar here already (redundancy for radar coverage)
         local tExistingRadar = EntityCategoryFilterDown(M28UnitInfo.refCategoryRadar, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
@@ -20421,7 +20476,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
         --We need at least 1 T3 mex in the zone and no enemy units
         if tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 and not(tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) then
             local iExistingFactories = 0
-            local tExistingLandFactories = EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryQuantumGateway, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+            local tExistingLandFactories = EntityCategoryFilterDown((_m28Cat and _m28Cat[153] or _m28InitCat and _m28InitCat()[153] or (M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryQuantumGateway)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             if M28Utilities.IsTableEmpty(tExistingLandFactories) == false then
                 iExistingFactories = table.getn(tExistingLandFactories)
             end
@@ -20464,7 +20519,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
                         else
                             if bBuiltParagon or (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] >= 3 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.9) then
                                 if ((NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZTeamData[M28Map.reftClosestEnemyBase]) or 0) == (NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZData[M28Map.subrefMidpoint]) or -1) and (tLZTeamData[M28Map.refiModDistancePercent] >= 0.35 or M28Utilities.GetDistanceBetweenPositions(tLZData[M28Map.subrefMidpoint], tLZTeamData[M28Map.reftClosestEnemyBase]) <= 350))
-                                        and (not(aiBrain[M28Economy.refbBuiltParagon]) or tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ] or M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] <= 6 + 6 * M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti))
+                                        and (not(aiBrain[M28Economy.refbBuiltParagon]) or tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ] or M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] <= 6 + 6 * M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryGameEnder + M28UnitInfo.refCategoryFixedT3Arti))))
                                 then
 
                                     AssignBuildExperimentalOrT3NavyAction(HaveActionToAssign, iPlateau, iLandZone, iTeam, tLZData, tLZTeamData, false, refActionBuildLandExperimental,3, 60, nil, false, true)
@@ -20697,7 +20752,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
     iCurPriority = iCurPriority + 1
     iHighestTechEngiAvailable = GetHighestTechEngiAvailable(toAvailableEngineersByTech)
     if M28Utilities.IsTableEmpty(tEngineers) or iHighestTechEngiAvailable > 0 or (tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 and table.getn(tEngineers) < 3) then
-        local tBuildings = EntityCategoryFilterDown(M28UnitInfo.refCategoryStructure + categories.EXPERIMENTAL * categories.BUILTBYTIER3ENGINEER, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+        local tBuildings = EntityCategoryFilterDown((_m28Cat and _m28Cat[154] or _m28InitCat and _m28InitCat()[154] or (M28UnitInfo.refCategoryStructure + categories.EXPERIMENTAL * categories.BUILTBYTIER3ENGINEER)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
         if M28Utilities.IsTableEmpty(tBuildings) == false then
             for iUnit, oUnit in tBuildings do
                 --Dont assist part complete shields as may be for special shielding logic
@@ -20990,7 +21045,6 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
     if iHighestTechEngiAvailable > 0 then
     end]]
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 
 end
 
@@ -20998,7 +21052,6 @@ function ConsiderWaterZoneEngineerAssignment(tWZTeamData, iTeam, iPond, iWaterZo
     --Called from ConsiderLandOrWaterZoneEngineerAssignment
     local sFunctionRef = 'ConsiderWaterZoneEngineerAssignment'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -21095,7 +21148,7 @@ function ConsiderWaterZoneEngineerAssignment(tWZTeamData, iTeam, iPond, iWaterZo
     local iCurPriority = 0
     local iMinTechWanted = 1
 
-    function HaveActionToAssign(iActionToAssign, iMinTechLevelWanted, iBuildPowerWanted, vOptionalVariable, bDontIncreaseLZBPWanted, bBPIsInAdditionToExisting, iOptionalSpecificFactionWanted, bDontUseLowerTechEngineersToAssist, bMarkAsSpare)
+    local function HaveActionToAssign(iActionToAssign, iMinTechLevelWanted, iBuildPowerWanted, vOptionalVariable, bDontIncreaseLZBPWanted, bBPIsInAdditionToExisting, iOptionalSpecificFactionWanted, bDontUseLowerTechEngineersToAssist, bMarkAsSpare)
         --Done as subfunction for convenience so can just note the key values for the action in question and add on the others that wont change
         if ShouldHoldFreshRadarStart(iActionToAssign, tWZTeamData) then return end
         ConsiderActionToAssign(iActionToAssign, iMinTechLevelWanted, iBuildPowerWanted, vOptionalVariable, bDontIncreaseLZBPWanted, bBPIsInAdditionToExisting, iCurPriority, tWZData, tWZTeamData, iTeam, iPond, iWaterZone, toAvailableEngineersByTech, toAssignedEngineers, true, iOptionalSpecificFactionWanted, bDontUseLowerTechEngineersToAssist, bMarkAsSpare)
@@ -21371,9 +21424,9 @@ function ConsiderWaterZoneEngineerAssignment(tWZTeamData, iTeam, iPond, iWaterZo
     if bDebugMessages == true then
         LOG(sFunctionRef .. ': Experimental navy builder - core base=' .. tostring(tWZTeamData[M28Map.subrefWZbCoreBase]) .. '; bHaveLowMass=' .. tostring(bHaveLowMass) .. '; Low power=' .. tostring(bHaveLowPower) .. '; Mass%=' .. M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] .. '; Gross mass=' .. M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] .. '; Net mass=' .. M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] .. '; Naval tehc=' .. M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyNavalFactoryTech] .. '; Enemies in adjacent QZ=' .. tostring(tWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentWZ]) .. '; Ally combat total=' .. tWZTeamData[M28Map.subrefWZTThreatAllyCombatTotal])
     end
-    if tWZTeamData[M28Map.subrefWZbCoreBase] and (not (bHaveLowMass) or (aiBrain[M28Overseer.refbPrioritiseNavy] and aiBrain[M28Economy.refiOurHighestNavalFactoryTech] >= 3 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 30 * aiBrain[M28Economy.refiBrainResourceMultiplier] and (not(M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadBombardmentModeByPond]) or GetGameTimeSeconds() - M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadBombardmentModeByPond] >= 60 or aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAllNavy * categories.EXPERIMENTAL) == 0))) and not (bHaveLowPower)
+    if tWZTeamData[M28Map.subrefWZbCoreBase] and (not (bHaveLowMass) or (aiBrain[M28Overseer.refbPrioritiseNavy] and aiBrain[M28Economy.refiOurHighestNavalFactoryTech] >= 3 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 30 * aiBrain[M28Economy.refiBrainResourceMultiplier] and (not(M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadBombardmentModeByPond]) or GetGameTimeSeconds() - M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadBombardmentModeByPond] >= 60 or aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[155] or _m28InitCat and _m28InitCat()[155] or (M28UnitInfo.refCategoryAllNavy * categories.EXPERIMENTAL))) == 0))) and not (bHaveLowPower)
             and ((M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 1000 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.4 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 35 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] >= 5 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] > -1 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 80)) and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyNavalFactoryTech] >= 3 and (not (tWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentWZ]) or (tWZTeamData[M28Map.subrefWZTThreatAllyCombatTotal] >= 8000 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.7))))
-            or (aiBrain[M28Overseer.refbPrioritiseNavy] and (aiBrain:GetFactionIndex() == M28UnitInfo.refFactionUEF or aiBrain:GetFactionIndex() == M28UnitInfo.refFactionAeon) and (aiBrain[M28Economy.refiGrossMassBaseIncome] >= 16 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryAllNavy * categories.TECH3) >= 5)))
+            or (aiBrain[M28Overseer.refbPrioritiseNavy] and (aiBrain:GetFactionIndex() == M28UnitInfo.refFactionUEF or aiBrain:GetFactionIndex() == M28UnitInfo.refFactionAeon) and (aiBrain[M28Economy.refiGrossMassBaseIncome] >= 16 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[156] or _m28InitCat and _m28InitCat()[156] or (M28UnitInfo.refCategoryAllNavy * categories.TECH3))) >= 5)))
     then
         --Likely have the eco to get an experimental naval unit, check if we have a lifetime build count of at least 2 T3 naval units
         if bDebugMessages == true then
@@ -21708,7 +21761,7 @@ function ConsiderWaterZoneEngineerAssignment(tWZTeamData, iTeam, iPond, iWaterZo
                     if tAltWZTeamData[M28Map.subrefTbWantBP] and (tAltWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) == 0 or (tAltWZTeamData[M28Map.subrefWZTThreatAllyCombatTotal] >= math.min(6000, math.max(100, tAltWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] * 0.75))) and tAltWZTeamData[M28Map.subrefTBuildPowerByTechWanted][1] > 0
                             --Do we have mexes or significant reclaim here?
                             and (tAltWZData[M28Map.subrefTotalSignificantMassReclaim] > 150 or (tAltWZData[M28Map.subrefLZOrWZMexCount] > 0 and M28Utilities.IsTableEmpty(tAltWZTeamData[M28Map.subrefMexUnbuiltLocations]) == false)) then
-                        if M28Utilities.IsTableEmpty(tAltWZTeamData[M28Map.subrefTEngineersTravelingHere]) and (M28Utilities.IsTableEmpty(tAltWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory, tAltWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) then
+                        if M28Utilities.IsTableEmpty(tAltWZTeamData[M28Map.subrefTEngineersTravelingHere]) and (M28Utilities.IsTableEmpty(tAltWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[157] or _m28InitCat and _m28InitCat()[157] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory)), tAltWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) then
                             iLZSentTo = iLZSentTo + 1
                             iBPWanted = 5 * iLZSentTo
                             HaveActionToAssign(refActionMoveToWaterZone, iMinTechWanted, iBPWanted, iAdjWZ, true)
@@ -21839,7 +21892,7 @@ function ConsiderWaterZoneEngineerAssignment(tWZTeamData, iTeam, iPond, iWaterZo
             if not(ArmyBrains[tWZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]].HostileCampaignAI) then
                 local oUnitToCapture
                 if M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] <= 75 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] then
-                    local tPotentialCapture = EntityCategoryFilterDown(categories.ALLUNITS - M28UnitInfo.refCategoryT3Power, tWZData[M28Map.subreftoUnitsToCapture])
+                    local tPotentialCapture = EntityCategoryFilterDown((_m28Cat and _m28Cat[144] or _m28InitCat and _m28InitCat()[144] or (categories.ALLUNITS - M28UnitInfo.refCategoryT3Power)), tWZData[M28Map.subreftoUnitsToCapture])
                     if M28Utilities.IsTableEmpty(tPotentialCapture) == false then
                         oUnitToCapture = M28Utilities.GetNearestUnit(tPotentialCapture, tWZData[M28Map.subrefMidpoint])
                     end
@@ -21870,7 +21923,7 @@ function ConsiderWaterZoneEngineerAssignment(tWZTeamData, iTeam, iPond, iWaterZo
                 if bDontCheckPlayableArea or M28Conditions.IsLocationInPlayableArea(tAdjLZData[M28Map.subrefMidpoint]) then
                     local tLZTeamData = tAdjLZData[M28Map.subrefLZTeamData][iTeam]
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering adjacent LZ '..(iLandZone or 'nil')..' on plateau '..(iPlateau or 'nil')..'; Does this LZ want BP='..tostring(tLZTeamData[M28Map.subrefTbWantBP])..'; Dangerous enemies in this LZ='..tostring(tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ])..'; Allied untis in this LZ empty='..tostring(M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) end
-                    if tLZTeamData[M28Map.subrefTbWantBP] and not (tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryEngineer, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) then
+                    if tLZTeamData[M28Map.subrefTbWantBP] and not (tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[151] or _m28InitCat and _m28InitCat()[151] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryEngineer)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) then
                         bWantBPOfOurTech = false
                         for iTech = iHighestTechEngiAvailable, 1, -1 do
                             if tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][iTech] > 0 then
@@ -21931,7 +21984,7 @@ function ConsiderWaterZoneEngineerAssignment(tWZTeamData, iTeam, iPond, iWaterZo
                                 local iPlateau = tSubtable[1]
                                 local iLandZone = tSubtable[2]
                                 local tLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone][M28Map.subrefLZTeamData][iTeam]
-                                if tLZTeamData[M28Map.subrefTbWantBP] and not (tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryEngineer, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) then
+                                if tLZTeamData[M28Map.subrefTbWantBP] and not (tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[151] or _m28InitCat and _m28InitCat()[151] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryEngineer)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) then
                                     bWantBPOfOurTech = false
                                     for iTech = iHighestTechEngiAvailable, 1, -1 do
                                         if tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][iTech] > 0 then
@@ -22083,7 +22136,7 @@ function ConsiderWaterZoneEngineerAssignment(tWZTeamData, iTeam, iPond, iWaterZo
         local iT3AndExperimentalNavy = 0
         if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == false then
             for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
-                iT3AndExperimentalNavy = iT3AndExperimentalNavy + oBrain:GetCurrentUnits(M28UnitInfo.refCategoryAllNavy * categories.EXPERIMENTAL + M28UnitInfo.refCategoryAllNavy * categories.TECH3)
+                iT3AndExperimentalNavy = iT3AndExperimentalNavy + oBrain:GetCurrentUnits((_m28Cat and _m28Cat[158] or _m28InitCat and _m28InitCat()[158] or (M28UnitInfo.refCategoryAllNavy * categories.EXPERIMENTAL + M28UnitInfo.refCategoryAllNavy * categories.TECH3)))
             end
         end
         if iT3AndExperimentalNavy >= 4 then
@@ -22396,7 +22449,6 @@ function ConsiderWaterZoneEngineerAssignment(tWZTeamData, iTeam, iPond, iWaterZo
         end
     end
 
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 
 end
 
@@ -22404,7 +22456,6 @@ function ConsiderLandOrWaterZoneEngineerAssignment(tLZOrWZData, tLZOrWZTeamData,
     --tEngineers might be empty if e.g. we just want to record how much build power the land zone wants
     local sFunctionRef = 'ConsiderLandOrWaterZoneEngineerAssignment'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     -- The cached nearest brain can expire before the next zone refresh.
     local aiBrain = ArmyBrains[tLZOrWZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]]
@@ -22413,7 +22464,6 @@ function ConsiderLandOrWaterZoneEngineerAssignment(tLZOrWZData, tLZOrWZTeamData,
         if not(aiBrain) then
             tLZOrWZTeamData[M28Map.subrefTbWantBP] = false
             tLZOrWZTeamData[M28Map.subrefTBuildPowerByTechWanted] = {[1]=0,[2]=0,[3]=0}
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             return
         end
         tLZOrWZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex] = aiBrain:GetArmyIndex()
@@ -22456,7 +22506,7 @@ function ConsiderLandOrWaterZoneEngineerAssignment(tLZOrWZData, tLZOrWZTeamData,
     end
     if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefTEngineersTravelingHere]) == false then
         --Make sure the list of units traveling here is still accurate
-        function KeepCurEntry(tArray, iEntry)
+        local function KeepCurEntry(tArray, iEntry)
             if M28UnitInfo.IsUnitValid(tArray[iEntry]) then
                 if EntityCategoryContains(M28UnitInfo.refCategoryEngineer, tArray[iEntry].UnitId) then
                     if (tArray[iEntry][refiAssignedAction] == refActionRunToLandZone or tArray[iEntry][refiAssignedAction] == refActionMoveToLandZone or tArray[iEntry][refiAssignedAction] == refActionExpandToLandZone) and tArray[iEntry][M28Land.reftiPlateauAndLZToMoveTo][2] == iLandOrWaterZone then
@@ -22683,13 +22733,11 @@ function ConsiderLandOrWaterZoneEngineerAssignment(tLZOrWZData, tLZOrWZTeamData,
     if bDebugMessages == true then
         LOG(sFunctionRef .. ': Finished updating the BP wanted for this land or water zone '..iLandOrWaterZone..'; iPlateauOrPond='..iPlateauOrPond..'; tLZOrWZTeamData[M28Map.subrefTBuildPowerByTechWanted]=' .. repru(tLZOrWZTeamData[M28Map.subrefTBuildPowerByTechWanted]) .. '; tLZOrWZTeamData[M28Map.subrefTbWantBP]=' .. tostring(tLZOrWZTeamData[M28Map.subrefTbWantBP]))
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function CheckDestroyedBuildingLocations()
     local sFunctionRef = 'CheckDestroyedBuildingLocations'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iLastEntryToRemove
     local aiBrain
@@ -22768,7 +22816,6 @@ function CheckDestroyedBuildingLocations()
             table.remove(tRecentlyDestroyedBuildings, iEntry)
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function DestroyedBuildingLocationMonitor()
@@ -22799,7 +22846,6 @@ end
 function GetBPToAssignToBuildingTML(tLZData, tLZTeamData, iPlateau, iLandZone, iTeam, bHaveLowMass)
     local sFunctionRef = 'GetBPToAssignToBuildingTML'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     local iBPWanted = 0
     if bDebugMessages == true then
         LOG(sFunctionRef .. ': TIme=' .. GetGameTimeSeconds() .. ' iPlateau=' .. iPlateau .. '; bHaveLowMass=' .. tostring(bHaveLowMass) .. '; Is core base=' .. tostring(tLZTeamData[M28Map.subrefLZbCoreBase]) .. '; is core expansion=' .. tostring(tLZTeamData[M28Map.subrefLZCoreExpansion]) .. '; iLandZone=' .. iLandZone)
@@ -22863,7 +22909,7 @@ function GetBPToAssignToBuildingTML(tLZData, tLZTeamData, iPlateau, iLandZone, i
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Fraction complete='..oUnit:GetFractionComplete()..'; Distance to midpoint='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tLZData[M28Map.subrefMidpoint])) end
                                             if oUnit:GetFractionComplete() >= 0.75 then
                                                 if bDontDoDistanceCheck or M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tLZData[M28Map.subrefMidpoint]) <= M28Building.iTMLMissileRange - 10 then
-                                                    if EntityCategoryContains(M28UnitInfo.refCategoryMex - categories.TECH1, oUnit.UnitId) then
+                                                    if EntityCategoryContains((_m28Cat and _m28Cat[109] or _m28InitCat and _m28InitCat()[109] or (M28UnitInfo.refCategoryMex - categories.TECH1)), oUnit.UnitId) then
                                                         iDecentTargetCount = iDecentTargetCount + 1
                                                     else iDecentTargetCount = iDecentTargetCount + oUnit:GetFractionComplete() *  (oUnit:GetBlueprint().BuildCostMass or 0) / 1200
                                                     end
@@ -22898,14 +22944,12 @@ function GetBPToAssignToBuildingTML(tLZData, tLZTeamData, iPlateau, iLandZone, i
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': end of code, iBPWanted='..iBPWanted) end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iBPWanted
 end
 
 function GetStartSearchPositionForEmergencyPD(tNearestEnemy, tLZMidpoint, iPlateau, iLandZone, tLZData, tLZTeamData, iExpectedPDTechLevel)
     local sFunctionRef = 'GetStartSearchPositionForEmergencyPD'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
 
@@ -23255,7 +23299,6 @@ function GetStartSearchPositionForEmergencyPD(tNearestEnemy, tLZMidpoint, iPlate
         M28Utilities.DrawLocation(tLZMidpoint, 2)
         M28Utilities.DrawLocation(tTargetLocation, 4)
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return tTargetLocation
 end
 
@@ -23263,7 +23306,6 @@ function GetMaxShieldSearchRangeForEngineer(oFirstEngineer, iCategoryWanted)
     --Sets max search range to ensure we dont go outside the max shield radius available to oFirstEngineer
     local sFunctionRef = 'GetMaxShieldSearchRangeForEngineer'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
                                             --GetBlueprintThatCanBuildOfCategory(aiBrain,               iCategoryCondition, oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
     local tsAvailableBlueprints = M28Factory.GetBlueprintThatCanBuildOfCategory(oFirstEngineer:GetAIBrain(), iCategoryWanted, oFirstEngineer)
     local iMaxSearchRange = 10 --Default in case something goes wrong
@@ -23272,7 +23314,6 @@ function GetMaxShieldSearchRangeForEngineer(oFirstEngineer, iCategoryWanted)
             iMaxSearchRange = math.max(iMaxSearchRange, (__blueprints[sShield].ShieldSize or 0) * 0.5)
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
     return iMaxSearchRange
 end
 
@@ -23280,14 +23321,13 @@ function ClearEngineersBuildingUnit(oEngineer, oJustBuilt, bClearEngineersBuildi
     --Note - oJustBuilt can also be a unit under construction (e.g. if we want to cancel construction and reclaim it)
     local sFunctionRef = 'ClearEngineersBuildingUnit'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Ignore logic if this was built as part of the gameendertemplate logic
     if not(oEngineer[M28Building.reftArtiTemplateRefs] or oJustBuilt[M28Building.reftArtiTemplateRefs]) and not(oEngineer[refiAssignedAction] == refActionSpecialShieldDefence) and not(oEngineer[refiAssignedAction] == refActionManageGameEnderTemplate) then
 
         local iAction = oEngineer[refiAssignedAction]
 
-        function ClearEngineerIfActionObseleteNow(oCurEngineer, bCalledViaRepairTracking)
+        local function ClearEngineerIfActionObseleteNow(oCurEngineer, bCalledViaRepairTracking)
             local bClearEngineer = false
             if M28UnitInfo.IsUnitValid(oCurEngineer) and not (oCurEngineer:IsUnitState('Reclaiming')) and not(oCurEngineer[M28UnitInfo.refbCampaignNeverPause]) then
                 --Does it have the same action, or alternatitvely is it trying to build something at this location that will now be blocked?
@@ -23353,14 +23393,12 @@ function ClearEngineersBuildingUnit(oEngineer, oJustBuilt, bClearEngineersBuildi
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function ClearEngineersWhoseTargetIsNowBlockedByUnitConstructionStarted(oEngineer, oConstruction)
     --Idea is to prevent scenarios where two units get queued orders for the same location - once construction is started for one, it wont be possible for the other
     local sFunctionRef = 'ClearEngineersWhoseTargetIsNowBlockedByUnitConstructionStarted'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iAction = oEngineer[refiAssignedAction]
     if tiActionOrder[iAction] == M28Orders.refiOrderIssueBuild then
@@ -23400,7 +23438,6 @@ function ClearEngineersWhoseTargetIsNowBlockedByUnitConstructionStarted(oEnginee
 
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 
 end
 
@@ -23408,7 +23445,6 @@ function ConsiderDestroyingLowTechEngineers(oJustBuilt)
     --Intended late game where lots of low tech engis in a core base
     local sFunctionRef = 'ConsiderDestroyingLowTechEngineers'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local aiBrain = oJustBuilt:GetAIBrain()
     local iCurEngineers = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer)
@@ -23423,11 +23459,11 @@ function ConsiderDestroyingLowTechEngineers(oJustBuilt)
                 tLZOrWZTeamData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone][M28Map.subrefLZTeamData][iTeam]
             end
             if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
-                local tT1AndT2EngineersInZone = EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer * categories.TECH1 + M28UnitInfo.refCategoryEngineer * categories.TECH2, tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                local tT1AndT2EngineersInZone = EntityCategoryFilterDown((_m28Cat and _m28Cat[159] or _m28InitCat and _m28InitCat()[159] or (M28UnitInfo.refCategoryEngineer * categories.TECH1 + M28UnitInfo.refCategoryEngineer * categories.TECH2)), tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                 if M28Utilities.IsTableEmpty(tT1AndT2EngineersInZone) == false then
                     local iT1AndT2EngineersInZone = table.getn(tT1AndT2EngineersInZone)
                     if iT1AndT2EngineersInZone >= 10 or (iCurEngineers >= 150 and iT1AndT2EngineersInZone >= 4) then
-                        local tT3EngineersInZone = EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer * categories.TECH3, tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                        local tT3EngineersInZone = EntityCategoryFilterDown((_m28Cat and _m28Cat[101] or _m28InitCat and _m28InitCat()[101] or (M28UnitInfo.refCategoryEngineer * categories.TECH3)), tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
 
                         if M28Utilities.IsTableEmpty(tT3EngineersInZone) == false then
                             local iT3EngineersInZone = table.getn(tT3EngineersInZone)
@@ -23436,7 +23472,7 @@ function ConsiderDestroyingLowTechEngineers(oJustBuilt)
                                 local iEngineersKilled = 0
                                 local tT1Engineers = EntityCategoryFilterDown(categories.TECH1, tT1AndT2EngineersInZone)
                                 local iT1Count = 0
-                                function KillEngineerIfSufficientlyIdle(oEngi)
+                                local function KillEngineerIfSufficientlyIdle(oEngi)
                                     if not (oEngi[refbPrimaryBuilder]) and not (oEngi:IsUnitState('Building')) and not (oEngi:IsUnitState('Reclaiming')) and not (oEngi:IsUnitState('Capturing')) and not (oEngi:IsUnitState('Repairing')) then
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Just given order to kill unit ' .. oEngi.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oEngi) .. ' as have oto many engis in this zone') end
                                         M28Orders.IssueTrackedKillUnit(oEngi)
@@ -23480,12 +23516,9 @@ function RecordUnitAsCaptureTarget(oUnit, bOptionalOnlyRecordIfSameUnitIdInCaptu
     --bOptionalOnlyRecordIfSameUnitIdInCaptureList - true if we only want to record oUnit if a unit with the same .UnitId is in the zone as a capture target - i.e. intended where a unit is captured that can be captured back
     local sFunctionRef = 'RecordUnitAsCaptureTarget'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     if M28Map.bIsCampaignMap and not(EntityCategoryContains(categories.MOBILE, oUnit.UnitId)) then
         while not(M28Map.bWaterZoneInitialCreation) do
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             WaitSeconds(1)
-            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
             if GetGameTimeSeconds() >= 10 then break end
         end
 
@@ -23529,14 +23562,12 @@ function RecordUnitAsCaptureTarget(oUnit, bOptionalOnlyRecordIfSameUnitIdInCaptu
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function CheckForSpecialCampaignCaptureTargets()
     --Called whenever we get a new objective or the map size changes, as a basic way of checking for extra objectives that dont use the normal objective function
     local sFunctionRef = 'CheckForSpecialCampaignCaptureTargets'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --FA M6 - check for control centre building
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': is ControlCentreBldg nil='..tostring(ScenarioInfo.ControlCenterBldg == nil)) end
@@ -23565,7 +23596,6 @@ function CheckForSpecialCampaignCaptureTargets()
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 
 end
 
@@ -23573,10 +23603,9 @@ function GetLocationToBuildWall(oEngineer, oJustBuilt, sWallBP)
     --Builds wall around nearby T1 PD (if there is any), subject to blacklist
     local sFunctionRef = 'GetLocationToBuildWall'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local oPDToSurround
-    if EntityCategoryContains(M28UnitInfo.refCategoryPD * categories.TECH1, oJustBuilt.UnitId) then
+    if EntityCategoryContains((_m28Cat and _m28Cat[59] or _m28InitCat and _m28InitCat()[59] or (M28UnitInfo.refCategoryPD * categories.TECH1)), oJustBuilt.UnitId) then
         if oJustBuilt:GetBlueprint().Physics.SkirtSizeX <= 1 then
             oPDToSurround = oJustBuilt
         end
@@ -23584,7 +23613,7 @@ function GetLocationToBuildWall(oEngineer, oJustBuilt, sWallBP)
         --Search nearby for T1 PD
         local tNearbyUnits = GetUnitsInRect(M28Utilities.GetRectAroundLocation(oJustBuilt:GetPosition(), 1.9))
         if M28Utilities.IsTableEmpty(tNearbyUnits) == false then
-            local tNearbyPD = EntityCategoryFilterDown(M28UnitInfo.refCategoryPD * categories.TECH1, tNearbyUnits)
+            local tNearbyPD = EntityCategoryFilterDown((_m28Cat and _m28Cat[59] or _m28InitCat and _m28InitCat()[59] or (M28UnitInfo.refCategoryPD * categories.TECH1)), tNearbyUnits)
             if M28Utilities.IsTableEmpty(tNearbyPD) == false then
                 local tSuitablePDSize = {}
                 for iUnit, oUnit in tNearbyPD do
@@ -23687,27 +23716,23 @@ function GetLocationToBuildWall(oEngineer, oJustBuilt, sWallBP)
                                 end
                             end
                             if not(tbDontBuildByXAndZ[iXAdjust][iZAdjust]) then
-                                M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                                 return tTargetLocation
                             end
                         end
                     --sometimes an area might appear to be on a cliff but could still fit a wall piece
                     elseif aiBrain:CanBuildStructureAt(sWallBP, tTargetLocation) then
-                        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
                         return tTargetLocation
                     end
                 end
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function ConsiderClearingEngineersForUnitJustDamagedOrDestroyed(oUnit, iOptionalEngineerActionLimitation)
     --E.g. intended for building emergency PD where we built too close to the frontline and it got destroyed so we dont send more engineeres to their death but try and build further back
     local sFunctionRef = 'ConsiderClearingEngineersForUnitJustDamagedOrDestroyed'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Is unit valid='..tostring(M28UnitInfo.IsUnitValid(oUnit))..'; Time='..GetGameTimeSeconds())
         if M28UnitInfo.IsUnitValid(oUnit) then
@@ -23749,7 +23774,6 @@ end
 function GiveOrderForEmergencyT2Arti(HaveActionToAssign, bHaveLowMass, bHaveLowPower, iPlateau, iLandZone, tLZData, tLZTeamData, iTeam)
     local sFunctionRef = 'GiveOrderForEmergencyT2Arti'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     --Only want to get for core base or minor zones iwth lots of mexes that have a positive mod distance
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iPlateau='..iPlateau..'; iLandZone='..iLandZone..'; Core base='..tostring(tLZTeamData[M28Map.subrefLZbCoreBase])..'; Mex count by tech='..repru(tLZTeamData[M28Map.subrefMexCountByTech])..'; Is team stalling mass='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass])..'; Is team stalling power='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])..'; Mod dist='..tLZTeamData[M28Map.refiModDistancePercent]..'; bHaveLowMass='..tostring(bHaveLowMass)..'; refbBaseInSafePosition='..tostring(tLZTeamData[M28Map.refbBaseInSafePosition] or false)..'; Time='..GetGameTimeSeconds()..'; Time of last T2 arti shot='..(tLZTeamData[M28Map.refiTimeOurT2ArtiLastFired] or 'nil')) end
     local bLegacyNonCoreEcoGate = tLZTeamData[M28Map.subrefMexCountByTech][3] >= 1 and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) and tLZTeamData[M28Map.refiModDistancePercent] > 0.05
@@ -24254,7 +24278,7 @@ function GiveOrderForEmergencyT2Arti(HaveActionToAssign, bHaveLowMass, bHaveLowP
                         local oFactoryToAssistInstead
                         local bEnemyHasFatboyOrMegalith = false
                         if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == false then
-                            local tFatboyOrMegalith = EntityCategoryFilterDown(M28UnitInfo.refCategoryFatboy + M28UnitInfo.refCategoryMegalith, M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals])
+                            local tFatboyOrMegalith = EntityCategoryFilterDown((_m28Cat and _m28Cat[160] or _m28InitCat and _m28InitCat()[160] or (M28UnitInfo.refCategoryFatboy + M28UnitInfo.refCategoryMegalith)), M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals])
                             if M28Utilities.IsTableEmpty(tFatboyOrMegalith) == false then
                                 for iFatboy, oFatboy in tFatboyOrMegalith do
                                     if M28UnitInfo.IsUnitValid(oFatboy) and oFatboy:GetFractionComplete() >= 0.75 then
@@ -24266,7 +24290,7 @@ function GiveOrderForEmergencyT2Arti(HaveActionToAssign, bHaveLowMass, bHaveLowP
                             if not(bEnemyHasFatboyOrMegalith) and ((tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] or 0) == 0 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] == 2) then
                                 --At high mass levels want to build t2 arti anyway instead of assisting a factory
                                 if bHaveLowMass or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 12 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] <= 16 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and (tLZTeamData[M28Map.subrefMexCountByTech][3] or 0) == 0)) then
-                                    local tLandHQs = EntityCategoryFilterDown(M28UnitInfo.refCategoryLandHQ - categories.TECH1, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                                    local tLandHQs = EntityCategoryFilterDown((_m28Cat and _m28Cat[161] or _m28InitCat and _m28InitCat()[161] or (M28UnitInfo.refCategoryLandHQ - categories.TECH1)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                                     if M28Utilities.IsTableEmpty(tLandHQs) == false then
                                         for iFactory, oFactory in tLandHQs do
                                             if not(oFactory[M28Factory.refiTimeSinceLastFailedToGetOrder]) or GetGameTimeSeconds() - oFactory[M28Factory.refiTimeSinceLastFailedToGetOrder] >= 10 then
@@ -24282,7 +24306,7 @@ function GiveOrderForEmergencyT2Arti(HaveActionToAssign, bHaveLowMass, bHaveLowP
                         end
                         if not(oFactoryToAssistInstead) and not(bEnemyHasFatboyOrMegalith) and iBestEnemyRange <= 80 then
                             --If we have t3 factory nearby then assist that
-                            local tLandFactories = EntityCategoryFilterDown(M28UnitInfo.refCategoryLandFactory * categories.TECH3, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                            local tLandFactories = EntityCategoryFilterDown((_m28Cat and _m28Cat[162] or _m28InitCat and _m28InitCat()[162] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                             if M28Utilities.IsTableEmpty(tLandFactories) == false then
                                 for iFactory, oFactory in tLandFactories do
                                     if not(oFactory[M28Factory.refiTimeSinceLastFailedToGetOrder]) or GetGameTimeSeconds() - oFactory[M28Factory.refiTimeSinceLastFailedToGetOrder] >= 10 then
@@ -24325,13 +24349,11 @@ function GiveOrderForEmergencyT2Arti(HaveActionToAssign, bHaveLowMass, bHaveLowP
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function ConsiderBuildingMassFabOrGateway(iTeam, iZone, tLZTeamData, HaveActionToAssign, bWantMorePower, iOptionalMassFabMod, bDontConsiderGateway)
     local sFunctionRef = 'ConsiderBuildingMassFabOrGateway'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --iOptionalMassFabMod - e.g. set to 2 to build double the normal number of mass fabs wanted
 
@@ -24341,7 +24363,7 @@ function ConsiderBuildingMassFabOrGateway(iTeam, iZone, tLZTeamData, HaveActionT
         if (M28Team.tTeamData[iTeam][M28Team.refiLowestUnitCapAdjustmentLevel] or 4) > 0 then
             local iExistingT3MassFabs = 0
             local iUnderConstructionT3MassFabs = 0
-            local tExistingMassFabs = EntityCategoryFilterDown(M28UnitInfo.refCategoryMassFab * categories.TECH3, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+            local tExistingMassFabs = EntityCategoryFilterDown((_m28Cat and _m28Cat[163] or _m28InitCat and _m28InitCat()[163] or (M28UnitInfo.refCategoryMassFab * categories.TECH3)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             if M28Utilities.IsTableEmpty( tExistingMassFabs) == false then
                 for iUnit, oUnit in tExistingMassFabs do
                     if oUnit:GetFractionComplete() < 1 then iUnderConstructionT3MassFabs = iUnderConstructionT3MassFabs + 1
@@ -24460,13 +24482,11 @@ function ConsiderBuildingMassFabOrGateway(iTeam, iZone, tLZTeamData, HaveActionT
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function CheckAndClearEngineersConstructingTargetUnit(oUnitBeingReclaimed, tLZTeamData, iPlateau, iLandZone)
     local sFunctionRef = 'CheckAndClearEngineersConstructingTargetUnit'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
     --Intended for if we have given engineers an order to reclaim a unit, although in theory could use for other things
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if there are any engineers building unit '..oUnitBeingReclaimed.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnitBeingReclaimed)..'; oUnitBeingReclaimed[refbDontIncludeAsPartCompleteBuildingForConstruction]='..tostring(oUnitBeingReclaimed[refbDontIncludeAsPartCompleteBuildingForConstruction] or false)..'; oUnitBeingReclaimed[refiLastClearedForReclaim]='..(oUnitBeingReclaimed[refiLastClearedForReclaim] or 'nil')) end
     if not(oUnitBeingReclaimed[refbDontIncludeAsPartCompleteBuildingForConstruction]) or GetGameTimeSeconds() - (oUnitBeingReclaimed[refiLastClearedForReclaim] or 0) >= 10 then
@@ -24505,13 +24525,11 @@ function CheckAndClearEngineersConstructingTargetUnit(oUnitBeingReclaimed, tLZTe
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function TrackEngineerWithHighReclaimOrder(oEngineer, oWreck, iMassAbortThreshold)
     local sFunctionRef = 'TrackEngineerWithHighReclaimOrder'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     --Flag that special micro is active so we dont get given other orders
     M28Micro.TrackTemporaryUnitMicro(oEngineer, 0)
@@ -24563,9 +24581,7 @@ function TrackEngineerWithHighReclaimOrder(oEngineer, oWreck, iMassAbortThreshol
                 end
             end
         end
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
         WaitTicks(M28Land.iTicksPerLandCycle)
-        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to recheck, Is engineer valid='..tostring(M28UnitInfo.IsUnitValid(oEngineer))..'; Reclaim='..(oWreck.MaxMassReclaim or 'nil')..'; oWreck.IsDestroyed==nil='..tostring(oWreck.IsDestroyed==nil)..'; Time='..GetGameTimeSeconds()) end
     end
     --Clear engi incase it is far away from the reclaim target
@@ -24577,13 +24593,11 @@ function TrackEngineerWithHighReclaimOrder(oEngineer, oWreck, iMassAbortThreshol
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished clearing commands and micro status from engineer, time='..GetGameTimeSeconds()) end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function HighValueReclaimOrder(iTeam, oWreck, tPosition)
     local sFunctionRef = 'HighValueReclaimOrder'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
     local iPlateauOrZero, iLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(tPosition)
     local iWreckMass = oWreck.MaxMassReclaim or 0
@@ -24691,14 +24705,12 @@ function HighValueReclaimOrder(iTeam, oWreck, tPosition)
             end
         end
     end
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
 function GetStartSearchPositionForTorpLauncherOrNilForDefault(tWZTeamData, tWZData, iWaterZone, iPond)
     --Returns nil if want to go with default logic
     local sFunctionRef = 'GetStartSearchPositionForTorpLauncherOrNilForDefault'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEngineer, sFunctionRef)
-    M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
 
     local tPreferredLocation
