@@ -16735,8 +16735,8 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
             local iCurZoneThreatThatOutrangesUs
             local iCurZoneThreatThatWeOutrange
             local iCurZoneThreatCap
-            function UpdateEnemyThreatsByRange(tCurLZTeamData)
                 iCurZoneThreatCap = (tCurLZTeamData[M28Map.subrefLZThreatAllyMobileDFTotal] or 0) + (tCurLZTeamData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
+            local function UpdateEnemyThreatsByRange(tCurLZTeamData)
                 if iCurZoneThreatCap > 0 then
                     iCurZoneThreatThatOutrangesUs = 0
                     iCurZoneThreatThatWeOutrange = 0

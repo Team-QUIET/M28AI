@@ -7258,7 +7258,7 @@ function ApplyEngiHuntingBomberLogic(oBomber, iAirSubteam, iTeam)
         end
 
         if tStartLZOrWZData then
-            function FilterToAvailableTargets(tPotentialTargets, iOptionalCategory) --COPY OF BELOW from managebombers, but with adj to ignore part-complete units
+            local function FilterToAvailableTargets(tPotentialTargets, iOptionalCategory) --COPY OF BELOW from managebombers, but with adj to ignore part-complete units
                 if M28Utilities.IsTableEmpty(tPotentialTargets) == false then
                     local bDontConsiderPlayableArea = not(M28Map.bIsCampaignMap)
                     for iUnit, oUnit in tPotentialTargets do
@@ -7564,7 +7564,7 @@ function ManageBombers(iTeam, iAirSubteam)
         end
     end
 
-    function FilterToAvailableTargets(tPotentialTargets, iOptionalCategory, bOptionalCheckNotAlreadyInEnemyTargets) --UPDATE USAGE IN SPECIAL BOMBER LOGIC IF CHANGING (and changes are relevant to engi hunter)
+    local function FilterToAvailableTargets(tPotentialTargets, iOptionalCategory, bOptionalCheckNotAlreadyInEnemyTargets) --UPDATE USAGE IN SPECIAL BOMBER LOGIC IF CHANGING (and changes are relevant to engi hunter)
         if M28Utilities.IsTableEmpty(tPotentialTargets) == false then
             local bDontConsiderPlayableArea = not(M28Map.bIsCampaignMap)
             local iOriginalEnemyTargetSize
@@ -9773,7 +9773,7 @@ function ManageGunships(iTeam, iAirSubteam)
                 end
             end
         end
-        function AddUnitToTargetsTable(oUnit, bNotCheckedValid)
+        local function AddUnitToTargetsTable(oUnit, bNotCheckedValid)
             if not(bNotCheckedValid) or (M28UnitInfo.IsUnitValid(oUnit) and not(oUnit:IsUnitState('Attached')) and not(M28UnitInfo.IsUnitUnderwater(oUnit))) then
                 table.insert(tEnemyGroundOrGunshipTargets, oUnit)
                 table.insert(tNewlyAddedEnemies, oUnit)
@@ -9782,7 +9782,7 @@ function ManageGunships(iTeam, iAirSubteam)
         local iZonesWithPotentialTargetsCount = 0
         local bHaveEnemyInCoreBase = false
         local bUseDefensively = false
-        function AddEnemyGroundUnitsToTargetsSubjectToAA(iPlateauOrZero, iLandOrWaterZone, iGunshipThreatFactorWanted, bCheckForAirAA, bOnlyIncludeIfMexToProtect, iGroundAAThresholdAdjust, bIgnoreMidpointPlayableCheck, bDetailedAACheckOverride)
+        local function AddEnemyGroundUnitsToTargetsSubjectToAA(iPlateauOrZero, iLandOrWaterZone, iGunshipThreatFactorWanted, bCheckForAirAA, bOnlyIncludeIfMexToProtect, iGroundAAThresholdAdjust, bIgnoreMidpointPlayableCheck, bDetailedAACheckOverride)
             --Campaign specific-  check this is within the playable area first
             tNewlyAddedEnemies = {}
             local iSpecificAirAAThreatLimit
@@ -9814,7 +9814,7 @@ function ManageGunships(iTeam, iAirSubteam)
 
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is midpoint in playable area='..tostring(M28Conditions.IsLocationInPlayableArea(tLZOrWZData[M28Map.subrefMidpoint]))..'; bIgnoreMidpointPlayableCheck='..tostring(bIgnoreMidpointPlayableCheck or false)..'; tLZOrWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA]='..(tLZOrWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 'nil')) end
             if not(M28Map.bIsCampaignMap) or ((bIgnoreMidpointPlayableCheck or (M28Conditions.IsLocationInPlayableArea(tLZOrWZData[M28Map.subrefMidpoint]))) and (bDontCheckForPacifism or not(M28Conditions.AdjacentToPacifistZone(iPlateauOrZero, iLandOrWaterZone)))) then
-                function IsHighValueZoneToProtect()
+                local function IsHighValueZoneToProtect()
                     if (tLZOrWZTeamData[M28Map.subrefLZSValue] or 0) >= 2000 or (tLZOrWZTeamData[M28Map.subrefMexCountByTech][2] or 0) > 0 or (tLZOrWZTeamData[M28Map.subrefMexCountByTech][3] or 0) > 0 then
                         return true
                     else
@@ -14660,7 +14660,7 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to look for targets for experimental bomber, iMaxEnemyAirAA='..iMaxEnemyAirAA..'; iDistToSupport='..M28Utilities.GetDistanceBetweenPositions(oBomber:GetPosition(), M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint])..'; HaveAirControl='..tostring(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl])..'; Far behind on air='..tostring(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir])..'; Enemy total AirAA='..M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat]..'; OurAirAA='..M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat]) end
                 local bHaveTargetWhereShotIsntBlocked = false
                 local bHaveTargetWhereShotIsBlocked = false
-                function AddEnemyGroundUnitsToTargetsSubjectToAA(iPlateauOrZero, iLandOrWaterZone, bCheckForAirAA)
+                local function AddEnemyGroundUnitsToTargetsSubjectToAA(iPlateauOrZero, iLandOrWaterZone, bCheckForAirAA)
                     if not(tiZonesByPlateauConsidered[iPlateauOrZero][iLandOrWaterZone]) then
                         if not(tiZonesByPlateauConsidered[iPlateauOrZero]) then tiZonesByPlateauConsidered[iPlateauOrZero] = {} end
                         tiZonesByPlateauConsidered[iPlateauOrZero][iLandOrWaterZone] = true
@@ -14818,7 +14818,7 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
 
                         local iCurBombDamage, iTargetSegmentX, iTargetSegmentZ
 
-                        function RemoveRecentBombTargets(tBombLZOrWZTeamData, iBombPlateauOrZero, iBombLandOrWaterZone)
+                        local function RemoveRecentBombTargets(tBombLZOrWZTeamData, iBombPlateauOrZero, iBombLandOrWaterZone)
                             local bDontCheckForShields = (tBombLZOrWZTeamData[M28Map.subrefThreatEnemyShield] or 0) > 2000
                             --Are we close to a recent bomb?
                             for _, tRecentTarget in tiRecentExpBomberTargets do

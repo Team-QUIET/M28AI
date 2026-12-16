@@ -7332,7 +7332,7 @@ function MoveStuckNavalUnitToNearbyZone(oUnit, iStartWaterZone)
         oUnit[M28UnitInfo.refiNavalPathingStuckCountByZone][iStartWaterZone] = (oUnit[M28UnitInfo.refiNavalPathingStuckCountByZone][iStartWaterZone] or 0) + 1
 
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to record unit as stuck in pond, refbUnitInStuckPondMass='..tostring(oUnit[M28UnitInfo.refbUnitInStuckPondMass] or false)..'; oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iStartWaterZone='..iStartWaterZone..'; oUnit[M28UnitInfo.refiNavalPathingStuckCountByZone][iStartWaterZone]='..(oUnit[M28UnitInfo.refiNavalPathingStuckCountByZone][iStartWaterZone] or 'nil')) end
-        function RecordStuckMassInPond()
+        local function RecordStuckMassInPond()
             oUnit[M28UnitInfo.refbUnitInStuckPondMass] = true
             local iPond = M28Map.tiPondByWaterZone[iStartWaterZone]
             if not(M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech][iPond]) then

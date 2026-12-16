@@ -2363,10 +2363,10 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                             local iPositionsConsideredThisTick = 0
                             local iAbortThreshold = 60000
 
-                            function GetNukeSegmentsFromPosition(tPosition)
+                            local function GetNukeSegmentsFromPosition(tPosition)
                                 return math.ceil(tPosition[1] / iNukeSegmentSize), math.ceil(tPosition[3] / iNukeSegmentSize)
                             end
-                            function RecordHaveConsideredNukeLocation(tPosition, bConsideredBestAOETarget)
+                            local function RecordHaveConsideredNukeLocation(tPosition, bConsideredBestAOETarget)
                                 iCurNukeSegmentX, iCurNukeSegmentZ = GetNukeSegmentsFromPosition(tPosition)
                                 if not(tiNukeSegmentsConsidered[iCurNukeSegmentX]) then tiNukeSegmentsConsidered[iCurNukeSegmentX] = {} end
                                 tiNukeSegmentsConsidered[iCurNukeSegmentX][iCurNukeSegmentZ] = true
@@ -2379,7 +2379,7 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                             end
 
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking nuke launch locations, is table empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subrefNukeLaunchLocations]))..'; Time of check='..GetGameTimeSeconds()) end
-                            function RefreshRecentlyNukedLocations()
+                            local function RefreshRecentlyNukedLocations()
                                 if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subrefNukeLaunchLocations]) == false and iMinDelayBetweenNukes > 0 then
                                     local iTimeSinceFired
                                     local iLoopCheck
@@ -2404,7 +2404,7 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
 
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tRecentlyNuked='..repru((tRecentlyNuked or {'nil'}))) end
 
-                            function HaventRecentlyNukedLocation(tLocation )--, bIgnoreIfCoveredBySMD) --bIgnoreIfCoveredBySMD - removed from v46 (previously would set to true if want to ignore the fact that we have recenlty nuked the target if it is covered by SMD (i.e. if there is SMD then we likely want to overwhelm the target hence want to fire multiple nukes at the same location)
+                            local function HaventRecentlyNukedLocation(tLocation )--, bIgnoreIfCoveredBySMD) --bIgnoreIfCoveredBySMD - removed from v46 (previously would set to true if want to ignore the fact that we have recenlty nuked the target if it is covered by SMD (i.e. if there is SMD then we likely want to overwhelm the target hence want to fire multiple nukes at the same location)
 
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of recently nuked locations empty='..tostring(M28Utilities.IsTableEmpty(tRecentlyNuked))..'; tLocation='..repru(tLocation)) end
                                 if M28Utilities.IsTableEmpty(tRecentlyNuked) then return true
@@ -2493,7 +2493,7 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                                     end
                                 end
                             end
-                            function ConsiderPotentialNukeLocation(tLocationToConsiderNuke, bOverrideCheckForSMD, iOptionalMobileOverrideFactor)
+                            local function ConsiderPotentialNukeLocation(tLocationToConsiderNuke, bOverrideCheckForSMD, iOptionalMobileOverrideFactor)
                                 iCurNukeSegmentX, iCurNukeSegmentZ = GetNukeSegmentsFromPosition(tLocationToConsiderNuke)
                                 if not(tiNukeSegmentsConsidered[iCurNukeSegmentX][iCurNukeSegmentZ]) then
                                     if HaventRecentlyNukedLocation(tLocationToConsiderNuke) then --, not(bOverrideCheckForSMD)) then
@@ -2548,7 +2548,7 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                                 end
                             end
 
-                            function ConsiderTableOfPotentialTargets(tEnemyUnitsOfInterest, bOverrideCheckForSMD, iOptionalMobileOverrideFactor)
+                            local function ConsiderTableOfPotentialTargets(tEnemyUnitsOfInterest, bOverrideCheckForSMD, iOptionalMobileOverrideFactor)
                                 if M28Utilities.IsTableEmpty(tEnemyUnitsOfInterest) == false then
                                     for iUnit, oUnit in tEnemyUnitsOfInterest do
                                         if M28UnitInfo.IsUnitValid(oUnit) then
@@ -2691,7 +2691,7 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                             end --Increased vs M27 as will only apuse if no target
 
 
-                            function ChangeTargetToClosestUnitToLauncher(tUnitsToConsider, iOptionalLeadingDistanceBaseAdjust)
+                            local function ChangeTargetToClosestUnitToLauncher(tUnitsToConsider, iOptionalLeadingDistanceBaseAdjust)
                                 local iClosestEnemyDist = 100000
                                 local oClosestEnemyUnit
                                 local iCurEnemyDist
@@ -3086,7 +3086,7 @@ function GetHighestNukeTargetValue(tLZOrWZData, tLZOrWZTeamData, iTeam)
             local iBestValue = 0
             local iCurValue
 
-            function GetZoneValue(iEnemyStructureMass, iEnemyCombatThreat)
+            local function GetZoneValue(iEnemyStructureMass, iEnemyCombatThreat)
                 return iEnemyStructureMass + iEnemyCombatThreat * 0.25
             end
             local tSMLPosition = tLZOrWZData[M28Map.subrefMidpoint]
@@ -3626,7 +3626,7 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
             --Now have the best 2 zones on an aggregate basis, get the best location for the arti target within these zones
             --Reduce value of shields against high damage and aoe targets
 
-            function GetBestUnitTargetAndValueInZone(iPlateauOrZero, iLZOrWZ, bStaticOnly)
+            local function GetBestUnitTargetAndValueInZone(iPlateauOrZero, iLZOrWZ, bStaticOnly)
                 local tAltLZOrWZData
                 local tAltLZOrWZTeamData
                 local iCurValue
@@ -4836,7 +4836,7 @@ function ConsiderManualT2ArtiTarget(oArti, oOptionalWeapon, iOptionalDelaySecond
             end
             local iCurTargetSegmentX, iCurTargetSegmentZ
             local bDontConsiderBlockedShots = M28Utilities.IsTableEmpty(oArti[reftbTerrainBlockedTargetsBySegment])
-            function UpdateClosestUnit(tUnits)
+            local function UpdateClosestUnit(tUnits)
                 for iUnit, oUnit in tUnits do
                     if not(oUnit.Dead) then
                         --Check unit is on land and not attached
@@ -5771,7 +5771,7 @@ function TMLBatteryMonitor(tLZTeamData, oLauncher)
         local iTimeToWaitInTicks
 
 
-        function GetPredictedPositionForMobileTarget(oTML, oClosestEnemy, bAlwaysReturnTarget, iAngleDif, iAngleToTarget)
+        local function GetPredictedPositionForMobileTarget(oTML, oClosestEnemy, bAlwaysReturnTarget, iAngleDif, iAngleToTarget)
             local iHeightDifference = oTML:GetPosition()[2] + 40 - oClosestEnemy:GetPosition()[2]
 
             local iHeightAdjustedDistToEnemy = math.sqrt(iHeightDifference * iHeightDifference + iClosestEnemy * iClosestEnemy)

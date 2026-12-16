@@ -6371,7 +6371,7 @@ function BackupUnitTowardsRallyIfAvailable(oUnit, tRallyPoint, iIslandPlateauOrP
             local iAngleActuallyMoving
 
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking whether to move directly backwards, iAngleToRally='..iAngleToRally..'; iMoveBackwardsAngle='..iMoveBackwardsAngle..'; iAngleDif='..iAngleDif..'; iMaxAngleDifference='..iMaxAngleDifference..' Approx Speed (X and Z velocity times 10) = '..M28UnitInfo.GetUnitSpeed(oUnit)) end
-            function CheckIfValidLocation()
+            local function CheckIfValidLocation()
                 if bAmphibiousAndUsingPlateauRef then
                     if NavUtils.GetLabel(M28Map.refPathingTypeHover, tPotentialMoveLocation) == iIslandPlateauOrPondRef then
                         bValidTowardsLocation = true
@@ -7909,7 +7909,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
         return oManualAttackTarget, bMoveTowardsTarget
     end
 
-    function RecordDFLandZoneTarget(iLandZoneTarget, iAttackType)
+    local function RecordDFLandZoneTarget(iLandZoneTarget, iAttackType)
         --Send nil value to clear previously recorded values
         local function NormaliseLandZoneTarget(vTarget)
             if type(vTarget) ~= 'table' then return vTarget end

@@ -3486,7 +3486,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
 
     local iEngisInZone
-    function GetEngiCountInZone()
+    local function GetEngiCountInZone()
         if not(iEngisInZone) then
             local tEngisInZone = EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             if M28Utilities.IsTableEmpty(tEngisInZone) then
@@ -3508,13 +3508,13 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
     if iFactoryTechLevel >= 2 then
         bHighMassAllowsEarlyHighTechEngineer = not(bHaveLowMass) and (iTeamAverageMassStored >= 0.75 or iTeamMassStored >= (iFactoryTechLevel == 2 and 600 or 1500) or (iTeamAverageMassStored >= 0.55 and iTeamNetMass > 0 and iTeamGrossMass >= (iFactoryTechLevel == 2 and 8 or 14)))
     end
-    function GetCurrentTechMobileUnitLifetimeCount()
+    local function GetCurrentTechMobileUnitLifetimeCount()
         if not(iCurrentTechMobileUnitLifetimeCount) then
             iCurrentTechMobileUnitLifetimeCount = M28Conditions.GetFactoryLifetimeCount(oFactory, categories.LAND * categories.MOBILE * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel) - M28UnitInfo.refCategoryEngineer) or 0
         end
         return iCurrentTechMobileUnitLifetimeCount
     end
-    function ShouldDelayGenericHighTechEngineer()
+    local function ShouldDelayGenericHighTechEngineer()
         local bDelay = iFactoryTechLevel >= 2 and not(bHighMassAllowsEarlyHighTechEngineer) and GetCurrentTechMobileUnitLifetimeCount() < iMinCurrentTechUnitsBeforeGenericEngineer
         if iFactoryTechLevel >= 2 and M28Diagnostics.ShouldLog('Factory', aiBrain:GetArmyIndex(), 'engineer:'..oFactory.EntityId) then
             M28Diagnostics.Record('Factory', aiBrain:GetArmyIndex(), 'engineer:'..oFactory.EntityId, bDelay and 'combat-before-engineer' or 'engineer-eligible',
@@ -9671,9 +9671,11 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                         --Do we have a decent number of engis in this zone already?
                         local bWantMoreEngisInstead = false
                         if tLZTeamData[M28Map.subrefTbWantBP] and not(bHaveLowMass) and aiBrain:GetEconomyStoredRatio('MASS') >= 0.2 then
+                            local tEngisInZone = EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
+                            local iEngisInAirZone = M28Utilities.IsTableEmpty(tEngisInZone) and 0 or table.getn(tEngisInZone)
                             bWantMoreEngisInstead = true
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Engis in zone='..GetEngiCountInZone()) end
-                            if GetEngiCountInZone() >= 8 then
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Engis in zone='..iEngisInAirZone) end
+                            if iEngisInAirZone >= 8 then
                                 bWantMoreEngisInstead = false
                             end
                         end
@@ -12556,7 +12558,7 @@ function GetBlueprintToBuildForMobileLandFactory(aiBrain, oFactory)
 
         --Build engineer if have unclaimed mexes in zone and no engineers
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] <= 10 and tLZTeamData[M28Map.subrefTbWantBP] and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefMexUnbuiltLocations]) == false and (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or GetEngiCountInZone() == 0) then
+        if tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] <= 10 and tLZTeamData[M28Map.subrefTbWantBP] and M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefMexUnbuiltLocations]) == false and (M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unclaimed mexes, will try and get engineer') end
             if ConsiderBuildingCategory(M28UnitInfo.refCategoryEngineer) then return sBPIDToBuild end
         end
