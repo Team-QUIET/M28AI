@@ -10,6 +10,54 @@ local M28Conditions = import('/mods/M28AI/lua/AI/M28Conditions.lua')
 local SUtils = import('/lua/AI/sorianutilities.lua')
 local SimSyncUtils = import('/mods/M28AI/lua/AI/LOUD/M28SimSyncUtils.lua')
 
+-- QUIET's strings_db omits campaign character-name include keys (e.g. Gari, Fletcher, QAI),
+-- which causes engine LOC() to emit WARN("missing localization key for include: ...") and
+-- display "[{unknown key: Gari}]: ...". Expand only missing {i ...} speaker keys locally
+-- while preserving full engine localization whenever the key exists in strings_db.
+local tFallbackChatSpeakerNames = {
+    Amalia = 'Amalia', Brackman = 'Brackman', Celene = 'Celene', Dostya = 'Dostya',
+    Fletcher = 'Fletcher', Gari = 'Gari', Graham = 'Graham', Hall = 'Hall',
+    Hex5 = 'Hex5', HQ = 'HQ', Kael = 'Kael', OumEoshi = 'Oum-Eoshi',
+    Princess = 'Princess', QAI = 'QAI', Rhiza = 'Rhiza', SethIavow = 'Seth-Iavow',
+    ShunUllevash = 'Shun-Ullevash', ThelUuthow = 'Thel-Uuthow',
+    Vendetta = 'Vendetta', ZanAishahesh = 'Zan-Aishahesh',
+}
+local tbLocIncludeKeyExists = {}
+local function ExpandMissingChatInclude(sIdent)
+    local bExists = tbLocIncludeKeyExists[sIdent]
+    if bExists == nil then
+        local fnBaseLoc = rawget(_G, 'LOC')
+        if fnBaseLoc then
+            bExists = (fnBaseLoc('<LOC '..sIdent..'>__M28_MISSING_LOC__') ~= '__M28_MISSING_LOC__')
+        else
+            bExists = false
+        end
+        tbLocIncludeKeyExists[sIdent] = bExists
+    end
+    if bExists then
+        return '{i '..sIdent..'}'
+    end
+    return tFallbackChatSpeakerNames[sIdent] or sIdent
+end
+local function ReplaceUnknownChatKey(sIdent)
+    return tFallbackChatSpeakerNames[sIdent] or sIdent
+end
+local function LOC(sText)
+    local fnBaseLoc = rawget(_G, 'LOC')
+    if type(sText) ~= 'string' then
+        return fnBaseLoc and fnBaseLoc(sText) or sText
+    end
+    local sPrepared = string.gsub(sText, '{i (%w+)}', ExpandMissingChatInclude)
+    if not fnBaseLoc then
+        return sPrepared
+    end
+    local sLocalized = fnBaseLoc(sPrepared)
+    if type(sLocalized) == 'string' and string.find(sLocalized, '{unknown key: ', 1, true) then
+        sLocalized = string.gsub(sLocalized, '{unknown key: (%w+)}', ReplaceUnknownChatKey)
+    end
+    return sLocalized
+end
+
 tiM28VoiceTauntByType = {} --[x] = string for the type of voice taunt (functionref), returns gametimeseconds it was last issued
 bConsideredSpecificMessage = false --set to true by any AI, e.g. for start of game messages (not implemented, see M27 for example implementation)
 bSentSpecificMessage = false
@@ -34,7 +82,7 @@ refiQAI = 12
 refiThelUuthow = 13
 refiOumEoshi = 14 --will also use SethIavow
 tiPersonalitiesByFaction = {} --Will be set by AssignAIPersonalityAndRating
-tsPersonalityNames = {[refiFletcher] = 'Fletcher', [refiHall] = 'Hall', [refiCelene] = 'Celene', [refiRhiza] = 'Rhiza', [refiVendetta] = 'Vendetta', [refiAmalia] = 'Amalisa', [refiKael] = 'Kael', [refiGari] = 'Gari', [refiDostya] = 'Dostya', [refiHex5]='Hex5', [refiBrackman] = 'Brackman', [refiQAI]='QAI', [refiThelUuthow]='ThelUuthow', [refiOumEoshi]='OumEoshi'}
+tsPersonalityNames = {[refiFletcher] = 'Fletcher', [refiHall] = 'Hall', [refiCelene] = 'Celene', [refiRhiza] = 'Rhiza', [refiVendetta] = 'Vendetta', [refiAmalia] = 'Amalia', [refiKael] = 'Kael', [refiGari] = 'Gari', [refiDostya] = 'Dostya', [refiHex5]='Hex5', [refiBrackman] = 'Brackman', [refiQAI]='QAI', [refiThelUuthow]='ThelUuthow', [refiOumEoshi]='OumEoshi'}
 
 --Against specific unit
 refbGivenUnitRelatedMessage = 'M28ChtUnitMs' --true if given unitspecific message involving this (used e.g. for ondamaged trigger for an experimental)
@@ -1234,7 +1282,7 @@ function SendStartOfGameMessage(oOrigBrain, iOptionalExtraDelayInSeconds, sOptio
                     for iTeam, bEnemy in tbEnemyTeams do
                         iEnemyTeamCount = iEnemyTeamCount + 1
                     end
-                    if iEnemyTeamCount == 1 or iEnemyHumans / iEnemyTeamCount > iAllyHumans + M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiActiveM28BrainCount] then
+                    if iEnemyTeamCount == 1 or (iEnemyTeamCount > 0 and iEnemyHumans / iEnemyTeamCount > iAllyHumans + (M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiActiveM28BrainCount] or 0)) then
                         if M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiActiveM28BrainCount] > 1 then
                             AddPotentialMessage('So, you didn\'t feel like you could take us on in an equal fight?')
                         else
@@ -2090,10 +2138,11 @@ function ConsiderQAIAboutToAttackMessage(oExperimental)
         local aiBrain = oExperimental:GetAIBrain()
         if aiBrain.M28AI and aiBrain[refiAssignedPersonality] == refiQAI then
             local iTeam = oExperimental:GetAIBrain().M28Team
-            while M28UnitInfo.IsUnitValid(oExperimental) and not(oExperimental[M28UnitInfo.refiTimeLastTriedRetreating]) and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) do
+            while M28UnitInfo.IsUnitValid(oExperimental) and not(aiBrain.M28IsDefeated) and not(aiBrain:IsDefeated()) and not(oExperimental[M28UnitInfo.refiTimeLastTriedRetreating]) and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) do
                 if oExperimental[M28UnitInfo.refiLastWeaponEvent] then
                     --We have fired a weapon, so decent chance we are close to enemies
                     SendMessage(aiBrain, 'AttackSoon', LOC('<LOC X02_M02_160_010>[{i QAI}]: It is time to end this. My primary attack force is moving into position.'), 10, 10000, false, true, 'X02_QAI_M02_04278', 'X02_VO', nil)
+                    break
                 end
                 WaitSeconds(1)
             end
@@ -2346,7 +2395,7 @@ function SendWarningWhenHaveVisualOnEnemy(aiBrain, oUnit)
                 --]]
 
 
-                while M28UnitInfo.IsUnitValid(oUnit) do
+                while M28UnitInfo.IsUnitValid(oUnit) and not(aiBrain.M28IsDefeated) and not(aiBrain:IsDefeated()) do
                     if M28UnitInfo.CanSeeUnit(aiBrain, oUnit, true) or oUnit[M28UnitInfo.refiLastWeaponEvent] then
                         --Send warning/marker
                         fnSendMessage()
