@@ -201,7 +201,7 @@ end
 ---@param distance number
 ---@return number
 function ToGridDistance(distance)
-    local sizeOfCell = NavGenerator.SizeOfCell()
+    local sizeOfCell = math.max(1, NavGenerator.SizeOfCell() or 1)
     return math.floor(distance / sizeOfCell) + 1
 end
 
@@ -1385,9 +1385,12 @@ function RetreatDirectionFrom(layer, origin, threat, distance)
     local tx = threat[1] - ox
     local tz = threat[3] - oz
 
-    local dt = 1 / MathSqrt(tx * tx + tz * tz)
-    tx = tx * dt
-    tz = tz * dt
+    local dThreat = MathSqrt(tx * tx + tz * tz)
+    if dThreat > 0 then
+        local dt = 1 / dThreat
+        tx = tx * dt
+        tz = tz * dt
+    end
 
     local lowest = 1000
     local result = positions[1]
@@ -1400,15 +1403,17 @@ function RetreatDirectionFrom(layer, origin, threat, distance)
         local dz = pz - oz
 
         local d = MathSqrt(dx * dx + dz * dz)
-        local di = 1 / d
+        if d > 0 then
+            local di = 1 / d
 
-        local nx = di * dx
-        local nz = di * dz
+            local nx = di * dx
+            local nz = di * dz
 
-        local radians = nx * tx + nz * tz
-        if radians < lowest then
-            lowest = radians
-            result = position
+            local radians = nx * tx + nz * tz
+            if radians < lowest then
+                lowest = radians
+                result = position
+            end
         end
     end
 
@@ -1421,6 +1426,7 @@ end
 ---@param destination Vector
 ---@return Vector?
 ---@return ('SystemError' | 'NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'OriginOutsideMap' | 'OriginUnpathable' | 'DestinationOutsideMap' | 'DestinationUnpathable' | 'Unpathable') | number
+-- @param distance : Scalar
 function DirectionTo(layer, origin, destination, distance)
     local path, count, length = PathTo(layer, origin, destination)
 
@@ -1445,7 +1451,7 @@ function DirectionTo(layer, origin, destination, distance)
         if toTravel > d then
             toTravel = toTravel - d
         else
-            local factor = toTravel / d
+            local factor = (d > 0) and (toTravel / d) or 0
             local px = (1 - factor) * curr[1] + (factor) * next[1]
             local pz = (1 - factor) * curr[3] + (factor) * next[3]
             return {

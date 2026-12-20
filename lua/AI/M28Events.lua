@@ -1310,7 +1310,7 @@ function OnEnhancementComplete(oUnit, sEnhancement)
             M28UnitInfo.UpdateUnitCombatMassRatingForUpgrades(oUnit)
             local iDFRangePreUpgrade = (oUnit[M28UnitInfo.refiDFRange] or 0)
             M28UnitInfo.RecordUnitRange(oUnit) --Refresh the range incase enhancement has increased anything
-            if (oUnit[M28UnitInfo.refiDFRange] or 0) > iDFRangePreUpgrade and oUnit[M28UnitInfo.refiDFRange] >= 30 and not(oUnit.Dead) and oUnit:GetAIBrain().M28AI then
+            if (oUnit[M28UnitInfo.refiDFRange] or 0) > iDFRangePreUpgrade and (oUnit[M28UnitInfo.refiDFRange] or 0) >= 30 and not(oUnit.Dead) and oUnit:GetAIBrain().M28AI then
                 M28Land.ConsiderPriorityLandScoutFlag(oUnit)
             end
             if (oUnit[M28UnitInfo.refiDFRange] or 0) > iDFRangePreUpgrade then
@@ -1725,7 +1725,7 @@ function OnDamaged(self, instigator) --This doesnt trigger when a shield bubble 
                         end
                     end
                     --General - if enemy has non-long range direct fire structure that hit an M28 unit, then check if it is in the same or adjacen tzone, so can record if it isnt
-                    if oUnitCausingDamage.GetPosition and EntityCategoryContains(M28UnitInfo.refCategoryStructure, oUnitCausingDamage.UnitId) and oUnitCausingDamage[M28UnitInfo.refiDFRange] and oUnitCausingDamage[M28UnitInfo.refiDFRange] < 100 and oUnitCausingDamage[M28UnitInfo.refiDFRange] > 0 and self.GetPosition then
+                    if oUnitCausingDamage and oUnitCausingDamage.GetPosition and EntityCategoryContains(M28UnitInfo.refCategoryStructure, oUnitCausingDamage.UnitId) and oUnitCausingDamage[M28UnitInfo.refiDFRange] and oUnitCausingDamage[M28UnitInfo.refiDFRange] < 100 and oUnitCausingDamage[M28UnitInfo.refiDFRange] > 0 and self.GetPosition then
                         if oUnitCausingDamage[M28UnitInfo.refiDFRange] < 60 or M28Utilities.GetDistanceBetweenPositions(oUnitCausingDamage:GetPosition(), self:GetPosition()) < 60 then
                             local iPDPlateauOrZero, iPDZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oUnitCausingDamage:GetPosition())
                             local iDamagedPlateauOrZero, iDamagedZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(self:GetPosition())
@@ -1994,14 +1994,14 @@ function OnWeaponFired(oWeapon)
                                 --function DelayChangeVariable(oVariableOwner, sVariableName, vVariableValue, iDelayInSeconds, sOptionalOwnerConditionRef, iMustBeLessThanThisTimeValue, iMustBeMoreThanThisTimeValue, vMustNotEqualThisValue)
                                 M28Utilities.DelayChangeVariable(oUnit, M28UnitInfo.refbLastShotBlocked, false, 20, M28UnitInfo.refiTimeOfLastCheck, GetGameTimeSeconds() + 0.01)
                                 --Increase shot blocked count if this is a longer ranged naval unit firing at a structure
-                                if oUnit[M28UnitInfo.refiCombatRange] > 50 and EntityCategoryContains(M28UnitInfo.refCategoryNavalSurface, oUnit.UnitId) and EntityCategoryContains(M28UnitInfo.refCategoryStructure, oTarget.UnitId) then
+                                if (oUnit[M28UnitInfo.refiCombatRange] or 0) > 50 and EntityCategoryContains(M28UnitInfo.refCategoryNavalSurface, oUnit.UnitId) and EntityCategoryContains(M28UnitInfo.refCategoryStructure, oTarget.UnitId) then
                                     oTarget[M28UnitInfo.refiTargetShotBlockedCount] = (oTarget[M28UnitInfo.refiTargetShotBlockedCount] or 0) + 1
                                 end
                                 --PD - consider manual control
                                 if EntityCategoryContains(M28UnitInfo.refCategoryPD, oUnit.UnitId) then
                                     ForkThread(M28Building.GetManualPDTarget, oUnit, oTarget)
                                 end
-                            elseif oUnit[M28UnitInfo.refiCombatRange] > 50 and EntityCategoryContains(M28UnitInfo.refCategoryNavalSurface, oUnit.UnitId) and EntityCategoryContains(M28UnitInfo.refCategoryStructure, oTarget.UnitId) then
+                            elseif (oUnit[M28UnitInfo.refiCombatRange] or 0) > 50 and EntityCategoryContains(M28UnitInfo.refCategoryNavalSurface, oUnit.UnitId) and EntityCategoryContains(M28UnitInfo.refCategoryStructure, oTarget.UnitId) then
                                 oTarget[M28UnitInfo.refiTargetShotBlockedCount] = 0
                             end
                         end
@@ -2495,7 +2495,7 @@ function OnConstructionStarted(oEngineer, oConstruction, sOrder)
                                 local bHaveExperimentalForThisLandZone, iOtherLandZonesWithExperimental, iMassToComplete = M28Engineer.GetExperimentalsBeingBuiltInThisAndOtherLandZones(iTeam, iPlateau, iLandZone, true, iSearchRange, iSearchCategory)
                                 if iMassToComplete >= math.max(17500, M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] * 1.3) then
                                     --Estimate how long it will take to complete if we manage to spend 40% of gross mass on existing experimentals
-                                    if (iMassToComplete - M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored]) / M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] * 0.4 > 40 then
+                                    if (iMassToComplete - M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored]) / math.max(0.01, M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]) * 0.4 > 40 then
                                         bCancelBuilding = true
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to cancel construction that we just started, iMassToComplete='..iMassToComplete..'; Mass stored='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored]..'; Gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]) end
                                     end
@@ -3434,7 +3434,7 @@ function OnConstructed(oEngineer, oJustBuilt)
 
                     --Unit cap - refresh if are within 25 of the cap since it isnt accurate if have current units
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will call function to refresh unit cap if we are close, is oJustBuilt valid='..tostring(M28UnitInfo.IsUnitValid(oJustBuilt))..'; Close to unit cap='..tostring(aiBrain[M28Overseer.refbCloseToUnitCap] or false)..'; Expected remaining cap='..(aiBrain[M28Overseer.refiExpectedRemainingCap] or 'nil')) end
-                    if M28UnitInfo.IsUnitValid(oJustBuilt) and aiBrain[M28Overseer.refbCloseToUnitCap] and aiBrain[M28Overseer.refiExpectedRemainingCap] <= 25 then
+                    if M28UnitInfo.IsUnitValid(oJustBuilt) and aiBrain[M28Overseer.refbCloseToUnitCap] and (aiBrain[M28Overseer.refiExpectedRemainingCap] or 0) <= 25 then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will check unit cap, time='..GetGameTimeSeconds()) end
                         M28Overseer.CheckUnitCap(aiBrain)
                     end
@@ -4033,7 +4033,7 @@ function OnCreate(oUnit, bIgnoreMapSetup)
                         end
 
                         --Land scout special logic for M28AI units - consider making a combat land scout
-                        if oUnit[M28UnitInfo.refiCombatRange] >= 26 and oUnit:GetAIBrain()[M28Overseer.refiCombatLandScoutThreshold] > 0 and EntityCategoryContains(M28UnitInfo.refCategoryLandScout, oUnit.UnitId) and M28UnitInfo.GetUnitLifetimeCount(oUnit) <= oUnit:GetAIBrain()[M28Overseer.refiCombatLandScoutThreshold]  then
+                        if (oUnit[M28UnitInfo.refiCombatRange] or 0) >= 26 and (oUnit:GetAIBrain()[M28Overseer.refiCombatLandScoutThreshold] or 0) > 0 and EntityCategoryContains(M28UnitInfo.refCategoryLandScout, oUnit.UnitId) and M28UnitInfo.GetUnitLifetimeCount(oUnit) <= (oUnit:GetAIBrain()[M28Overseer.refiCombatLandScoutThreshold] or 0)  then
                             local aiBrain = oUnit:GetAIBrain()
                             if aiBrain[M28Economy.refiOurHighestFactoryTechLevel] >= 2 or M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiHighestEnemyGroundTech] >= 2 then
                                 aiBrain[M28Overseer.refiCombatLandScoutThreshold] = 0
@@ -4135,7 +4135,7 @@ function OnCreate(oUnit, bIgnoreMapSetup)
                                     ForkThread(M28Map.RecordClosestAllyAndEnemyBaseForEachLandZone, iTeam, true)
                                 end
                                 --Either way do a check, in case we didnt update to ignore the brain
-                                if tLZTeamData[M28Map.subrefLZSValue] >= (tLZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0) and (tLZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0) <= 1000 and tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] >= 500 and tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] < math.min(200, tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] * 0.1) then
+                                if tLZTeamData[M28Map.subrefLZSValue] >= (tLZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0) and (tLZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0) <= 1000 and (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) >= 500 and tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] < math.min(200, (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) * 0.1) then
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy still has some buildings, so will do a delayed check if we want to update nearest base and iTicksPerLandCycle is relatively high, iTicksPerLandCycle='..M28Land.iTicksPerLandCycle) end
                                     ForkThread(M28Map.DelayedConsiderationOfWhetherToIgnoreEnemyBase, tLZData, tLZTeamData, iTeam, iMexPlateau, iMexZone, 30)
                                 end
@@ -4795,7 +4795,7 @@ function OnMissileIntercepted(oLauncher, target, oTMD, position, oProjectile)
                     end
                 end
                 --sometimes the launcher is receiving its orders from an adjacent zone, so want that adjacnet zone's combat logic to recognise this when deciding whether to syncrhonise shots
-                if oLauncher.M28AI and oLauncher[M28Land.refiCurrentAssignmentPlateauAndLZ][2] and not( oLauncher[M28Land.refiCurrentAssignmentPlateauAndLZ][2] == iLandZone and oLauncher[M28Land.refiCurrentAssignmentPlateauAndLZ][1] == iPlateau) and not( oLauncher[M28Land.refiCurrentAssignmentPlateauAndLZ][2] == iTMDLandZone and oLauncher[M28Land.refiCurrentAssignmentPlateauAndLZ][1] == iTMDPlateau) then
+                if oLauncher.M28AI and oLauncher[M28Land.refiCurrentAssignmentPlateauAndLZ] and oLauncher[M28Land.refiCurrentAssignmentPlateauAndLZ][2] and not( oLauncher[M28Land.refiCurrentAssignmentPlateauAndLZ][2] == iLandZone and oLauncher[M28Land.refiCurrentAssignmentPlateauAndLZ][1] == iPlateau) and not( oLauncher[M28Land.refiCurrentAssignmentPlateauAndLZ][2] == iTMDLandZone and oLauncher[M28Land.refiCurrentAssignmentPlateauAndLZ][1] == iTMDPlateau) then
                     local tAssignedLZTeamData = M28Map.tAllPlateaus[oLauncher[M28Land.refiCurrentAssignmentPlateauAndLZ][1]][M28Map.subrefPlateauLandZones][oLauncher[M28Land.refiCurrentAssignmentPlateauAndLZ][2]][M28Map.subrefLZTeamData][iLauncherTeam]
                     tAssignedLZTeamData[M28Map.subrefiTimeOfMMLFiringNearTMDOrShield] = GetGameTimeSeconds()
                 end

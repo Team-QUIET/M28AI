@@ -643,8 +643,8 @@ function ConsiderDodgingShot(oUnit, oWeapon)
                         bOnlyDodgeIfNotMoving = true
                     end
                 end
-                local iShotSpeed = oWeaponBP.MuzzleVelocity
-                if (iShotSpeed or 0) > 0 then --laser is 0
+                local iShotSpeed = oWeaponBP.MuzzleVelocity or 0
+                if iShotSpeed > 0 then --laser is 0
                     local iTimeUntilImpact = iDistToTarget / iShotSpeed
                     local bCancelDodge = false
                     local iHoverMaxTimeToRun
@@ -684,7 +684,8 @@ function ConsiderDodgingShot(oUnit, oWeapon)
                             end
 
                             --Does the shot do enough damage that we want to try and dodge it? (experimentals - consider high damage shots like ythotha ball)
-                            if not(bCancelDodge) and ((oTarget[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oTarget)) < 12500 or oWeaponBP.Damage >= 3000) and (oWeaponBP.Damage / oTarget:GetHealth() >= 0.01 or (EntityCategoryContains(categories.COMMAND, oTarget.UnitId) and ((oWeaponBP.WeaponCategory == 'Artillery' and EntityCategoryContains((_m28Cat and _m28Cat[8] or _m28InitCat and _m28InitCat()[8] or (categories.INDIRECTFIRE - categories.TECH3)), oUnit.UnitId) and (oWeaponBP.Damage / oTarget:GetHealth() >= 0.0035)) or (oWeaponBP.WeaponCategory == 'Missile' and EntityCategoryContains((_m28Cat and _m28Cat[8] or _m28InitCat and _m28InitCat()[8] or (categories.INDIRECTFIRE - categories.TECH3)), oUnit.UnitId) and (oWeaponBP.Damage / oTarget:GetHealth() >= 0.006))))) then
+                            local iTargetHealth = math.max(1, oTarget:GetHealth())
+                            if not(bCancelDodge) and ((oTarget[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oTarget)) < 12500 or oWeaponBP.Damage >= 3000) and (oWeaponBP.Damage / iTargetHealth >= 0.01 or (EntityCategoryContains(categories.COMMAND, oTarget.UnitId) and ((oWeaponBP.WeaponCategory == 'Artillery' and EntityCategoryContains((_m28Cat and _m28Cat[8] or _m28InitCat and _m28InitCat()[8] or (categories.INDIRECTFIRE - categories.TECH3)), oUnit.UnitId) and (oWeaponBP.Damage / iTargetHealth >= 0.0035)) or (oWeaponBP.WeaponCategory == 'Missile' and EntityCategoryContains((_m28Cat and _m28Cat[8] or _m28InitCat and _m28InitCat()[8] or (categories.INDIRECTFIRE - categories.TECH3)), oUnit.UnitId) and (oWeaponBP.Damage / iTargetHealth >= 0.006))))) then
                                 --Dont bother dodging if missile attack and we are moving away from it
                                 if bOnlyDodgeIfNotMoving then
                                     local tTargetOrders = oTarget[M28Orders.reftiLastOrders]
@@ -758,7 +759,7 @@ function ConsiderDodgingShot(oUnit, oWeapon)
                                                 end
                                                 if not(bCancelDodge) and not(oTarget[M28UnitInfo.refbCanKite]) then
                                                     --Special case - if dealing with say a GC that is trying to dodge a shot from a ythotha, then get its facing to that unit, and dont dodge if angle dif is so large that it would likely cause it to stop firing at the unit if it was to dodge
-                                                    if oTarget.UnitId == 'ual0401' and oUnit.UnitId and M28Utilities.GetDistanceBetweenPositions(oTarget:GetPosition(), oUnit:GetPosition()) <= oTarget[M28UnitInfo.refiDFRange] then
+                                                    if oTarget.UnitId == 'ual0401' and oUnit.UnitId and M28Utilities.GetDistanceBetweenPositions(oTarget:GetPosition(), oUnit:GetPosition()) <= (oTarget[M28UnitInfo.refiDFRange] or 0) then
                                                         local iCurFacingAngle = M28UnitInfo.GetUnitFacingAngle(oTarget)
                                                         local iAngleToAttacker = M28Utilities.GetAngleFromAToB(oTarget:GetPosition(), oUnit:GetPosition())
                                                         local iAngleDif = M28Utilities.GetAngleDifference(iCurFacingAngle, iAngleToAttacker)
@@ -836,7 +837,7 @@ function DodgeShot(oTarget, oOptionalWeapon, oAttacker, iTimeToDodge)
     elseif EntityCategoryContains((_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryIndirect - categories.EXPERIMENTAL)), oTarget.UnitId) then
         local tLZOrWZData, tLZOrWZTeamData = M28Map.GetLandOrWaterZoneData(oTarget:GetPosition(), true, oTarget:GetAIBrain().M28Team)
         if tLZOrWZTeamData then tCurDestination = {tLZOrWZTeamData[M28Map.reftClosestFriendlyBase][1], tLZOrWZTeamData[M28Map.reftClosestFriendlyBase][2], tLZOrWZTeamData[M28Map.reftClosestFriendlyBase][3]} end
-    elseif oTarget[M28Orders.refiOrderCount] > 0 then
+    elseif (oTarget[M28Orders.refiOrderCount] or 0) > 0 then
         if oTarget[M28Orders.reftMoveDestinationIgnoredDueToMicro] then tCurDestination = {oTarget[M28Orders.reftMoveDestinationIgnoredDueToMicro][1], oTarget[M28Orders.reftMoveDestinationIgnoredDueToMicro][2], oTarget[M28Orders.reftMoveDestinationIgnoredDueToMicro][3]}
         else
             local tLastOrder = oTarget[M28Orders.reftiLastOrders][oTarget[M28Orders.refiOrderCount]]
@@ -1060,7 +1061,7 @@ function ForkedResetMicroFlag(oUnit, iTicksToWait, sOptionalAdditionalTrackingVa
     if M28UnitInfo.IsUnitValid(oUnit) then
 
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if micro flag can be reset to false for unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' at time='..GetGameTimeSeconds()..'; Time to reset flag='..(oUnit[M28UnitInfo.refiGameTimeToResetMicroActive] or 'nil')..'; oUnit[M28UnitInfo.refbSpecialMicroActive] before reset='..tostring(oUnit[M28UnitInfo.refbSpecialMicroActive] or false)) end
-        if GetGameTimeSeconds() + 0.02 > oUnit[M28UnitInfo.refiGameTimeToResetMicroActive] or not(oUnit[M28UnitInfo.refbSpecialMicroActive]) then
+        if GetGameTimeSeconds() + 0.02 > (oUnit[M28UnitInfo.refiGameTimeToResetMicroActive] or 0) or not(oUnit[M28UnitInfo.refbSpecialMicroActive]) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have reset flag') end
             oUnit[refbMicroResetChecker] = nil
             oUnit[M28UnitInfo.refbSpecialMicroActive] = false
@@ -1073,7 +1074,7 @@ function ForkedResetMicroFlag(oUnit, iTicksToWait, sOptionalAdditionalTrackingVa
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try waiting one more cycle to see if we need to reset the flag unless already got an active reset checker, MicroResetChecker='..tostring(oUnit[refbMicroResetChecker] or false)) end
             if not(oUnit[refbMicroResetChecker]) or bCalledFromResetChecker then
                 oUnit[refbMicroResetChecker] = true
-                ForkThread(ForkedResetMicroFlag,oUnit, math.ceil(math.max(oUnit[M28UnitInfo.refiGameTimeToResetMicroActive] - GetGameTimeSeconds() - 0.01, 0.2) * 10), sOptionalAdditionalTrackingVar, true)
+                ForkThread(ForkedResetMicroFlag,oUnit, math.ceil(math.max((oUnit[M28UnitInfo.refiGameTimeToResetMicroActive] or 0) - GetGameTimeSeconds() - 0.01, 0.2) * 10), sOptionalAdditionalTrackingVar, true)
             end
         end
     end
@@ -1094,7 +1095,7 @@ function ForkedMoveInCircle(oUnit, iTimeToRun, bDontTreatAsMicroAction, bDontCle
         local iAngleMaxSingleAdj = 20 --pre v101 was 120; see v101 devlog for testing that did; in 2 scenarios 20 degrees performed the best, although I suspect given the variance that in some scenarios it could be worse
         local iTicksBetweenOrders = (iTickWaitOverride or 1) --prev 4 (pre the change to readjust move orders instead of clearing I think)
 
-        if iDistanceAwayToMove > oUnit:GetBlueprint().Physics.MaxSpeed * 1.5 then
+        if iDistanceAwayToMove > 0 and iDistanceAwayToMove > oUnit:GetBlueprint().Physics.MaxSpeed * 1.5 then
             iAngleMaxSingleAdj = math.max(25, iAngleMaxSingleAdj * 2.5 / iDistanceAwayToMove)
         end
 
@@ -1183,8 +1184,9 @@ function GetOverchargeTarget(tLZData, aiBrain, oUnitWithOvercharge, bOnlyConside
                     if not(oUnit == oTargetUnit) and iDistToTargetUnit > oUnit[reftiDistFromACUToUnit][aiBrain:GetArmyIndex()] then
                         iCurAngleDif = iAngleToTargetUnit - oUnit[reftiAngleFromACUToUnit][aiBrain:GetArmyIndex()]
                         if iCurAngleDif < 0 then iCurAngleDif = iCurAngleDif + 360 end
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' will block a shot from the ACU to the target '..oTargetUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTargetUnit)..'; iCurAngleDif='..iCurAngleDif..'; 180 / iDistToTargetUnit='..180 / iDistToTargetUnit..'; oUnit[reftiAngleFromACUToUnit][aiBrain:GetArmyIndex()]='..oUnit[reftiAngleFromACUToUnit][aiBrain:GetArmyIndex()]..'; oUnit[reftiDistFromACUToUnit]='..oUnit[reftiDistFromACUToUnit][aiBrain:GetArmyIndex()]..'; angle from ACU to unit='..oUnit[reftiAngleFromACUToUnit][aiBrain:GetArmyIndex()]) end
-                        if iCurAngleDif <= math.max(8, 180 / iDistToTargetUnit) then
+                        local iSafeDistToTarget = math.max(0.1, iDistToTargetUnit)
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' will block a shot from the ACU to the target '..oTargetUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTargetUnit)..'; iCurAngleDif='..iCurAngleDif..'; 180 / iDistToTargetUnit='..180 / iSafeDistToTarget..'; oUnit[reftiAngleFromACUToUnit][aiBrain:GetArmyIndex()]='..oUnit[reftiAngleFromACUToUnit][aiBrain:GetArmyIndex()]..'; oUnit[reftiDistFromACUToUnit]='..oUnit[reftiDistFromACUToUnit][aiBrain:GetArmyIndex()]..'; angle from ACU to unit='..oUnit[reftiAngleFromACUToUnit][aiBrain:GetArmyIndex()]) end
+                        if iCurAngleDif <= math.max(8, 180 / iSafeDistToTarget) then
                             return true
                         end
                     end
@@ -1210,7 +1212,7 @@ function GetOverchargeTarget(tLZData, aiBrain, oUnitWithOvercharge, bOnlyConside
             local iOverchargeArea = 2.5
 
             --Consider flagging to only target high value targets if we have big gun upgrade
-            if oUnitWithOvercharge[M28ACU.refiUpgradeCount] >= 2 and not(oUnitWithOvercharge[M28ACU.refbOnlyOverchargeHighValueTargets]) and (oUnitWithOvercharge:HasEnhancement('MicrowaveLaserGenerator') or oUnitWithOvercharge:HasEnhancement('BlastAttack')) then
+            if (oUnitWithOvercharge[M28ACU.refiUpgradeCount] or 0) >= 2 and not(oUnitWithOvercharge[M28ACU.refbOnlyOverchargeHighValueTargets]) and (oUnitWithOvercharge:HasEnhancement('MicrowaveLaserGenerator') or oUnitWithOvercharge:HasEnhancement('BlastAttack')) then
                 oUnitWithOvercharge[M28ACU.refbOnlyOverchargeHighValueTargets] = true
             end
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..' FInished considering if want to set to only OC high value targets due to big gun, oUnitWithOvercharge[M28ACU.refbOnlyOverchargeHighValueTargets]='..tostring(oUnitWithOvercharge[M28ACU.refbOnlyOverchargeHighValueTargets] or false)..'; Upgrade count='..(oUnitWithOvercharge[M28ACU.refiUpgradeCount] or 'nil')..'; Unit has laser or splash='..tostring((oUnitWithOvercharge:HasEnhancement('MicrowaveLaserGenerator') or oUnitWithOvercharge:HasEnhancement('BlastAttack')))) end
@@ -1246,7 +1248,8 @@ function GetOverchargeTarget(tLZData, aiBrain, oUnitWithOvercharge, bOnlyConside
                 local tEnemyUnits = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[15] or _m28InitCat and _m28InitCat()[15] or (M28UnitInfo.refCategoryMobileLand - categories.COMMAND + M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryAllNavy)), tUnitPosition, iACURange, 'Enemy')
 
                 local iMostMassDamage = 0
-                local oMostMassDamage, iKillsExpected
+                local oMostMassDamage
+                local iKillsExpected = 0
                 local iMaxOverchargeDamage = (aiBrain:GetEconomyStored('ENERGY') * 0.9) * 0.25
                 local iCurDamageDealt, iCurKillsExpected
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consider enemy mobile units and PD within 2 of the ACU max range; is the table empty='..tostring(M28Utilities.IsTableEmpty(tEnemyUnits))) end
@@ -1847,7 +1850,7 @@ function MegalithRetreatMicro(oUnit, tRallyPoint, tClosestFriendlyBase, oClosest
         if M28Utilities.GetAngleDifference(iAngleToRally, iAngleIfMoving) <= 60 or M28Utilities.GetAngleDifference(iAngleToClosestBase, iAngleIfMoving) <= 60 then
             --Do we have an enemy in our range that we are near facing?
             local iMaxAngleDif
-            if GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or 0) <= oUnit[M28UnitInfo.refiTimeBetweenDFShots] then
+            if GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or 0) <= (oUnit[M28UnitInfo.refiTimeBetweenDFShots] or 0) then
                 iMaxAngleDif = 40
             else
                 iMaxAngleDif = 30
@@ -1948,7 +1951,7 @@ function MonkeylordRetreatMicro(oUnit, tRallyPoint, tClosestFriendlyBase, oClose
             end
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAngleToRallyOrBase='..(iAngleToRallyOrBase or 'nil')..'; iAngleDifToRallyOrBase='..(iAngleDifToRallyOrBase or 'nil')..'; iAngleIfMoving='..iAngleIfMoving..'; tRallyOrBaseToGoTo='..repru(tRallyOrBaseToGoTo)..'; oUnit:GetPosition()='..repru(oUnit:GetPosition())..'; Time='..GetGameTimeSeconds()) end
-        if tRallyOrBaseToGoTo then
+        if tRallyOrBaseToGoTo and iAngleToRallyOrBase then
             --Do we have an enemy in our range that we are near facing?
             local iMaxAngleDif
             if GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or 0) <= 1 then --incase we dont have proper time betweenshots due to laser and bolters being dif
@@ -2148,7 +2151,7 @@ function MonitorNukeTargetForNukeWeHaveIntelOf(oProjectile, oLauncher, iTeam, bE
             ForkThread(import('/mods/M28AI/lua/AI/M28Building.lua').RecordNukeTarget, iTeam, tTarget)
             local iSearchArea = math.min((oProjectile.OuterRing.Radius or 50), math.max(56, (oProjectile.InnerRing.Radius or 35) + 15)) + 4
             local iCategoriesToSearch = (_m28Cat and _m28Cat[22] or _m28InitCat and _m28InitCat()[22] or (M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryMobileLand * categories.TECH3 + M28UnitInfo.refCategoryAllNavy * categories.MOBILE - categories.TECH1 + categories.COMMAND + categories.SUBCOMMANDER))
-            local iSpeed = (oProjectile.Blueprint.Physics.MaxSpeed or 10)
+            local iSpeed = math.max(1, oProjectile.Blueprint.Physics.MaxSpeed or 10)
             local iDistToTarget = M28Utilities.GetDistanceBetweenPositions(tTarget, oProjectile:GetPosition())
             local iTimeToTarget = iDistToTarget / iSpeed
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iSpeed='..iSpeed..'; iDistToTarget='..iDistToTarget..'; iTimeToTarget='..iTimeToTarget..'; iSearchArea='..iSearchArea..'; Excess time='..(iTimeToTarget - iSearchArea / 2)*10) end
@@ -2239,7 +2242,7 @@ function T1OrT3HoverBombTarget(oBomber, oTarget, bDontAdjustMicroFlag, bContinue
             TrackTemporaryUnitMicro(oBomber, iMaxMicroTime)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will track temporary unit micro for '..iMaxMicroTime..' or until this logic ends') end
         end --60s is redundancy
-        local iMaxTimeBetweenShotsWanted = oBomber[M28UnitInfo.refiTimeBetweenBombs]
+        local iMaxTimeBetweenShotsWanted = (oBomber[M28UnitInfo.refiTimeBetweenBombs] or 5)
         local iCurAngleToTarget, iCurFacingAngle, iReorderDist, iCurDistToTarget, bTurnClockwise, iDistToMoveTowardsTarget, bManualAttack, iAngleToMove, tMoveViaPoint
         local iHalfDistThreshold = (oBomber[M28UnitInfo.refiBomberRange] or 40) * 0.5
         local iQuarterDistThreshold = (oBomber[M28UnitInfo.refiBomberRange] or 40) * 0.25
@@ -2361,7 +2364,7 @@ function T1OrT3HoverBombTarget(oBomber, oTarget, bDontAdjustMicroFlag, bContinue
                     end
                 else
                     --Facing the right direction but unable to fire, so move closer
-                    if iCurDistToTarget > oBomber[M28UnitInfo.refiBomberRange] + 5 then
+                    if iCurDistToTarget > (oBomber[M28UnitInfo.refiBomberRange] or 40) + 5 then
                         bManualAttack = true
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy at right angle, and outside bomber range, so will do manual attack') end
                     elseif iCurDistToTarget < iHalfDistThreshold then
@@ -2431,7 +2434,7 @@ function ConsiderAllInLandPushOnACU(aiBrain, oACU)
                             local toNearbyEnemies = {}
                             if ((tACULZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil and next(tACULZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil) then
                                 for iEnemy, oEnemy in tACULZTeamData[M28Map.reftoNearestDFEnemies] do
-                                    if not(oEnemy.Dead) and oEnemy[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2] == iACULandZone and M28Utilities.GetDistanceBetweenPositions(oEnemy:GetPosition(), oACU:GetPosition()) - oEnemy[M28UnitInfo.refiDFRange] <= 60 then
+                                    if not(oEnemy.Dead) and oEnemy[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2] == iACULandZone and M28Utilities.GetDistanceBetweenPositions(oEnemy:GetPosition(), oACU:GetPosition()) - (oEnemy[M28UnitInfo.refiDFRange] or 0) <= 60 then
                                         table.insert(toNearbyEnemies, oEnemy)
                                     end
                                 end
@@ -2501,7 +2504,7 @@ function MoveLandUnitNearACU(oUnit, oACU)
             end
 
             local bConsiderAttackMove = false
-            if oUnit[M28UnitInfo.refiCombatRange] > (oACU[M28UnitInfo.refiDFRange] or 0) + 2 and (oUnit.UnitId == 'ual0201' or EntityCategoryContains(M28UnitInfo.refCategorySkirmisher, oUnit.UnitId)) then bConsiderAttackMove = true end
+            if (oUnit[M28UnitInfo.refiCombatRange] or 0) > (oACU[M28UnitInfo.refiDFRange] or 0) + 2 and (oUnit.UnitId == 'ual0201' or EntityCategoryContains(M28UnitInfo.refCategorySkirmisher, oUnit.UnitId)) then bConsiderAttackMove = true end
             local aiBrain = oUnit:GetAIBrain()
 
             while M28UnitInfo.IsUnitValid(oUnit) and M28UnitInfo.IsUnitValid(oACU) and not(oACU:IsUnitState('Attached')) and NavUtils.GetLabel(sPathingRef, oACU:GetPosition()) == iNavUtilsWanted do
@@ -2512,7 +2515,7 @@ function MoveLandUnitNearACU(oUnit, oACU)
                 if M28Utilities.IsTableEmpty(tMovePosition) or not(NavUtils.GetLabel(sPathingRef, tMovePosition) == iNavUtilsWanted) then
                     tMovePosition = oACU:GetPosition()
                 end
-                if bConsiderAttackMove and M28UnitInfo.CanSeeUnit(aiBrain, oUnit) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oACU:GetPosition()) <= oUnit[M28UnitInfo.refiDFRange] - 1 then
+                if bConsiderAttackMove and M28UnitInfo.CanSeeUnit(aiBrain, oUnit) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oACU:GetPosition()) <= (oUnit[M28UnitInfo.refiDFRange] or 0) - 1 then
                     M28Orders.IssueTrackedAggressiveMove(oUnit, tMovePosition, 3, false, 'ACUAllInAM', true)
                 else
                     M28Orders.IssueTrackedMove(oUnit, tMovePosition, 3, false, 'ACUAllInM', true)

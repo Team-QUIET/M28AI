@@ -768,7 +768,7 @@ function CheckUnitCap(aiBrain)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to include factories in the -2 category to destroy, Exp count='..M28Team.tTeamData[aiBrain.M28Team][M28Team.refiConstructedExperimentalCount]..'; Lowest unit cap adj level='..(M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] or 'nil')..'; Mass%='..aiBrain:GetEconomyStoredRatio('MASS')..'; Energy%='..aiBrain:GetEconomyStoredRatio('ENERGY')..'; Cur land facs='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryLandFactory)..'; Current air facs='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory)) end
             if M28Team.tTeamData[aiBrain.M28Team][M28Team.refiConstructedExperimentalCount] == 0 then
                 --Include t3 land facs in cat-2 if too many of them (if likely overflowing)
-                if M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] < 0 and aiBrain:GetEconomyStoredRatio('MASS') >= 0.95 and aiBrain:GetEconomyStoredRatio('ENERGY') >= 0.99 then
+                if (M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] or 100) < 0 and aiBrain:GetEconomyStoredRatio('MASS') >= 0.95 and aiBrain:GetEconomyStoredRatio('ENERGY') >= 0.99 then
                     if aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryLandFactory) >= 30 then
                         tiCategoryToDestroy[-2] = tiCategoryToDestroy[-2] + M28UnitInfo.refCategoryLandFactory
                     end
@@ -784,7 +784,7 @@ function CheckUnitCap(aiBrain)
                     end
                 end
                 --Include T3 land factories if we have too many of them
-                if M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] < 0 then
+                if (M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] or 100) < 0 then
                     if aiBrain:GetEconomyStoredRatio('MASS') >= 0.5 and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryLandFactory) >= 16 then
                         tiCategoryToDestroy[-2] = tiCategoryToDestroy[-2] + M28UnitInfo.refCategoryLandFactory
                     end
@@ -795,7 +795,7 @@ function CheckUnitCap(aiBrain)
             end
 
 
-            if M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] <= 2 then
+            if (M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] or 100) <= 2 then
                 --If have no t3 gunships then keep t2 in cat 0
                 if aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryGunship * categories.TECH3))) == 0 then
                     tiCategoryToDestroy[0] = tiCategoryToDestroy[0] - M28UnitInfo.refCategoryGunship
@@ -815,7 +815,7 @@ function CheckUnitCap(aiBrain)
             end
 
             --Restrict T3 land combat units being built if we have experimental level units and are at the lowest level of unit cap
-            if M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] <= 0 and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryExperimentalLevel) > 0 and aiBrain:GetCurrentUnits(tiCategoryToDestroy[0]) <= 10 and aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[21] or _m28InitCat and _m28InitCat()[21] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3 - categories.SUBCOMMANDER))) >= 20 then
+            if (M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] or 100) <= 0 and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryExperimentalLevel) > 0 and aiBrain:GetCurrentUnits(tiCategoryToDestroy[0]) <= 10 and aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[21] or _m28InitCat and _m28InitCat()[21] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3 - categories.SUBCOMMANDER))) >= 20 then
                 tiCategoryToDestroy[0] = tiCategoryToDestroy[0] + M28UnitInfo.refCategoryLandCombat * categories.TECH3 - categories.SUBCOMMANDER
             end
 

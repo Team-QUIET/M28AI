@@ -241,6 +241,8 @@ NavGrid = ClassNavGrid {
     ToGridSpaceXZ = function(self, x, z)
         if x > 0 and z > 0 then
             local size = self.TreeSize
+            if not(size) or size <= 0 then return nil, nil end
+            size = math.max(1e-6, size)
             local trees = self.Trees
 
             local bx = MathFloor(x / size)
@@ -269,6 +271,8 @@ NavGrid = ClassNavGrid {
     FindRootXZ = function(self, x, z)
         if x > 0 and z > 0 then
             local size = self.TreeSize
+            if not(size) or size <= 0 then return nil end
+            size = math.max(1e-6, size)
             local trees = self.Trees
 
             local bx = MathFloor(x / size)
@@ -305,6 +309,8 @@ NavGrid = ClassNavGrid {
         if x > 0 and z > 0 then
 
             local size = self.TreeSize
+            if not(size) or size <= 0 then return nil end
+            size = math.max(1e-6, size)
             local trees = self.Trees
 
             local bx = MathFloor(x / size)
@@ -1738,8 +1744,11 @@ local function ComputeTreeInformation(mapHasWater)
                         end
                     end
 
-                    cx = cx / av
-                    cz = cz / av
+                    if av > 0 then
+                        local safeAv = math.max(1e-6, av)
+                        cx = cx / safeAv
+                        cz = cz / safeAv
+                    end
 
                     section.Center = { cx, GetSurfaceHeight(cx, cz), cz }
                     sections[label][sHead] = section
@@ -1757,6 +1766,7 @@ local function ComputeTreeInformation(mapHasWater)
     ---@param tree NavTree
     local function ComputeLabelArea(tree)
         -- sum up the area for the tree as a whole
+        local safeArea = math.max(1e-6, area or 0)
         local labels = {}
         for label, leaves in tree.Leaves do
             local treeArea = 0
@@ -1766,7 +1776,7 @@ local function ComputeTreeInformation(mapHasWater)
                 treeArea = treeArea + areaOfLeaf
             end
 
-            labels[label] = treeArea / area
+            labels[label] = treeArea / safeArea
         end
         tree.Labels = labels
 
@@ -1781,7 +1791,7 @@ local function ComputeTreeInformation(mapHasWater)
                     sectionArea = sectionArea + areaOfLeaf
                 end
 
-                section.Area = sectionArea / area
+                section.Area = sectionArea / safeArea
             end
         end
     end

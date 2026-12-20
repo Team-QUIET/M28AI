@@ -217,20 +217,21 @@ function UpdateRecordedOrders(oUnit)
             if (oUnit[refiOrderCount] or 0) == 0 then
                 oUnit[refiOrderCount] = table.getn(oUnit[reftiLastOrders])
             end
+            local iCurOrderCount = (oUnit[refiOrderCount] or 0)
             local tCommandQueue
             if oUnit.GetCommandQueue and M28UnitInfo.IsUnitValid(oUnit) then
                 tCommandQueue = oUnit:GetCommandQueue()
             end
             local iCommandQueue = 0
             if tCommandQueue then iCommandQueue = table.getn(tCommandQueue) end
-            if iCommandQueue < oUnit[refiOrderCount] then
+            if iCommandQueue < iCurOrderCount then
                 if iCommandQueue == 0 then
                     oUnit[reftiLastOrders] = nil
                     oUnit[refiOrderCount] = 0
                 else
                     local iRevisedIndex = 1
-                    local iTableSize = oUnit[refiOrderCount]
-                    local iOrdersToRemove = oUnit[refiOrderCount] - iCommandQueue
+                    local iTableSize = iCurOrderCount
+                    local iOrdersToRemove = iCurOrderCount - iCommandQueue
 
                     for iOrigIndex=1, iTableSize do
                         if oUnit[reftiLastOrders][iOrigIndex] then
@@ -243,7 +244,7 @@ function UpdateRecordedOrders(oUnit)
                                 iRevisedIndex = iRevisedIndex + 1 --i.e. this will be the position of where the next value that we keep will be located
                             else
                                 oUnit[reftiLastOrders][iOrigIndex] = nil
-                                oUnit[refiOrderCount] = oUnit[refiOrderCount] - 1
+                                oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) - 1
                             end
                         end
                     end
@@ -383,7 +384,7 @@ function IssueTrackedMove(oUnit, tOrderPosition, iDistanceToReissueOrder, bAddTo
             if (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))  then
                 local bChangedViaNavigator
                 if not(bAddToExistingQueue) then
-                    if tLastOrder[subrefiOrderType] == refiOrderIssueMove and oUnit.GetNavigator and oUnit[refiOrderCount] <= 1 then
+                    if tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueMove and oUnit.GetNavigator and (oUnit[refiOrderCount] or 0) <= 1 then
                         local oNavigator = oUnit:GetNavigator()
                         if oNavigator then
                             local tCurNavigatorTarget = oNavigator:GetCurrentTargetPos()
@@ -403,7 +404,7 @@ function IssueTrackedMove(oUnit, tOrderPosition, iDistanceToReissueOrder, bAddTo
                     end
                 end
                 if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-                oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+                oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
                 table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueMove, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}, [subrefsOrderDesc] = sOptionalOrderDesc})
                 if not(bChangedViaNavigator) then
                     IssueMove({oUnit}, tOrderPosition)
@@ -437,7 +438,7 @@ function IssueTrackedAggressiveMove(oUnit, tOrderPosition, iDistanceToReissueOrd
         if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueAggressiveMove and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
             local bChangedViaNavigator
             if not(bAddToExistingQueue) then
-                if tLastOrder[subrefiOrderType] == refiOrderIssueAggressiveMove and oUnit.GetNavigator and oUnit[refiOrderCount] <= 1 then
+                if tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueAggressiveMove and oUnit.GetNavigator and (oUnit[refiOrderCount] or 0) <= 1 then
                     local oNavigator = oUnit:GetNavigator()
                     if oNavigator then
                         local tCurNavigatorTarget = oNavigator:GetCurrentTargetPos()
@@ -455,7 +456,7 @@ function IssueTrackedAggressiveMove(oUnit, tOrderPosition, iDistanceToReissueOrd
             end
 
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueAggressiveMove, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}, [subrefsOrderDesc] = sOptionalOrderDesc})
             if not(bChangedViaNavigator) then
                 IssueAggressiveMove({oUnit}, tOrderPosition)
@@ -477,7 +478,7 @@ function PatrolPath(oUnit, tPath, bAddToExistingQueue, sOptionalOrderDesc, bOver
 
         local tLastOrder
         if oUnit[reftiLastOrders] then tLastOrder = oUnit[reftiLastOrders][oUnit[refiOrderCount]] end
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit orders after update='..repru(oUnit[reftiLastOrders])..'; Last order='..repru(tLastOrder)..'; Is the last order a move order='..tostring(tLastOrder[subrefiOrderType] == refiOrderIssueMove)..'; Last order position='..repru(tLastOrder[subreftOrderPosition])..'; tLastOrder pos 2 of table='..repru(tLastOrder[2])..'; Dist between path1 nd last order position='..M28Utilities.GetDistanceBetweenPositions(tPath[1], (tLastOrder[subreftOrderPosition] or {0,0,0}))..'; oUnit[M28UnitInfo.refbSpecialMicroActive]='..tostring(oUnit[M28UnitInfo.refbSpecialMicroActive] or false)..'; Unit state='..M28UnitInfo.GetUnitState(oUnit)..'; oUnit[M28UnitInfo.refiPatrolStuckCount]='..(oUnit[M28UnitInfo.refiPatrolStuckCount] or 'nil')) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit orders after update='..repru(oUnit[reftiLastOrders])..'; Last order='..repru(tLastOrder)..'; Is the last order a move order='..tostring(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueMove)..'; Last order position='..repru(tLastOrder and tLastOrder[subreftOrderPosition])..'; tLastOrder pos 2 of table='..repru(tLastOrder and tLastOrder[2])..'; Dist between path1 nd last order position='..M28Utilities.GetDistanceBetweenPositions(tPath[1], (tLastOrder and tLastOrder[subreftOrderPosition] or {0,0,0}))..'; oUnit[M28UnitInfo.refbSpecialMicroActive]='..tostring(oUnit[M28UnitInfo.refbSpecialMicroActive] or false)..'; Unit state='..M28UnitInfo.GetUnitState(oUnit)..'; oUnit[M28UnitInfo.refiPatrolStuckCount]='..(oUnit[M28UnitInfo.refiPatrolStuckCount] or 'nil')) end
         local bMoveNotAttackMove = (oUnit[M28UnitInfo.refiCombatRange] or 0) <= 0
         local iOrderType
         if bMoveNotAttackMove then iOrderType = refiOrderIssueMove else iOrderType = refiOrderIssueAggressiveMove end
@@ -497,7 +498,7 @@ function PatrolPath(oUnit, tPath, bAddToExistingQueue, sOptionalOrderDesc, bOver
                     else
                         oUnit[M28UnitInfo.refiPatrolStuckCount] = (oUnit[M28UnitInfo.refiPatrolStuckCount] or 0) + 5
                     end
-                    if oUnit[M28UnitInfo.refiPatrolStuckCount] >= 10 then
+                    if (oUnit[M28UnitInfo.refiPatrolStuckCount] or 0) >= 10 then
                         bUnitIsStuck = true
                         oUnit[M28UnitInfo.refiPatrolStuckCount] = 0
                     end
@@ -516,7 +517,7 @@ function PatrolPath(oUnit, tPath, bAddToExistingQueue, sOptionalOrderDesc, bOver
 
             --first decide on start point for the path - pick the point closest to the unit
             local iClosestDist = 10000
-            local iClosestPathRef
+            local iClosestPathRef = 1
             local iCurDist
             for iPathRef, tPosition in tPath do
                 iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tPosition)
@@ -540,7 +541,7 @@ function PatrolPath(oUnit, tPath, bAddToExistingQueue, sOptionalOrderDesc, bOver
             for iPath = iClosestPathRef, table.getn(tPath) do
                 local tOrderPosition = {tPath[iPath][1], tPath[iPath][2], tPath[iPath][3]}
                 table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = iOrderType, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}})
-                oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+                oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
                 if bMoveNotAttackMove then
                     IssueMove({oUnit}, tOrderPosition)
                 else
@@ -551,7 +552,7 @@ function PatrolPath(oUnit, tPath, bAddToExistingQueue, sOptionalOrderDesc, bOver
             local tOrderPosition = {tPath[1][1], tPath[1][2], tPath[1][3]}
             --if bDebugMessages == true and true then tOrderPosition[1] = tOrderPosition[1] + 0.1 tOrderPosition[3] = tOrderPosition[3] + 0.1 end
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = iOrderType, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}})
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             if bMoveNotAttackMove then
                 IssueMove({oUnit}, tOrderPosition)
             else
@@ -570,12 +571,12 @@ function IssueTrackedAttackMove(oUnit, tOrderPosition, iDistanceToReissueOrder, 
         --If we are close enough then issue the order again
         local tLastOrder
         if oUnit[reftiLastOrders] then tLastOrder = oUnit[reftiLastOrders][oUnit[refiOrderCount]] end
-        if not(tLastOrder[subrefiOrderType] == refiOrderIssueAggressiveMove and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
+        if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueAggressiveMove and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
             if not(bAddToExistingQueue) then
                 IssueTrackedClearCommands(oUnit)
             end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueAggressiveMove, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}, [subrefsOrderDesc] = sOptionalOrderDesc})
             IssueAggressiveMove({oUnit}, tOrderPosition)
             --[[if oUnit.UnitId == 'xra0105' and GetGameTimeSeconds() >= 360 then
@@ -606,12 +607,12 @@ function IssueTrackedAttack(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalO
         end
 
 
-        if not(tLastOrder[subrefiOrderType] == refiOrderIssueAttack and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
+        if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueAttack and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
             if not(bAddToExistingQueue) then
                 IssueTrackedClearCommands(oUnit)
             end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueAttack, [subrefoOrderUnitTarget] = oOrderTarget, [subrefsOrderDesc] = sOptionalOrderDesc})
             IssueAttack({oUnit}, oOrderTarget)
             if iAssignedDamage then M28UnitInfo.ReserveTargetDamage(oUnit, oOrderTarget, iAssignedDamage, 2, tDamageShields) end
@@ -633,11 +634,11 @@ function IssueTrackedOvercharge(oUnit, oOrderTarget, bAddToExistingQueue, sOptio
             end
         end
         --if (bForcedReissue and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))) or not(tLastOrder[subrefiOrderType] == refiOrderOvercharge and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
-        if not(tLastOrder[subrefiOrderType] == refiOrderOvercharge and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
+        if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderOvercharge and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
             --QUIET - issue where OC doesnt fire because ACU firing at a dif unit
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             --Tried adding in bForcedReissue logic to combat QUIET bug where overcharge order doesnt complete, but gave up as doing oWeapon:GetCurrentTarget() failed to return anything when the ACU was moving towards the OC target while firing its gun at other units
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderOvercharge, [subrefoOrderUnitTarget] = oOrderTarget})
             IssueOverCharge({oUnit}, oOrderTarget)
@@ -649,7 +650,7 @@ function IssueTrackedOvercharge(oUnit, oOrderTarget, bAddToExistingQueue, sOptio
             --elseif....
             if (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
                 if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-                oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+                oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
                 table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderOvercharge, [subrefoOrderUnitTarget] = oOrderTarget})
                 --LOG('TEMPCODE Issuing override OC for oUnit with owner '..oUnit:GetAIBrain().Nickname)
                 IssueOverCharge({oUnit}, oOrderTarget)
@@ -666,7 +667,7 @@ function IssueTrackedMoveAndBuild(oUnit, tBuildLocation, sOrderBlueprint, tMoveT
             local bDontAlreadyHaveOrder = true
             local iLastOrderCount = 0
             if oUnit[reftiLastOrders] then
-                iLastOrderCount = oUnit[refiOrderCount]
+                iLastOrderCount = (oUnit[refiOrderCount] or 0)
                 if iLastOrderCount >= 2 then
                     local tLastOrder = oUnit[reftiLastOrders][iLastOrderCount]
                     if tLastOrder[subrefiOrderType] == refiOrderIssueBuild and sOrderBlueprint == tLastOrder[subrefsOrderBlueprint] and M28Utilities.GetDistanceBetweenPositions(tBuildLocation, tLastOrder[subreftOrderPosition]) <= 0.5 then
@@ -685,11 +686,11 @@ function IssueTrackedMoveAndBuild(oUnit, tBuildLocation, sOrderBlueprint, tMoveT
                     IssueTrackedClearCommands(oUnit)
                 end
                 if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-                oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+                oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
                 table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueMove, [subreftOrderPosition] = {tMoveTarget[1], tMoveTarget[2], tMoveTarget[3]}})
                 IssueMove({oUnit}, tMoveTarget)
 
-                oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+                oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
                 table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueBuild, [subrefsOrderBlueprint] = sOrderBlueprint, [subreftOrderPosition] = {tBuildLocation[1], tBuildLocation[2], tBuildLocation[3]}})
                 IssueBuildMobile({ oUnit }, tBuildLocation, sOrderBlueprint, {})
                 if sOrderBlueprint then
@@ -725,7 +726,7 @@ function IssueTrackedBuild(oUnit, tOrderPosition, sOrderBlueprint, bAddToExistin
             if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueBuild and sOrderBlueprint == tLastOrder[subrefsOrderBlueprint] and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) <= 0.5) then
                 if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
                 if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-                oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+                oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
                 table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueBuild, [subrefsOrderBlueprint] = sOrderBlueprint, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}})
                 IssueBuildMobile({ oUnit }, tOrderPosition, sOrderBlueprint, {})
                 if sOrderBlueprint then
@@ -765,7 +766,7 @@ function IssueTrackedFactoryBuild(oUnit, sOrderBlueprint, bAddToExistingQueue, s
             end
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueFactoryBuild, [subrefsOrderBlueprint] = sOrderBlueprint})
             IssueBuildFactory({ oUnit }, sOrderBlueprint, 1)
             M28Factory.UpdateLastOrderedTracker(oUnit, sOrderBlueprint)
@@ -803,11 +804,11 @@ function IssueTrackedReclaim(oUnit, oOrderTarget, bAddToExistingQueue, sOptional
             end
         end
         --if GetGameTimeSeconds() >= 4*60+30 and oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit) == 'url01059' then LOG('TEMPCODE Tracked reclaim: is last order unit target nil='..tostring(tLastOrder[subrefoOrderUnitTarget] == nil)..'; Unit state='..M28UnitInfo.GetUnitState(oUnit)..'; tLastOrder[subrefiOrderType]='..(tLastOrder[subrefiOrderType] or 'nil')..'; Is last order target equal to oOrderTarget='..tostring(oOrderTarget == tLastOrder[subrefoOrderUnitTarget])..'; oOrderTarget.CachePosition='..repru(oOrderTarget.CachePosition)..'; oLastOrderTarget cacheposition='..repru(tLastOrder[subrefoOrderUnitTarget].CachePosition)..'; First part of condition='..tostring((not(tLastOrder[subrefiOrderType] == refiOrderIssueReclaim and oOrderTarget == tLastOrder[subrefoOrderUnitTarget])))..'; Second part of condition='..tostring((not(oUnit:IsUnitState('Reclaiming')) and (not(oOrderTarget) or (oOrderTarget.GetPosition and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oOrderTarget:GetPosition()) <= (oUnit:GetBlueprint().Economy.MaxBuildDistance or 5)) or (not(oOrderTarget.GetPosition) and oOrderTarget.CachePosition and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oOrderTarget.CachePosition) <= (oUnit:GetBlueprint().Economy.MaxBuildDistance or 5)))))) end
-        if (bForceReissueOfOrderSubjectToMicro or (not(tLastOrder[subrefiOrderType] == refiOrderIssueReclaim and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) or (not(oUnit:IsUnitState('Reclaiming')) and (not(oOrderTarget) or (oOrderTarget.GetPosition and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oOrderTarget:GetPosition()) <= (oUnit:GetBlueprint().Economy.MaxBuildDistance or 5)) or (not(oOrderTarget.GetPosition) and oOrderTarget.CachePosition and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oOrderTarget.CachePosition) <= (oUnit:GetBlueprint().Economy.MaxBuildDistance or 5)))))) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
+        if (bForceReissueOfOrderSubjectToMicro or (not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueReclaim and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) or (not(oUnit:IsUnitState('Reclaiming')) and (not(oOrderTarget) or (oOrderTarget.GetPosition and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oOrderTarget:GetPosition()) <= (oUnit:GetBlueprint().Economy.MaxBuildDistance or 5)) or (not(oOrderTarget.GetPosition) and oOrderTarget.CachePosition and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oOrderTarget.CachePosition) <= (oUnit:GetBlueprint().Economy.MaxBuildDistance or 5)))))) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
 
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueReclaim, [subrefoOrderUnitTarget] = oOrderTarget})
             IssueReclaim({oUnit}, oOrderTarget)
             --if GetGameTimeSeconds() >= 4*60+30 and oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit) == 'url01059' then LOG('TEMPCODE just issued new reclaim order') end
@@ -834,10 +835,10 @@ function IssueTrackedGroundAttack(oUnit, tOrderPosition, iDistanceToReissueOrder
             end
         end
 
-        if not(tLastOrder[subrefiOrderType] == refiOrderIssueGroundAttack and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
+        if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueGroundAttack and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
             local bChangedViaNavigator
             if not(bAddToExistingQueue) then
-                if tLastOrder[subrefiOrderType] == refiOrderIssueGroundAttack and oUnit.GetNavigator and oUnit[refiOrderCount] <= 1 then
+                if tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueGroundAttack and oUnit.GetNavigator and (oUnit[refiOrderCount] or 0) <= 1 then
                     local oNavigator = oUnit:GetNavigator()
                     if oNavigator then
                         local tCurNavigatorTarget = oNavigator:GetCurrentTargetPos()
@@ -856,7 +857,7 @@ function IssueTrackedGroundAttack(oUnit, tOrderPosition, iDistanceToReissueOrder
 
             if not(bAddToExistingQueue) and not(bChangedViaNavigator) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueGroundAttack, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}, [subrefoOrderUnitTarget] = oOptionalLinkedUnitTarget})
             if not(bChangedViaNavigator) then
                 IssueAttack({oUnit}, tOrderPosition)
@@ -878,10 +879,10 @@ function IssueTrackedGuard(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalOr
             else tLastOrder = oUnit[reftiLastOrders][1]
             end
         end
-        if not(tLastOrder[subrefiOrderType] == refiOrderIssueGuard and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
+        if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueGuard and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueGuard, [subrefoOrderUnitTarget] = oOrderTarget})
             if not(oOrderTarget[M28UnitInfo.reftoUnitsAssistingThis]) then oOrderTarget[M28UnitInfo.reftoUnitsAssistingThis] = {} end
             table.insert(oOrderTarget[M28UnitInfo.reftoUnitsAssistingThis], oUnit)
@@ -904,7 +905,7 @@ function IssueTrackedRepair(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalO
             end
         end
         local bIssueOrder = false
-        if (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) and not(tLastOrder[subrefiOrderType] == refiOrderIssueRepair and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) then
+        if (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) and not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueRepair and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) then
             bIssueOrder = true
         elseif oOrderTarget:GetFractionComplete() < 1 and not(oUnit:IsUnitState('Repairing')) and not(oUnit:IsUnitState('Building')) then
             local iDistToTarget = M28Utilities.GetDistanceBetweenPositions(oOrderTarget:GetPosition(), oUnit:GetPosition())
@@ -917,7 +918,7 @@ function IssueTrackedRepair(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalO
         if bIssueOrder then
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueRepair, [subrefoOrderUnitTarget] = oOrderTarget})
 
             IssueRepair({oUnit}, oOrderTarget)
@@ -947,10 +948,10 @@ function IssueTrackedUpgrade(oUnit, sUpgradeRef, bAddToExistingQueue, sOptionalO
             else tLastOrder = oUnit[reftiLastOrders][1]
             end
         end
-        if not(tLastOrder[subrefiOrderType] == refiOrderUpgrade and sUpgradeRef == tLastOrder[subrefsOrderBlueprint]) then
+        if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderUpgrade and sUpgradeRef == tLastOrder[subrefsOrderBlueprint]) then
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderUpgrade, [subrefsOrderBlueprint] = sUpgradeRef})
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'IssueTrackedUpgrade: Issuing upgrade order, time='..GetGameTimeSeconds()..'; armyIndex='..oUnit:GetAIBrain():GetArmyIndex()..'; unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; upgrade='..(sUpgradeRef or 'nil')..'; bAddToExistingQueue='..tostring(bAddToExistingQueue or false)..'; orderDesc='..(sOptionalOrderDesc or 'nil')) end
             IssueUpgrade({oUnit}, sUpgradeRef)
@@ -987,7 +988,7 @@ function IssueTrackedEnhancement(oUnit, sUpgradeRef, bAddToExistingQueue, sOptio
             else tLastOrder = oUnit[reftiLastOrders][1]
             end
         end
-        if not(tLastOrder[subrefiOrderType] == refiOrderEnhancement and sUpgradeRef == tLastOrder[subrefsOrderBlueprint]) and not(oUnit:IsUnitState('Upgrading')) and not(oUnit:IsUnitState('BeingUpgraded')) then
+        if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderEnhancement and sUpgradeRef == tLastOrder[subrefsOrderBlueprint]) and not(oUnit:IsUnitState('Upgrading')) and not(oUnit:IsUnitState('BeingUpgraded')) then
             --Do we have an existing enhancement that needs removing before we can get teh upgrade?
             local bApplySpecialMicroFlag = false
             if EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then M28Team.tTeamData[oUnit:GetAIBrain().M28Team][M28Team.refiTimeLastIssuedACUEnhancementOrder] = GetGameTimeSeconds() end
@@ -1058,7 +1059,7 @@ function IssueTrackedEnhancement(oUnit, sUpgradeRef, bAddToExistingQueue, sOptio
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will upgrade with sEnhancementOverride='..sEnhancementOverride) end
                 if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
                 if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-                oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+                oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
                 table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderEnhancement, [subrefsOrderBlueprint] =sEnhancementOverride})
                 IssueScript({oUnit}, {TaskName = 'EnhanceTask', Enhancement = sEnhancementOverride})
                 M28Team.UpdateUpgradeTrackingOfUnit(oUnit, false, sEnhancementOverride)
@@ -1066,7 +1067,7 @@ function IssueTrackedEnhancement(oUnit, sUpgradeRef, bAddToExistingQueue, sOptio
             else
                 if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
                 if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-                oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+                oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
                 table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderEnhancement, [subrefsOrderBlueprint] = sUpgradeRef})
                 --LOG('About ot tell unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; owned by '..oUnit:GetAIBrain().Nickname..' to get enhancement upgrade '..sUpgradeRef..'; ACU upgrade count='..(oUnit[import('/mods/M28AI/lua/AI/M28ACU.lua').refiUpgradeCount] or 'nil'))
                 IssueScript({oUnit}, {TaskName = 'EnhanceTask', Enhancement = sUpgradeRef})
@@ -1152,18 +1153,18 @@ function IssueTrackedRefuel(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalO
         end
 
 
-        if not(tLastOrder[subrefiOrderType] == refiOrderRefuel and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
+        if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderRefuel and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
             --Moven ear the air staging first if are far away
             if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oOrderTarget:GetPosition()) >= 125 then
-                oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+                oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
                 local tOrderPosition = oOrderTarget:GetPosition()
                 table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueMove, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}})
                 IssueMove({oUnit}, tOrderPosition)
             end
 
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderRefuel, [subrefoOrderUnitTarget] = oOrderTarget})
             IssueTransportLoad({oUnit}, oOrderTarget)
         end
@@ -1185,7 +1186,7 @@ function ReleaseStoredUnits(oUnit, bAddToExistingQueue, sOptionalOrderDesc, bOve
         end
 
 
-        if (not(tLastOrder[subrefiOrderType] == refiOrderReleaseStoredUnits) or GetGameTimeSeconds() - (oUnit[refiLastUnloadAttemptTime] or 0) >= 10) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
+        if (not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderReleaseStoredUnits) or GetGameTimeSeconds() - (oUnit[refiLastUnloadAttemptTime] or 0) >= 10) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
             -- Structures return their cached position; offset a copy, not the cache.
             local tPosition = oUnit:GetPosition()
             local tUnloadLocation = {tPosition[1], tPosition[2], tPosition[3]}
@@ -1197,7 +1198,7 @@ function ReleaseStoredUnits(oUnit, bAddToExistingQueue, sOptionalOrderDesc, bOve
             tUnloadLocation[3] = tUnloadLocation[3] + 5 * iZRand
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderReleaseStoredUnits, [subreftOrderPosition] = tUnloadLocation})
             --Clear the cargo's orders
             local tCargo
@@ -1247,7 +1248,7 @@ function IssueTrackedTransportUnload(oUnit, tOrderPosition, iDistanceToReissueOr
                 IssueTrackedClearCommands(oUnit)
             end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderUnloadTransport, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}})
             IssueTransportUnload({oUnit}, tOrderPosition)
             --LOG('Given transport unload order for unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..';  oUnit[M28Air.refiTargetZoneForDrop]='..( oUnit[M28Air.refiTargetZoneForDrop] or 'nil')..'; Unit owner='..oUnit:GetAIBrain().Nickname..'; Audit trail') M28Utilities.ErrorHandler('Audit trail', true, true)
@@ -1400,11 +1401,11 @@ function IssueTrackedTransportLoad(oUnit, oOrderTarget, bAddToExistingQueue, sOp
                 end
             end
 
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit last order='..reprs(tLastOrder)..'; tLastOrder[subrefiOrderType]='..(tLastOrder[subrefiOrderType] or 'nil')..'; Special micro active='..tostring(oUnit[M28UnitInfo.refbSpecialMicroActive] or false)..'; bOverrideMicroOrder='..tostring(bOverrideMicroOrder or false)..'; Unit state='..M28UnitInfo.GetUnitState(oUnit)..'; Transport state='..M28UnitInfo.GetUnitState(oOrderTarget)) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit last order='..reprs(tLastOrder)..'; tLastOrder[subrefiOrderType]='..(tLastOrder and tLastOrder[subrefiOrderType] or 'nil')..'; Special micro active='..tostring(oUnit[M28UnitInfo.refbSpecialMicroActive] or false)..'; bOverrideMicroOrder='..tostring(bOverrideMicroOrder or false)..'; Unit state='..M28UnitInfo.GetUnitState(oUnit)..'; Transport state='..M28UnitInfo.GetUnitState(oOrderTarget)) end
 
-            if bDontTryBackup or (not(tLastOrder[subrefiOrderType] == refiOrderLoadOntoTransport and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))) or
+            if bDontTryBackup or (not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderLoadOntoTransport and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))) or
                 --Further redudnancy added v138 to try and combat another case where an engineer was stuck trying to load onto a transport from 7 dist away; the transport unit state showed as blank, the engi state showed as loading, and the transport would just bob up and down for minutes
-                (oUnit[M28Air.refiTimeLastGivenOrderToLoadOntoTransport] and tLastOrder[subrefiOrderType] == refiOrderLoadOntoTransport and oOrderTarget == tLastOrder[subrefoOrderUnitTarget] and GetGameTimeSeconds() - oUnit[M28Air.refiTimeLastGivenOrderToLoadOntoTransport] >= 15 and M28Utilities.GetDistanceBetweenPositions(oOrderTarget:GetPosition(),oUnit:GetPosition()) >= 4 and M28UnitInfo.GetUnitState(oOrderTarget) == '' and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))) then
+                (oUnit[M28Air.refiTimeLastGivenOrderToLoadOntoTransport] and tLastOrder and tLastOrder[subrefiOrderType] == refiOrderLoadOntoTransport and oOrderTarget == tLastOrder[subrefoOrderUnitTarget] and GetGameTimeSeconds() - oUnit[M28Air.refiTimeLastGivenOrderToLoadOntoTransport] >= 15 and M28Utilities.GetDistanceBetweenPositions(oOrderTarget:GetPosition(),oUnit:GetPosition()) >= 4 and M28UnitInfo.GetUnitState(oOrderTarget) == '' and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))) then
                 if not(bAddToExistingQueue) or M28Utilities.IsTableEmpty(   tLastOrder) then
                     --if not(bDontUpdateUnitBeingLoaded) then
                     IssueTrackedClearCommands(oOrderTarget) --Jip mentioned you can need to clear a transport's existing queue for a new load order to work
@@ -1414,7 +1415,7 @@ function IssueTrackedTransportLoad(oUnit, oOrderTarget, bAddToExistingQueue, sOp
                 end
                 if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
                 if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-                oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+                oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
                 table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderLoadOntoTransport, [subrefoOrderUnitTarget] = oOrderTarget})
                 IssueTransportLoad({oUnit}, oOrderTarget)
                 oOrderTarget[M28Air.refiTransportTimeSpentWaiting] = math.max(0, (oOrderTarget[M28Air.refiTransportTimeSpentWaiting] or 0) - 15)
@@ -1445,11 +1446,11 @@ function IssueTrackedTMLMissileLaunch(oUnit, tOrderPosition, iDistanceToReissueO
 
         local M28Building = import('/mods/M28AI/lua/AI/M28Building.lua')
 
-        if not(oUnit:IsUnitState('Busy')) or (not(tLastOrder[subrefiOrderType] == refiOrderIssueTMLMissile and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))) then
+        if not(oUnit:IsUnitState('Busy')) or (not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueTMLMissile and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))) then
             --LOG('About to issue TML launch for unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Unit state='..M28UnitInfo.GetUnitState(oUnit)..'; Time='..GetGameTimeSeconds())
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueTMLMissile, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}})
             IssueTactical({oUnit}, tOrderPosition)
 
@@ -1482,13 +1483,13 @@ function IssueTrackedNukeMissileLaunch(oUnit, tOrderPosition, iDistanceToReissue
 
         local M28Building = import('/mods/M28AI/lua/AI/M28Building.lua')
         --LOG('Dealing with unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Unit state='..M28UnitInfo.GetUnitState(oUnit)..'; Last order='..reprs(tLastOrder)..'; oUnit[M28UnitInfo.refbSpecialMicroActive]='..tostring(oUnit[M28UnitInfo.refbSpecialMicroActive])..'; Dist to last order position='..M28Utilities.GetDistanceBetweenPositions(tOrderPosition, (tLastOrder[subreftOrderPosition] or {0,0,0})))
-        if not(oUnit:IsUnitState('Busy')) or (not(tLastOrder[subrefiOrderType] == refiOrderIssueNukeMissile and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))) then
+        if not(oUnit:IsUnitState('Busy')) or (not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueNukeMissile and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))) then
             --LOG('About to issue nuke launch for unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Unit state='..M28UnitInfo.GetUnitState(oUnit)..'; bAddToExistingQueue='..tostring(bAddToExistingQueue)..'; Time='..GetGameTimeSeconds())
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
         end
         --Apply below in all cases to ensure we actually launch a missile (it ought to just result in orders being queued if we already had such an order)
         if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-        oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+        oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
         table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueNukeMissile, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}})
 
         IssueNuke({oUnit}, tOrderPosition)
@@ -1529,11 +1530,11 @@ function IssueTrackedCapture(oUnit, oOrderTarget, bAddToExistingQueue, sOptional
         end
 
 
-        if not(tLastOrder[subrefiOrderType] == refiOrderIssueCapture and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
+        if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueCapture and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
 
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueCapture, [subrefoOrderUnitTarget] = oOrderTarget})
             IssueCapture({oUnit}, oOrderTarget)
         end
@@ -1561,7 +1562,7 @@ function IssueTrackedTeleport(oUnit, tOrderPosition, iDistanceToReissueOrder, bA
         if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueTeleport and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))  then
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-            oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueTeleport, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}})
             IssueTeleport({oUnit}, tOrderPosition)
             oUnit[M28UnitInfo.reftLastLocationWhenGaveTeleportOrder] = {oUnit:GetPosition()[1], oUnit:GetPosition()[2], oUnit:GetPosition()[3]}

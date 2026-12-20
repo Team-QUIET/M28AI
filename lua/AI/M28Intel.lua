@@ -81,7 +81,7 @@ function GetKnownThreatPosition(aiBrain, oUnit, iMaxAge)
     end
     if bIsStruct then return tPosition, 1, iAge end
     iMaxAge = iMaxAge or 60
-    if iAge >= iMaxAge then return nil, 0, iAge end
+    if iMaxAge <= 0 or iAge >= iMaxAge then return nil, 0, iAge end
     -- Keep a recent army dangerous while its possible position becomes less precise.
     local iConfidence = (iMaxAge - iAge) / (iMaxAge * 0.6)
     if iConfidence > 1 then iConfidence = 1 elseif iConfidence < 0 then iConfidence = 0 end
@@ -883,7 +883,7 @@ function DetectBattleConcluded(tLZOrWZTeamData, iCurrentEnemyThreat)
         tLZOrWZTeamData[refbBattleConcluded] = false
         return false
     end
-    if iPeakThreat >= iBattleConcludedMinPeakThreat then
+    if iPeakThreat > 0 and iPeakThreat >= iBattleConcludedMinPeakThreat then
         local iThreatRatio = iCurrentEnemyThreat / iPeakThreat
         if iThreatRatio <= iBattleConcludedThreatDropPercent then
             -- Battle concluded - enemy threat dropped to 25% or less of peak
@@ -1105,7 +1105,7 @@ function GetDesiredAirScoutCount(iTeam, iGameEnderCount)
     local iWeightedZones = GetZonesNeedingScoutingCount(iTeam)
 
     -- Base calculation: minimum scouts + zones/ratio
-    local iDesiredScouts = iMinAirScouts + math.ceil(iWeightedZones / iZonesPerScout)
+    local iDesiredScouts = iMinAirScouts + math.ceil(iWeightedZones / math.max(1, iZonesPerScout))
 
     -- Add extra scouts for game enders (nukes need target scouting)
     local iGameEnderBonus = (iGameEnderCount or 0)

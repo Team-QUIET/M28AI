@@ -570,8 +570,8 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
             end
         end
         local bHaveUnitsInRange = not(M28Utilities.IsTableEmpty(tEnemiesInRange)) --used to decide if we need to do a distance check
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unseen enemies, iPlateauOrZero='..(iPlateauOrZero or 'nil')..'; iLZOrWZ='..(iLZOrWZ or 'nil')..'; Is table of enemy units empty='..tostring(((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil))..'; is table of capture units empty='..tostring(((tLZOrWZData[M28Map.subreftoUnitsToCapture]) == nil or next(tLZOrWZData[M28Map.subreftoUnitsToCapture]) == nil))..'; Is tLZOrWZTeamData empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData))) end
-        if bIncludePreviouslySeenEnemies and ((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unseen enemies, iPlateauOrZero='..(iPlateauOrZero or 'nil')..'; iLZOrWZ='..(iLZOrWZ or 'nil')..'; Is table of enemy units empty='..tostring(not(tLZOrWZTeamData and (tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil))..'; is table of capture units empty='..tostring(not(tLZOrWZData and (tLZOrWZData[M28Map.subreftoUnitsToCapture]) ~= nil and next(tLZOrWZData[M28Map.subreftoUnitsToCapture]) ~= nil))..'; Is tLZOrWZTeamData empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZTeamData))) end
+        if bIncludePreviouslySeenEnemies and tLZOrWZTeamData and ((tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
             local tRelevantUnits = EntityCategoryFilterDown(iCategoryToSearch, tLZOrWZTeamData[M28Map.subrefTEnemyUnits])
             if M28Utilities.IsTableEmpty(tRelevantUnits) == false then
                 for iUnit, oUnit in tRelevantUnits do
@@ -610,7 +610,7 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
                 end
             end
         end
-        if tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] >= 100 and ((tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil) then
+        if tLZOrWZTeamData and tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] >= 100 and ((tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil) then
             local tEnemyGunships = EntityCategoryFilterDown((_m28Cat and _m28Cat[8] or _m28InitCat and _m28InitCat()[8] or (M28UnitInfo.refCategoryGunship - categories.HIGHALTAIR - categories.EXPERIMENTAL)), tLZOrWZTeamData[M28Map.reftLZEnemyAirUnits])
             if M28Utilities.IsTableEmpty(tEnemyGunships) == false then
                 local iGunshipDistThreshold = math.min(iAOE * 0.5, iAOE - 15)
@@ -693,7 +693,7 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
                 end
             end
         else
-            if iOptionalReclaimFactor and tLZOrWZData and (tLZOrWZData[M28Map.subrefTotalSignificantMassReclaim] or 0) >= 1000 and iDamage >= 10000 and tLZOrWZTeamData[M28Map.refiModDistancePercent] > 0.6 then --If changing from 0.6 then also update threshold in building for high value reeclaim segments
+            if iOptionalReclaimFactor and tLZOrWZData and tLZOrWZTeamData and (tLZOrWZData[M28Map.subrefTotalSignificantMassReclaim] or 0) >= 1000 and iDamage >= 10000 and tLZOrWZTeamData[M28Map.refiModDistancePercent] > 0.6 then --If changing from 0.6 then also update threshold in building for high value reeclaim segments
                 --This zone is on enemy side of the map by a bit, does the enemy have units in this zone (such that they can likely access this reclaim)?
                 if M28Utilities.IsTableEmpty(tEnemiesInRange) == false or tLZOrWZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ] or tLZOrWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] then
                     local iTotalReclaim = 0
@@ -805,11 +805,12 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
                                 --Do nothing - stick with default mass factor of 1
                             else
                                 --Still some value in damaging a unit (as might get a second strike), but far less than killing it
+                                local iSafeMaxHealth = math.max(1, iMaxHealth)
                                 if EntityCategoryContains(categories.EXPERIMENTAL, oUnit.UnitId) then
 
-                                    iMassFactor = iMassFactor * math.min(math.max(0.5, iFactorIfWontKill), iDamage / math.max(iCurHealth * 1.5, iMaxHealth))
+                                    iMassFactor = iMassFactor * math.min(math.max(0.5, iFactorIfWontKill), iDamage / math.max(iCurHealth * 1.5, iSafeMaxHealth))
                                 else
-                                    iMassFactor = iMassFactor * math.min(iDamage / iMaxHealth, iFactorIfWontKill)
+                                    iMassFactor = iMassFactor * math.min(iDamage / iSafeMaxHealth, iFactorIfWontKill)
                                 end
                             end
                         end
@@ -895,7 +896,7 @@ function GetDamageFromBomb(aiBrain, tBaseLocation, iAOE, iDamage, iFriendlyUnitD
 
             end
         end
-        if bCheckForCaptureTarget and ((tLZOrWZData[M28Map.subreftoUnitsToCapture]) ~= nil and next(tLZOrWZData[M28Map.subreftoUnitsToCapture]) ~= nil) then
+        if bCheckForCaptureTarget and tLZOrWZData and ((tLZOrWZData[M28Map.subreftoUnitsToCapture]) ~= nil and next(tLZOrWZData[M28Map.subreftoUnitsToCapture]) ~= nil) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have capture targets for this zone') end
             for iCaptureTarget, oCaptureTarget in tLZOrWZData[M28Map.subreftoUnitsToCapture] do
                 iCurDist = M28Utilities.GetDistanceBetweenPositions(oCaptureTarget:GetPosition(), tBaseLocation)

@@ -2336,7 +2336,7 @@ function ManageMassStalls(iTeam)
 
 
 
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start at time'..GetGameTimeSeconds()..'; Is table of active M28 brains empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil))..'; Net mass / gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] / M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start at time'..GetGameTimeSeconds()..'; Is table of active M28 brains empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil))..'; Net mass / gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] / math.max(0.01, M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass])) end
     if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
         local bOnlyParagons = false
         if M28Team.tTeamData[iTeam][M28Team.refbBuiltParagon] then
@@ -2386,7 +2386,7 @@ function ManageMassStalls(iTeam)
             end
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Checking if we shoudl flag that we are mass stalling. bChangeRequired='..tostring(bChangeRequired)..'; Mass stored='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored]..'; Need resources for missile='..tostring((M28Team.tTeamData[iTeam][M28Team.refbNeedResourcesForMissile] or false))..'; Gross mass income='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..'; M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass]='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass]) end
             --Check if should manage mass stall
-            if bChangeRequired == false and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] <= (0.001 + iMassStallPercentAdjust) and (M28Team.tTeamData[iTeam][M28Team.refbNeedResourcesForMissile] or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] < -1 and (-M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] / M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= iOverspendPercentage))) and not(bOnlyParagons) then
+            if bChangeRequired == false and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] <= (0.001 + iMassStallPercentAdjust) and (M28Team.tTeamData[iTeam][M28Team.refbNeedResourcesForMissile] or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] < -1 and (-M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] / math.max(0.01, M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]) >= iOverspendPercentage))) and not(bOnlyParagons) then
                 if bDebugMessages == true then
                     LOG(sFunctionRef .. ': We are stalling mass, will look for units to pause and record this as the time of last mass stall')
                 end
@@ -2491,7 +2491,7 @@ function ManageMassStalls(iTeam)
                         for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
                             iCurEngis = iCurEngis + oBrain:GetCurrentUnits(iEngiCategoryWanted)
                         end
-                        iCurEngis = iCurEngis / M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]
+                        iCurEngis = iCurEngis / math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])
 
                         if iCurEngis >= 10 then
                             --If are defending against arti then want a lot more engineers before start considering ctrl-king any
@@ -2877,7 +2877,7 @@ function ManageMassStalls(iTeam)
                                                 end
                                             end
                                         else
-                                            if iCategoryRef == categories.COMMAND and oUnit[M28Orders.refiOrderCount] > 0 and oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]][M28Orders.subrefiOrderType] == M28Orders.refiOrderEnhancement then
+                                            if iCategoryRef == categories.COMMAND and (oUnit[M28Orders.refiOrderCount] or 0) > 0 and oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]][M28Orders.subrefiOrderType] == M28Orders.refiOrderEnhancement then
                                                 --Determine mass cost per BP
                                                 local sUpgradeRef = oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]][M28Orders.subrefsOrderBlueprint]
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': aiBrain='..oUnit:GetAIBrain():GetArmyIndex()..'; Unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; sUpgradeRef='..(sUpgradeRef or 'nil')..'; Upgrade mass cost='..(M28UnitInfo.GetUpgradeMassCost(oUnit, sUpgradeRef) or 'nil')..'; Upgrade build time='..(M28UnitInfo.GetUpgradeBuildTime(oUnit, sUpgradeRef) or 'nil')) end
@@ -3551,7 +3551,7 @@ function ManageEnergyStalls(iTeam)
                                                     end
                                                 end
                                             else
-                                                if iCategoryRef == categories.COMMAND and oUnit[M28Orders.refiOrderCount] > 0 and oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]][M28Orders.subrefiOrderType] == M28Orders.refiOrderEnhancement then
+                                                if iCategoryRef == categories.COMMAND and (oUnit[M28Orders.refiOrderCount] or 0) > 0 and oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]][M28Orders.subrefiOrderType] == M28Orders.refiOrderEnhancement then
                                                     --Determine energy cost per BP
                                                     local sUpgradeRef = oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]][M28Orders.subrefsOrderBlueprint]
                                                     iEnergyPerBP = M28UnitInfo.GetUpgradeEnergyCost(oUnit, sUpgradeRef) / (M28UnitInfo.GetUpgradeBuildTime(oUnit, sUpgradeRef) or 1)
@@ -3738,8 +3738,9 @@ end
 
 function GetEnergyStorageMaximum(aiBrain, bDetailedUpdate)
     --bDetailedUpdate - called periodically (but not by the every tick team resource sharer)
-    if aiBrain:GetEconomyStoredRatio('ENERGY') > 0 then
-        aiBrain[refiMaxEnergyStorage] = aiBrain:GetEconomyStored('ENERGY') / aiBrain:GetEconomyStoredRatio('ENERGY')
+    local iRatio = aiBrain:GetEconomyStoredRatio('ENERGY')
+    if iRatio > 0 then
+        aiBrain[refiMaxEnergyStorage] = aiBrain:GetEconomyStored('ENERGY') / iRatio
         return aiBrain[refiMaxEnergyStorage]
     else
         if bDetailedUpdate then
@@ -3750,8 +3751,9 @@ function GetEnergyStorageMaximum(aiBrain, bDetailedUpdate)
 end
 
 function GetMassStorageMaximum(aiBrain, bDetailedUpdate)
-    if aiBrain:GetEconomyStoredRatio('MASS') > 0 then
-        aiBrain[refiMaxMassStorage] = aiBrain:GetEconomyStored('MASS') / aiBrain:GetEconomyStoredRatio('MASS')
+    local iRatio = aiBrain:GetEconomyStoredRatio('MASS')
+    if iRatio > 0 then
+        aiBrain[refiMaxMassStorage] = aiBrain:GetEconomyStored('MASS') / iRatio
         return aiBrain[refiMaxMassStorage]
     else
         if bDetailedUpdate then
@@ -3819,8 +3821,9 @@ function AllocateTeamEnergyAndMassResources(iTeam)
                 iTotalMassStored = iTotalMassStored + oBrain:GetEconomyStored('MASS')
             end
         end
-        local iAverageEnergyStored = iTotalEnergyStored / M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]
-        local iAverageMassStored = iTotalMassStored / M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]
+        local iActiveBrainDiv = math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])
+        local iAverageEnergyStored = iTotalEnergyStored / iActiveBrainDiv
+        local iAverageMassStored = iTotalMassStored / iActiveBrainDiv
         local iCurEnergySpare, iCurMassSpare
 
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Near start, time='..GetGameTimeSeconds()..'; iAverageEnergyStored='..iAverageEnergyStored..'; iAverageMassStored='..iAverageMassStored) end
@@ -3895,8 +3898,8 @@ function AllocateTeamEnergyAndMassResources(iTeam)
                 for iBrainWithResource, tBrainWithResourceSubtable in tBrainsWithResource do
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Deciding which brain '..tBrainWithResourceSubtable[subrefoBrain].Nickname..' should give its resources to') end
                     for iBrainNeedingResource, tBrainNeedingResourceSubtable in tBrainsNeedingResource do
-                        iResourceToGive = math.min(-tBrainNeedingResourceSubtable[subrefiRemainingResourceNeeded], tBrainWithResourceSubtable[subrefiResourceToGive])
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to give resources to brain '..tBrainNeedingResourceSubtable[subrefoBrain].Nickname..'; iResourceToGive='..iResourceToGive..'; tBrainNeedingResourceSubtable[subrefiRemainingResourceNeeded]='..tBrainNeedingResourceSubtable[subrefiRemainingResourceNeeded]..'; tBrainWithResourceSubtable[subrefiResourceToGive]='..tBrainWithResourceSubtable[subrefiResourceToGive]) end
+                        iResourceToGive = math.min(-(tBrainNeedingResourceSubtable[subrefiRemainingResourceNeeded] or 0), (tBrainWithResourceSubtable[subrefiResourceToGive] or 0))
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to give resources to brain '..tBrainNeedingResourceSubtable[subrefoBrain].Nickname..'; iResourceToGive='..iResourceToGive..'; tBrainNeedingResourceSubtable[subrefiRemainingResourceNeeded]='..(tBrainNeedingResourceSubtable[subrefiRemainingResourceNeeded] or 0)..'; tBrainWithResourceSubtable[subrefiResourceToGive]='..(tBrainWithResourceSubtable[subrefiResourceToGive] or 0)) end
                         if iResourceToGive > 0 then
                             if iResourceType == refiResourceEnergy then
                                 GiveResourcesToPlayer(tBrainWithResourceSubtable[subrefoBrain], tBrainNeedingResourceSubtable[subrefoBrain], 0, iResourceToGive)
@@ -3904,8 +3907,8 @@ function AllocateTeamEnergyAndMassResources(iTeam)
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to give '..iResourceToGive..' mass from player '..tBrainWithResourceSubtable[subrefoBrain].Nickname..' to player '..tBrainNeedingResourceSubtable[subrefoBrain].Nickname) end
                                 GiveResourcesToPlayer(tBrainWithResourceSubtable[subrefoBrain], tBrainNeedingResourceSubtable[subrefoBrain], iResourceToGive, 0)
                             end
-                            tBrainNeedingResourceSubtable[subrefiRemainingResourceNeeded] = tBrainNeedingResourceSubtable[subrefiRemainingResourceNeeded] + iResourceToGive
-                            tBrainWithResourceSubtable[subrefiResourceToGive] = tBrainWithResourceSubtable[subrefiResourceToGive] - iResourceToGive
+                            tBrainNeedingResourceSubtable[subrefiRemainingResourceNeeded] = (tBrainNeedingResourceSubtable[subrefiRemainingResourceNeeded] or 0) + iResourceToGive
+                            tBrainWithResourceSubtable[subrefiResourceToGive] = (tBrainWithResourceSubtable[subrefiResourceToGive] or 0) - iResourceToGive
                             if tBrainWithResourceSubtable[subrefiResourceToGive] <= 0 then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Remaining resource available for brain '..tBrainWithResourceSubtable[subrefoBrain].Nickname..' to give='..tBrainWithResourceSubtable[subrefiResourceToGive]..' so will break') end
                                 break
@@ -4171,12 +4174,12 @@ function ConsiderFutureMexUpgrade(oMex, iOverrideSecondsToWait)
                         iUpgradingMexCount = table.getn(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes])
                     end
                     if iMexTechLevel == 1 then
-                        iMexesOfHigherTech = M28Team.tTeamData[iTeam][M28Team.refiUpgradedMexCount] / M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]
+                        iMexesOfHigherTech = (M28Team.tTeamData[iTeam][M28Team.refiUpgradedMexCount] or 0) / math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])
                     else
                         iMexesOfHigherTech = aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[23] or _m28InitCat and _m28InitCat()[23] or (M28UnitInfo.refCategoryMex - categories.TECH1 - categories.TECH2)))
                     end
                     if iMexesOfHigherTech <= 3 * (1 + iUpgradingMexCount) then  --e.g. want 3 t2 mex for every 1 t1 mex that are upgrading, so significantly increase the time to wait by up to 3 times
-                        iTimeThreshold = iTimeThreshold * (3 - 2 * iMexesOfHigherTech / (3 * (1 + iUpgradingMexCount)))
+                        iTimeThreshold = iTimeThreshold * (3 - 2 * iMexesOfHigherTech / (3 * math.max(1, 1 + iUpgradingMexCount)))
                         if iMexesOfHigherTech <= 2 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] then iTimeThreshold = iTimeThreshold * 2 end
                     end
                     if tHigherTierPriorityState.iWaitCap then
@@ -4314,7 +4317,7 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
                     LOG(sFunctionRef..': Mex is in iCurPlateauOrZero='..(iCurPlateauOrZero or 'nil')..'; iCurZone='..(iCurZone or 'nil')..'; Mod dist%='..tLZOrWZTeamData[M28Map.refiModDistancePercent])
                 end
                 --Wait 1 tick if oOptionalEngineer is set and we might be on last upgrade in zone, to make sure our tracking of active upgrades is updated
-                if oOptionalEngineer and tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] == 1 and tLZOrWZTeamData[M28Map.subrefMexCountByTech][iMexTechLevel] < tLZOrWZData[M28Map.subrefLZOrWZMexCount] and iMexTechLevel > 1 then
+                if oOptionalEngineer and tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] == 1 and tLZOrWZTeamData[M28Map.subrefMexCountByTech][math.min(3, iMexTechLevel)] < tLZOrWZData[M28Map.subrefLZOrWZMexCount] and iMexTechLevel > 1 then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Waiting 1 sec so our upgrade count can update, tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades]='..tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades]..'; will first try updating upgrade tracking') end
                     local oMexUpgradingToThis
                     if EntityCategoryContains(M28UnitInfo.refCategoryMex, oOptionalEngineer.UnitId) then
@@ -4344,7 +4347,7 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
                 end
                 local tMexCounts = tLZOrWZTeamData[M28Map.subrefMexCountByTech]
                 local bZoneHasLowerTechMex = tMexCounts and ((tMexCounts[1] or 0) > 0 or (iMexTechLevel >= 3 and (tMexCounts[2] or 0) > 0))
-                if not(tMexUpgradeAggressionState.bStrongEco) and M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refbPrioritiseProduction] and M28Conditions.TeamHasLowMass(iTeam) and (not(tLZOrWZTeamData[M28Map.refbBaseInSafePosition]) or tLZOrWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] or ((tLZOrWZTeamData[M28Map.subrefMexCountByTech][iMexTechLevel - 1] or 0) == 0)) then
+                if not(tMexUpgradeAggressionState.bStrongEco) and M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refbPrioritiseProduction] and M28Conditions.TeamHasLowMass(iTeam) and (not(tLZOrWZTeamData[M28Map.refbBaseInSafePosition]) or tLZOrWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] or ((tLZOrWZTeamData[M28Map.subrefMexCountByTech][math.max(1, math.min(3, iMexTechLevel - 1))] or 0) == 0)) then
                     if bZoneHasLowerTechMex then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will call this function again in a while as we want to prioritise production at the moment') end
                         ForkThread(M28Utilities.DelayedFunction, 60, ConsiderUpgradingMexDueToCompletion, {oJustBuilt})
@@ -4481,7 +4484,7 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
             else
                 local _, tPowerLZOrWZTeamData = M28Map.GetLandOrWaterZoneData(oJustBuilt:GetPosition(), true, iTeam)
                 local tPowerMexCounts = tPowerLZOrWZTeamData and tPowerLZOrWZTeamData[M28Map.subrefMexCountByTech]
-                if tPowerMexCounts and ((tPowerMexCounts[1] or 0) > 0 or (iMexTechLevel >= 3 and (tPowerMexCounts[2] or 0) > 0)) then
+                if tPowerMexCounts and (tPowerMexCounts[1] or 0) > 0 then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will call this function again in a while as we arent upgrading due to low power') end
                     ForkThread(M28Utilities.DelayedFunction, 10, ConsiderUpgradingMexDueToCompletion, {oJustBuilt})
                 end

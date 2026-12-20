@@ -2209,9 +2209,9 @@ function SendMessageAboutTooManyPings(iTeam)
             end
         end
 
-        if oBrainToSendMessage[refiAssignedPersonality] == refiFletcher then
+        if oBrainToSendMessage and oBrainToSendMessage[refiAssignedPersonality] == refiFletcher then
             AddPotentialMessage('[Fletcher]: Yeah, yeah. Give it a rest already with those pings', 'X05_Fletcher_M02_04950', 'X05_VO', true)
-        else
+        elseif oBrainToSendMessage then
             AddPotentialMessage('Shutup', nil, nil, true)
             AddPotentialMessage('I cant hear myself think with all those pings', nil, nil, true)
             AddPotentialMessage('I heard you with the first ping', nil, nil, true)
@@ -2220,7 +2220,7 @@ function SendMessageAboutTooManyPings(iTeam)
             AddPotentialMessage('Please stop pinging so much, it\'s annoying', nil, nil, true)
         end
 
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished getting potential global and team messages, tsPotentialMessages='..repru(tsPotentialMessages)..'; tsPotentialTeamMessages='..repru(tsPotentialTeamMessages)..'; oBrainToSendMessage='..(oBrainToSendMessage.Nickname or 'nil')) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished getting potential global and team messages, tsPotentialMessages='..repru(tsPotentialMessages)..'; tsPotentialTeamMessages='..repru(tsPotentialTeamMessages)..'; oBrainToSendMessage='..(oBrainToSendMessage and oBrainToSendMessage.Nickname or 'nil')) end
         local bSendGlobal = true
         local bSendTeam = true
         if M28Utilities.IsTableEmpty(tsPotentialMessages) == false and M28Utilities.IsTableEmpty(tsPotentialTeamMessages) == false then

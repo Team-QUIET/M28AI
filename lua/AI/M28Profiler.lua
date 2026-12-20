@@ -488,12 +488,12 @@ function LogGamePerformanceData()
                 if iMicroStutterTimeAtSummaryStart == 0 then iMicroStutterTimeAtSummaryStart = iTimeAtSingleTickStart end
                 iMicroStutterTicksSinceSummary = iMicroStutterTicksSinceSummary + 1
 
-                if iTickWallTime > iMicroStutterTickThreshold then
+                if iTickWallTime > 0 and iTickWallTime > iMicroStutterTickThreshold then
                     LOG('SimTickStall: GameTick='..math.floor(GetGameTimeSeconds() * 10)..'; WallTime='..iTickWallTime..'; ActualTicksPerSecond='..(1 / iTickWallTime)..'; Threshold='..iMicroStutterTickThreshold)
                 end
 
                 if iMicroStutterTicksSinceSummary >= iMicroStutterSummaryTicks then
-                    local iSummaryWallTime = iTimeAfterTick - iMicroStutterTimeAtSummaryStart
+                    local iSummaryWallTime = math.max(0.0001, iTimeAfterTick - iMicroStutterTimeAtSummaryStart)
                     LOG('SimTickRate: GameTick='..math.floor(GetGameTimeSeconds() * 10)..'; SampleTicks='..iMicroStutterTicksSinceSummary..'; WallTime='..iSummaryWallTime..'; ActualTicksPerSecond='..(iMicroStutterTicksSinceSummary / iSummaryWallTime))
                     iMicroStutterTicksSinceSummary = 0
                     iMicroStutterTimeAtSummaryStart = iTimeAfterTick

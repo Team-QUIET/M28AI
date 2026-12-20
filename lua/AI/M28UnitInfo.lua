@@ -1299,7 +1299,7 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
                         if not(tUnitThreatByIDAndType[sUnitId][iThreatRef]) then tUnitThreatByIDAndType[sUnitId][iThreatRef] = (iBaseThreat or 0) end
                     end
                     if iBaseThreat == 0 and bSubmersibleOnly and bEnemyUnits and EntityCategoryContains(refCategoryAmphibious, sUnitId) and IsUnitUnderwater(oUnit) then
-                        iBaseThreat = oUnit[refiUnitMassCost] * 0.35
+                        iBaseThreat = (oUnit[refiUnitMassCost] or GetUnitMassCost(oUnit)) * 0.35
                     end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iBaseThreat='..iBaseThreat..'; bJustGetMassValue='..tostring(bJustGetMassValue)..'; bCPUPerformanceMode='..tostring(M28Utilities.bCPUPerformanceMode)) end
                     if iBaseThreat > 0 then
@@ -1310,6 +1310,8 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
                             end
                         else
                             --Have got the base threat for this type of unit, now adjust threat for unit health if want to calculate actual threat
+                            iOtherAdjustFactor = 1
+                            iHealthFactor = 1
                             iCurShield, iMaxShield = GetCurrentAndMaximumShield(oUnit)
                             iMaxHealth = oUnit:GetMaxHealth() + iMaxShield
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMaxHealth='..(iMaxHealth or 'nil')) end
@@ -1418,7 +1420,7 @@ function GetUnitCombatThreat(oUnit, bEnemyUnits, bJustGetMassValue, bIndirectFir
         iBaseThreat = (iBaseThreat or 0) * iEnemyACUThreatMultiplier
     end
     if iBaseThreat == 0 and bSubmersibleOnly and bEnemyUnits and EntityCategoryContains(refCategoryAmphibious, sUnitId) and IsUnitUnderwater(oUnit) then
-        iBaseThreat = oUnit[refiUnitMassCost] * 0.35
+        iBaseThreat = (oUnit[refiUnitMassCost] or GetUnitMassCost(oUnit)) * 0.35
     end
     if not(iBaseThreat) or iBaseThreat <= 0 then return 0 end
     local iCurThreat
@@ -2274,11 +2276,11 @@ end
 function GetUnitHealthAndShieldPercent(oUnit)
     local iCurHealth = oUnit:GetHealth()
     local iMaxHealth = oUnit:GetMaxHealth()
-    if oUnit.MyShield.GetHealth and oUnit:GetFractionComplete() == 1 then
+    if oUnit.MyShield and oUnit.MyShield.GetHealth and oUnit:GetFractionComplete() == 1 then
         iCurHealth = iCurHealth + oUnit.MyShield:GetHealth()
         iMaxHealth = iMaxHealth + oUnit.MyShield:GetMaxHealth()
     end
-    return iCurHealth / iMaxHealth
+    return iCurHealth / math.max(1, iMaxHealth)
 end
 
 function GetUnitMaxHealthIncludingShield(oUnit)
@@ -2858,7 +2860,7 @@ function RecordUnitRange(oUnit, bReferenceIsATableWithUnitId)
                 end
             end
             if oUnit.UnitId == 'ual0204' and oUnit:HasEnhancement('EnhancedWeapon') then
-                oUnit[refiDFRange] = oUnit[refiDFRange] * 1.25
+                oUnit[refiDFRange] = (oUnit[refiDFRange] or 0) * 1.25
             end
         end
         if EntityCategoryContains(categories.EXPERIMENTAL - refCategoryFatboy, oUnit.UnitId) then
@@ -3602,7 +3604,7 @@ end
 function ToggleUnitDiveOrSurfaceStatus(oUnit)
     --Assumes have already checked that the unit is or isnt underwater
     if bDontConsiderCombinedArmy or oUnit.M28Active then
-        if not(oUnit[refbSpecialMicroActive]) or GetGameTimeSeconds() > oUnit[refiGameTimeToResetMicroActive] then
+        if not(oUnit[refbSpecialMicroActive]) or GetGameTimeSeconds() > (oUnit[refiGameTimeToResetMicroActive] or 0) then
             local M28Orders = import('/mods/M28AI/lua/AI/M28Orders.lua')
             M28Orders.IssueTrackedClearCommands(oUnit)
             IssueDive({oUnit})

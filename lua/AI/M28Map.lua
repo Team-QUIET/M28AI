@@ -2463,15 +2463,16 @@ local function AssignRemainingSegmentsToLandZones()
     end
 
     --Cycle through every nth segment on the map - only consider every iMaxSegmentSearchDistance 'th segment (for performance reasons), and check if it has nearby land zones, and if not then create a new land zone at this position
-    local iXTotalIntervals = math.floor(iMaxLandSegmentX / iMaxSegmentSearchDistance)
-    local iXDifToSegmentSize = iMaxLandSegmentX - iMaxSegmentSearchDistance * iXTotalIntervals
-    local iXStartSegmentAdjust =  math.floor((-iXDifToSegmentSize + iMaxSegmentSearchDistance) * -0.5)
-    local iXStartSegment = iXStartSegmentAdjust + iMaxSegmentSearchDistance
-    local iXEndSegment = iXStartSegmentAdjust + iMaxSegmentSearchDistance * iXTotalIntervals
-    local iDistanceBetweenSquares = iMaxSegmentSearchDistance * iLandZoneSegmentSize
+    local iSafeSegmentSearchDist = math.max(1, iMaxSegmentSearchDistance)
+    local iXTotalIntervals = math.floor(iMaxLandSegmentX / iSafeSegmentSearchDist)
+    local iXDifToSegmentSize = iMaxLandSegmentX - iSafeSegmentSearchDist * iXTotalIntervals
+    local iXStartSegmentAdjust =  math.floor((-iXDifToSegmentSize + iSafeSegmentSearchDist) * -0.5)
+    local iXStartSegment = iXStartSegmentAdjust + iSafeSegmentSearchDist
+    local iXEndSegment = iXStartSegmentAdjust + iSafeSegmentSearchDist * iXTotalIntervals
+    local iDistanceBetweenSquares = iSafeSegmentSearchDist * iLandZoneSegmentSize
     local iStartPositionX = iXStartSegment * iLandZoneSegmentSize - iLandZoneSegmentSize * 0.5 + rMapPotentialPlayableArea[1] - iDistanceBetweenSquares
 
-    local iZTotalIntervals = math.floor(iMaxLandSegmentZ / iMaxSegmentSearchDistance)
+    local iZTotalIntervals = math.floor(iMaxLandSegmentZ / iSafeSegmentSearchDist)
     local iZDifToSegmentSize = iMaxLandSegmentZ - iMaxSegmentSearchDistance * iZTotalIntervals
     local iZStartSegmentAdjust =  math.floor((-iZDifToSegmentSize + iMaxSegmentSearchDistance) * -0.5)
     local iZStartSegment = iZStartSegmentAdjust + iMaxSegmentSearchDistance
@@ -3327,7 +3328,7 @@ function RecordMidpointAndOtherDataForZone(iPlateau, iZone, tLZData, tOptionalSt
     local bUseStartPosition = false
     if tOptionalStartPositionsInZone then
         tAverage = M28Utilities.GetAverageOfLocations(tOptionalStartPositionsInZone)
-        if iPlateau == NavUtils.GetTerrainLabel(refPathingTypeHover, tAverage) and iBaseIslandWanted == NavUtils.GetTerrainLabel(refPathingTypeLand, tAverage) then
+        if tAverage and iPlateau == NavUtils.GetTerrainLabel(refPathingTypeHover, tAverage) and iBaseIslandWanted == NavUtils.GetTerrainLabel(refPathingTypeLand, tAverage) then
             local iStartSegmentX, iStartSegmentZ = GetPathingSegmentFromPosition(tAverage)
             if tLandZoneBySegment[iStartSegmentX][iStartSegmentZ] == iZone then
                 bUseStartPosition = true
@@ -3335,7 +3336,7 @@ function RecordMidpointAndOtherDataForZone(iPlateau, iZone, tLZData, tOptionalSt
             end
         end
     end
-    if not(bUseStartPosition) then
+    if not(bUseStartPosition) or not(tAverage) then
         tAverage = {(iMinX + iMaxX)*0.5, 0, (iMinZ + iMaxZ) * 0.5}
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Setting average position based on min and max X and Z='..repru(tAverage)) end
     end
@@ -3408,6 +3409,9 @@ function RecordMidpointAndOtherDataForZone(iPlateau, iZone, tLZData, tOptionalSt
         iAveragePlateau, iAverageLandZone = GetPlateauAndLandZoneReferenceFromPosition(tAverage, false)
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAveragePlateau='..iAveragePlateau..'; iAverageLandZone='..iAverageLandZone..'; Is table of mex locations empty='..tostring(M28Utilities.IsTableEmpty(tLZData[subrefLZOrWZMexLocations]))) end
+    if not(tAverage) then
+        tAverage = {(iMinX + iMaxX)*0.5, 0, (iMinZ + iMaxZ) * 0.5}
+    end
     if (iAveragePlateau == iPlateau and iAverageLandZone == iZone) or M28Utilities.IsTableEmpty(tLZData[subrefLZOrWZMexLocations]) then
         --Either we have a valid location (in which case fine), or we have no mexes to use as a backup so will just use the midpoint (will cause some issues down the line though e.g. with the LZ not registering as being pathable to other land zones)
         tLZData[subrefMidpoint] = {tAverage[1], GetSurfaceHeight(tAverage[1], tAverage[3]), tAverage[3]}
@@ -3955,10 +3959,10 @@ function DelayedConsiderationOfWhetherToIgnoreEnemyBase(tLZData, tLZTeamData, iT
         tLZTeamData['DelayedConsiderNearestEnemyCheck'] = false
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..'; Time='..GetGameTimeSeconds()..'; iDelayInSeconds='..iDelayInSeconds..'; Mod dist%='..tLZTeamData[refiModDistancePercent]..'; Enemy mass='..(tLZTeamData[subrefThreatEnemyStructureTotalMass] or 0)..'; SValue='..tLZTeamData[subrefLZSValue]..'; Ally combat='..tLZTeamData[subrefLZTThreatAllyCombatTotal]..'; Enemy combat='..tLZTeamData[subrefTThreatEnemyCombatTotal]..'; Time since last update='..GetGameTimeSeconds() - (tLZTeamData[subrefiTimeOfLastEnemyUnitPosUpdate] or 0)) end
         if tLZTeamData[refiModDistancePercent] == 1 then
-            if tLZTeamData[subrefLZSValue] > 0 and tLZTeamData[subrefLZTThreatAllyCombatTotal] >= tLZTeamData[subrefTThreatEnemyCombatTotal] and ((tLZTeamData[subrefThreatEnemyStructureTotalMass] or 0) == 0 or (tLZTeamData[subrefLZSValue] >= 1000 and tLZTeamData[subrefMexCountByTech][1] + tLZTeamData[subrefMexCountByTech][2] + tLZTeamData[subrefMexCountByTech][3] >= tLZData[subrefLZOrWZMexCount]))  then
+            if tLZTeamData[subrefLZSValue] > 0 and (tLZTeamData[subrefLZTThreatAllyCombatTotal] or 0) >= tLZTeamData[subrefTThreatEnemyCombatTotal] and ((tLZTeamData[subrefThreatEnemyStructureTotalMass] or 0) == 0 or (tLZTeamData[subrefLZSValue] >= 1000 and tLZTeamData[subrefMexCountByTech][1] + tLZTeamData[subrefMexCountByTech][2] + tLZTeamData[subrefMexCountByTech][3] >= tLZData[subrefLZOrWZMexCount]))  then
                 RecordClosestAllyAndEnemyBaseForEachLandZone(iTeam, true)
             end
-            if tLZTeamData[subrefLZSValue] >= (tLZTeamData[subrefThreatEnemyStructureTotalMass] or 0) and (tLZTeamData[subrefThreatEnemyStructureTotalMass] or 0) <= 1000 and tLZTeamData[subrefLZTThreatAllyCombatTotal] >= 500 and tLZTeamData[subrefTThreatEnemyCombatTotal] < math.min(200, tLZTeamData[subrefLZTThreatAllyCombatTotal] * 0.1) then
+            if tLZTeamData[subrefLZSValue] >= (tLZTeamData[subrefThreatEnemyStructureTotalMass] or 0) and (tLZTeamData[subrefThreatEnemyStructureTotalMass] or 0) <= 1000 and (tLZTeamData[subrefLZTThreatAllyCombatTotal] or 0) >= 500 and tLZTeamData[subrefTThreatEnemyCombatTotal] < math.min(200, (tLZTeamData[subrefLZTThreatAllyCombatTotal] or 0) * 0.1) then
                 DelayedConsiderationOfWhetherToIgnoreEnemyBase(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, math.min(60, iDelayInSeconds + 5))
             end
         end
@@ -3975,7 +3979,7 @@ function DelayedConsiderationOfWhetherToIgnoreFriendlyBase(tLZData, tLZTeamData,
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..'; Time='..GetGameTimeSeconds()..'; iDelayInSeconds='..iDelayInSeconds..'; Mod dist%='..tLZTeamData[refiModDistancePercent]..'; S Value='..(tLZTeamData[subrefLZSValue] or 0)..'; Ally combat='..tLZTeamData[subrefLZTThreatAllyCombatTotal]..'; Enemy combat='..tLZTeamData[subrefTThreatEnemyCombatTotal]..'; Factories in zone='..M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryFactory)..'; Time since last update of enemy positions='..GetGameTimeSeconds() - (tLZTeamData[subrefiTimeOfLastEnemyUnitPosUpdate] or 0)) end
         local iConstructedFactories = M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryFactory)
         if iConstructedFactories == 0 and GetGameTimeSeconds() >= 180 then
-            if tLZTeamData[subrefLZTThreatAllyCombatTotal] <= tLZTeamData[subrefTThreatEnemyCombatTotal] or (tLZTeamData[subrefThreatEnemyStructureTotalMass] or 0) > 30 and tLZTeamData[subrefMexCountByTech][1] + tLZTeamData[subrefMexCountByTech][2] + tLZTeamData[subrefMexCountByTech][3] < math.min(tLZData[subrefLZOrWZMexCount], 2)  then
+            if (tLZTeamData[subrefLZTThreatAllyCombatTotal] or 0) <= tLZTeamData[subrefTThreatEnemyCombatTotal] or (tLZTeamData[subrefThreatEnemyStructureTotalMass] or 0) > 30 and tLZTeamData[subrefMexCountByTech][1] + tLZTeamData[subrefMexCountByTech][2] + tLZTeamData[subrefMexCountByTech][3] < math.min(tLZData[subrefLZOrWZMexCount], 2)  then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will update closest ally and enemy and closest friendlybase in particular') end
                 RecordClosestAllyAndEnemyBaseForEachLandZone(iTeam, false, true)
             else
@@ -4022,7 +4026,7 @@ function RecordClosestAllyAndEnemyBaseForEachLandZone(iTeam, bOnlyCheckIfEnemyBa
                 if bOnlyCheckIfEnemyBaseToIgnore then
                     local tLZOrWZData, tLZOrWZTeamData = GetLandOrWaterZoneData(GetPlayerStartPosition(oBrain), true, iTeam)
                     if (tLZOrWZTeamData[subrefThreatEnemyStructureTotalMass] == 0 and (tLZOrWZTeamData[subrefMexCountByTech][1] > 0 or tLZOrWZTeamData[subrefMexCountByTech][2] > 0 or tLZOrWZTeamData[subrefMexCountByTech][3] > 0 or (tLZOrWZTeamData[subrefLZSValue] or 0) >= 80))
-                            or (tLZOrWZTeamData[subrefLZSValue] > 0 and tLZOrWZTeamData[subrefLZTThreatAllyCombatTotal] >= tLZOrWZTeamData[subrefTThreatEnemyCombatTotal] and ((tLZOrWZTeamData[subrefThreatEnemyStructureTotalMass] or 0) == 0 or (tLZOrWZTeamData[subrefLZSValue] >= 1000 and tLZOrWZTeamData[subrefMexCountByTech][1] + tLZOrWZTeamData[subrefMexCountByTech][2] + tLZOrWZTeamData[subrefMexCountByTech][3] >= tLZOrWZTeamData[subrefLZOrWZMexCount]))) then
+                            or (tLZOrWZTeamData[subrefLZSValue] > 0 and (tLZOrWZTeamData[subrefLZTThreatAllyCombatTotal] or 0) >= tLZOrWZTeamData[subrefTThreatEnemyCombatTotal] and ((tLZOrWZTeamData[subrefThreatEnemyStructureTotalMass] or 0) == 0 or (tLZOrWZTeamData[subrefLZSValue] >= 1000 and tLZOrWZTeamData[subrefMexCountByTech][1] + tLZOrWZTeamData[subrefMexCountByTech][2] + tLZOrWZTeamData[subrefMexCountByTech][3] >= tLZOrWZTeamData[subrefLZOrWZMexCount]))) then
                         bIgnoreThisBase = true
                     end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to ignore enemy brain '..oBrain.Nickname..'; tLZOrWZTeamData[subrefThreatEnemyStructureTotalMass]='..(tLZOrWZTeamData[subrefThreatEnemyStructureTotalMass] or 'nil')..'; Our t1 mex count='..(tLZOrWZTeamData[subrefMexCountByTech][1])..'; T2='..(tLZOrWZTeamData[subrefMexCountByTech][2])..'; S Value='..(tLZOrWZTeamData[subrefLZSValue] or 'nil')..'; bIgnoreThisBase='..tostring(bIgnoreThisBase or false)) end
@@ -4036,7 +4040,7 @@ function RecordClosestAllyAndEnemyBaseForEachLandZone(iTeam, bOnlyCheckIfEnemyBa
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Recording enemy base for brain '..oBrain.Nickname..' with index='..oBrain:GetArmyIndex()..'; location='..repru(GetPlayerStartPosition(oBrain))..'; Island ref of the base='..(NavUtils.GetTerrainLabel(refPathingTypeLand, GetPlayerStartPosition(oBrain)) or 'nil')) end
                     table.insert(tEnemyBases, GetPlayerStartPosition(oBrain))
                     tBrainsByIndex[oBrain:GetArmyIndex()] = oBrain
-                    if oBrain[refbIgnoreForNearestPlayerIndexByTeam][iTeam] then oBrain[refbIgnoreForNearestPlayerIndexByTeam][iTeam] = nil end
+                    if oBrain[refbIgnoreForNearestPlayerIndexByTeam] and oBrain[refbIgnoreForNearestPlayerIndexByTeam][iTeam] then oBrain[refbIgnoreForNearestPlayerIndexByTeam][iTeam] = nil end
                 end
             end
         end
@@ -5636,7 +5640,7 @@ function UpdateNewPrimaryBaseLocation(aiBrain, bIgnoreIfDefeated)
             --Below is from M27 - not sure if still need it; it is also based in part on how long since we last scouted the location with an air scout and whether there were any enemy buildings there, but land zone logic should give an alternative way of checking if any buildings there
         end
         --Have we changed position and are dealing with an M28 brain?
-        if aiBrain.M28AI and not(tPrevPosition[1] == aiBrain[reftPrimaryEnemyBaseLocation][1] and tPrevPosition[3] == aiBrain[reftPrimaryEnemyBaseLocation][3]) then
+        if aiBrain.M28AI and tPrevPosition and table.getn(tPrevPosition) >= 3 and not(tPrevPosition[1] == aiBrain[reftPrimaryEnemyBaseLocation][1] and tPrevPosition[3] == aiBrain[reftPrimaryEnemyBaseLocation][3]) then
             --We have changed position so update any global variables that reference this
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will update whether we can path to enemy') end
             ForkThread(SetWhetherCanPathToEnemy, aiBrain)
@@ -5872,10 +5876,10 @@ function RecordPondDetails()
                                         end
 
                                         --Refine the distance - see if can get any closer
-                                        if iEntry == 1 then
+                                        if iEntry <= 1 then
                                             iPrevDist = 0
                                         else
-                                            iPrevDist = tiDistToTry[iEntry - 1]
+                                            iPrevDist = tiDistToTry[math.max(1, math.min(table.getn(tiDistToTry), iEntry - 1))]
                                         end
                                         for iShortDist = iPrevDist + 1, iDist - 1, 1 do
                                             tPossibleWaterPosition = M28Utilities.MoveInDirection(tMex, iAngleAdjust, iDist, true, false, false)
@@ -6022,13 +6026,13 @@ function RecordPondToExpandTo(aiBrain)
         local bMexIsUnderwaterInPond = false
 
         for iCurPondRef, tPondSubtable in tPondDetails do
+            iCurPondValue = 0
+            iCurPondDefensiveValue = 0
             aiBrain[M28Navy.reftiPondValueToUs][iCurPondRef] = 0
             aiBrain[M28Navy.reftiPondThreatToUs][iCurPondRef] = 0
             if M28Utilities.IsTableEmpty(tPondSubtable) == false and (tPondSubtable[subrefiSegmentCount] or 0) >= iMinPondSize then
                 bThisPondHasUnderwaterStartLocation = false
                 if bStartLocationIsUnderwater and NavUtils.GetLabel(refPathingTypeNavy, tStartPos) == iCurPondRef then bThisPondHasUnderwaterStartLocation = true end
-                iCurPondValue = 0
-                iCurPondDefensiveValue = 0
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurPondRef='..iCurPondRef..'; GetAverageDistToPond='..GetAverageDistToPond(tPondSubtable, aiBrain)..'; Dist of X to our start='..math.min(math.abs(tPondSubtable[subrefPondMinX] - GetPlayerStartPosition(aiBrain)[1]), math.abs(GetPlayerStartPosition(aiBrain)[1] - tPondSubtable[subrefPondMaxX]))..'; Dist of Z to our start='..math.min(math.abs(tPondSubtable[subrefPondMinZ] - GetPlayerStartPosition(aiBrain)[3]),  math.abs(GetPlayerStartPosition(aiBrain)[3] - tPondSubtable[subrefPondMaxZ]))..'; MaxX='..tPondSubtable[subrefPondMaxX]..'Z='..tPondSubtable[subrefPondMaxZ]..'; MinX='..tPondSubtable[subrefPondMinX]..'Z='..tPondSubtable[subrefPondMinZ]..'; Mex info='..repru(tPondSubtable[subrefPondMexInfo])..'; Midpoint='..repru(tPondSubtable[subrefPondMidpoint])..'; Segment count='..tPondSubtable[subrefiSegmentCount]..'; bThisPondHasUnderwaterStartLocation='..tostring(bThisPondHasUnderwaterStartLocation)) end
 
                 --Is the pond within 175 of our start position?  First see if X is within distance threshold:
@@ -6218,7 +6222,7 @@ function RecordPondToExpandTo(aiBrain)
                                 local iDistToBuildArea = M28Utilities.GetDistanceBetweenPositions(tNavalBuildArea, GetPlayerStartPosition(aiBrain))
                                 if iDistToBuildArea <= 50 then iCurPondValue = iCurPondValue * 1.1
                                 else
-                                    iCurPondValue = iCurPondValue * math.max(0.1, 1 - 0.4 * iDistToBuildArea / iDistanceThreshold)
+                                    iCurPondValue = iCurPondValue * math.max(0.1, 1 - 0.4 * iDistToBuildArea / math.max(1, iDistanceThreshold))
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurPondValue after adjusting for distance to build area='..iCurPondValue..'; iDistToBuildArea='..iDistToBuildArea..'; iDistanceThreshold='..iDistanceThreshold) end
                                 end
 
@@ -6612,7 +6616,7 @@ function CreateWaterZones()
 
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished searching for potential point for water zone for iIntervalCountX='..iIntervalCountX..'; iIntervalCountZ='..iIntervalCountZ..'; iPotentialZoneStartSegmentX='..(iPotentialZoneStartSegmentX or 'nil')..'; iPotentialZoneStartSegmentZ='..(iPotentialZoneStartSegmentZ or 'nil')) end
 
-            if iPotentialZoneStartSegmentX then
+            if iPotentialZoneStartSegmentX and iPotentialZoneStartSegmentZ then
                 --Check we dont have a nearby segment that belongs to another water zone in this pond
                 if bHadUnderwaterStart then
 
@@ -8662,7 +8666,7 @@ function GetPositionAtOrNearTargetInPathingGroup(tStartPos, tTargetPos, iDistanc
             --Make sure we have at least some distance we're moving away from
             if iDistanceFromTargetToStart == 0 then iDistanceFromTargetToStart = 1 end
 
-            if math.abs(iDistanceFromTargetToStart) < 4 then
+            if iDistanceFromTargetToStart ~= 0 and math.abs(iDistanceFromTargetToStart) < 4 then
                 local iFactorIncrease = 4 / iDistanceFromTargetToStart
                 for iDistanceFactor = 1, table.getn(tDistanceFactors) do
                     tDistanceFactors[iDistanceFactor] = tDistanceFactors[iDistanceFactor] * iFactorIncrease
@@ -8850,7 +8854,7 @@ function RecordBrainStartPoint(oBrain, bReplaceWithFactoryLocation)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': After checking for alternatives, bHaveValidStartPoint='..tostring(bHaveValidStartPoint)..'; brain='..oBrain.Nickname..'; tAltStartPoint='..repru(tAltStartPoint)..'; rMapPotentialPlayableArea='..repru(rMapPotentialPlayableArea)) end
         if not(bIsCampaignMap) and not(M28Conditions.IsCivilianBrain(oBrain)) then M28Utilities.ErrorHandler('Non-civilian brain '..(oBrain.Nickname or 'nil')..' with index '..oBrain:GetArmyIndex()..' has a start position that doesnt have a plateau reference and this isnt a campaign map') end
 
-        if not(bHaveValidStartPoint) then M28Utilities.ErrorHandler('Have been through 250 adjacent segments and not found a valid start point for brain '..(oBrain.Nickname or 'nil')..' with start position '..repru(tStartPoint))
+        if not(bHaveValidStartPoint) or not(tAltStartPoint) then M28Utilities.ErrorHandler('Have been through 250 adjacent segments and not found a valid start point for brain '..(oBrain.Nickname or 'nil')..' with start position '..repru(tStartPoint))
         else
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Changing start point for brain '..(oBrain.Nickname or 'nil')..' to be '..repru(tAltStartPoint)..' from tStartPoint of '..repru(tStartPoint)) end
             tStartPoint = {tAltStartPoint[1], GetSurfaceHeight(tAltStartPoint[1], tAltStartPoint[3]), tAltStartPoint[3]}
@@ -8911,7 +8915,7 @@ function RecordBrainStartPoint(oBrain, bReplaceWithFactoryLocation)
                     end
                 end
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished recording units of desired category by zone, tiPlateauAndZoneUnitCount='..repru(tiPlateauAndZoneUnitCount)..'; iHighestPlateauAndZoneCount='..iHighestPlateauAndZoneCount) end
-                if iHighestPlateauAndZoneCount > 0 then
+                if iHighestPlateauAndZoneCount > 0 and tiHighestPlateauAndZoneRef then
                     local tLZOrWZData
                     local iPlateauOrZero = tiHighestPlateauAndZoneRef[1]
                     local iLandOrWaterZone = tiHighestPlateauAndZoneRef[2]
@@ -8943,7 +8947,7 @@ function GetNearestWaterToBuildNavalFactoryInPlayableArea(aiBrain, tStartPositio
 
     local iAngleToCentre = (iOptionalAngleAdjust or 0)
     local iMaxSearch = math.max(rMapPlayableArea[3] - rMapPlayableArea[1], rMapPlayableArea[4] - rMapPlayableArea[2])
-    iMaxSearch = math.floor(iMaxSearch / iDistInterval) * iDistInterval
+    iMaxSearch = math.floor(iMaxSearch / math.max(1, iDistInterval)) * math.max(1, iDistInterval)
     local tPossibleLocationBase, tPossibleBuildLocation, tNavalBuildArea
     local iBuildingInterval = 4
     local iTerrainLabel
@@ -9546,7 +9550,7 @@ function RecordBackupGameEnderLocation()
                             M28Utilities.DrawRectangle(M28Utilities.GetRectAroundLocation(M28Engineer.GetBuildingMidpointPositionFromPathingSegments(iPreferredSegX, iPreferredSegZ), iPreferredSize*0.5), 4, 400)
                             --Draw the large arti locations in red, and shield locations in blue
                             for iEntry, tLocation in tLZData[subrefGameEnderTemplateBackupLocationSizeAndSegment][subreftLargeArtiLocations] do
-                                M28Utilities.DrawRectangle(M28Utilities.GetRectAroundLocation(tLocation, tLZData[subrefGameEnderTemplateBackupLocationSizeAndSegment][subrefiLargeArtiMaxSize]*0.5), 2, 400)
+                                M28Utilities.DrawRectangle(M28Utilities.GetRectAroundLocation(tLocation, (tLZData[subrefGameEnderTemplateBackupLocationSizeAndSegment][subrefiLargeArtiMaxSize] or 0)*0.5), 2, 400)
                             end
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Large shield locations='..repru(tLZData[subrefGameEnderTemplateBackupLocationSizeAndSegment][subreftLargeShieldLocations])) end
                             for iEntry, tLocation in tLZData[subrefGameEnderTemplateBackupLocationSizeAndSegment][subreftLargeShieldLocations] do
@@ -9778,12 +9782,14 @@ function CreateMexPositionsInLandZones()
     if ScenarioInfo.Options.UnitCap then iUnitCap = tonumber(ScenarioInfo.Options.UnitCap)
     else iUnitCap = 1000
     end
+    iUnitSize = math.max(1, iUnitSize)
     if iUnitCap <= 1100 and iMapSize / iUnitSize >= 10 then
         iMinDistanceFromStartPosition = iMinDistanceFromStartPosition * 2
         iUnitSize = math.floor((iMapSize / 10)/10)*10
     elseif iMapSize > 900 then iMinDistanceFromStartPosition = iMinDistanceFromStartPosition * 1.5
     end
 
+    iUnitSize = math.max(1, iUnitSize)
     local iXIntervalSize = math.floor((rMapPotentialPlayableArea[3] - rMapPotentialPlayableArea[1]) / iUnitSize) - 1
     local iZIntervalSize = math.floor((rMapPotentialPlayableArea[4] - rMapPotentialPlayableArea[2]) / iUnitSize) - 1
     local bNearPlayerStart

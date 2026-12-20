@@ -328,6 +328,9 @@ end
 function RGBtoHSV(red, green, blue)
     -- convert integers to floats
     red, green, blue = RGBtoFloat(red, green, blue)
+    red = math.max(0, red)
+    green = math.max(0, green)
+    blue = math.max(0, blue)
     -- search for the order of the components, which tells us which sector we're in
     if green >= blue then
         if red >= green then    -- red >= green >= blue

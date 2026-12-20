@@ -130,7 +130,7 @@ function ConsiderIfLoudActive()
                 return math.floor(num+.5)
             end
 
-            idp = math.pow(10,idp)
+            idp = math.max(1e-9, math.pow(10,idp))
             return math.floor(num*idp+.5)/idp
         end
     end
@@ -193,7 +193,8 @@ function ErrorHandler(sErrorMessage, bWarningNotError, bIgnoreCount, iIntervalOv
                 else iInterval = 2
                 end
             end
-            if math.floor(iCount / iInterval) == iCount/iInterval then bShowError = true end
+            local iSafeInterval = math.max(1, iInterval)
+            if math.floor(iCount / iSafeInterval) == iCount/iSafeInterval then bShowError = true end
         end
     end
     if bShowError then
@@ -551,7 +552,8 @@ function GetAngleFromAToB(tLocA, tLocB)
             iTheta = 270
         end
     else
-        iTheta = math.atan(math.abs(tLocA[3] - tLocB[3]) / math.abs(tLocA[1] - tLocB[1])) * 180 / math.pi
+        local iAbsDx = math.abs(tLocA[1] - tLocB[1])
+        iTheta = (iAbsDx > 0) and (math.atan(math.abs(tLocA[3] - tLocB[3]) / iAbsDx) * 180 / math.pi) or 90
         if tLocB[1] > tLocA[1] then
             if tLocB[3] > tLocA[3] then
                 return 90 + iTheta
@@ -808,6 +810,7 @@ function GetAverageOfLocations(tAllLocations)
         tTotalPos[3] = tTotalPos[3] + tLocation[3]
         iLocationCount = iLocationCount + 1
     end
+    if iLocationCount == 0 then return nil end
     local tAveragePos = {tTotalPos[1] / iLocationCount, 0, tTotalPos[3] / iLocationCount}
     tAveragePos[2] = GetSurfaceHeight(tAveragePos[1], tAveragePos[3])
     return tAveragePos
