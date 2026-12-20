@@ -992,17 +992,16 @@ CompressedLabelTree = ClassCompressedLabelTree {
             return nil
         end
 
-        -- gather all the leaves
+        -- find first leaf matching label
         for k = 1, TableGetn(self) do
             local instance = self[k]
             local isLeaf = type(instance) == "table"
-            if isLeaf then
-                if instance.Label >= 0 then
-                    cache[head] = instance
-                    head = head + 1
-                end
+            if isLeaf and instance.Label == label then
+                return instance
             end
         end
+
+        return nil
     end,
 
     --- Returns the leaf that encompasses the position, or nil if no leaf does

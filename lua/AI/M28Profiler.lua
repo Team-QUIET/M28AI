@@ -46,7 +46,7 @@ tMemoryOverloadTable = {} --If want to test high memory usage
 iMemoryOverloadCurFactor = 0 --To avoid rerunning exact same logic
 iMemoryCycleCount = 1000
 bActiveMemoryProfiler = false
---bTestProfiler = false
+local bTestProfiler = false
 
 refDebugChannelACU = 'ACU'
 refDebugChannelAir = 'Air'
@@ -408,7 +408,6 @@ function CompareDifferentThreatCalculations(aiBrain)
         local M28Map = import('/mods/M28AI/lua/AI/M28Map.lua')
         local tSpawnLocationBase = M28Map.PlayerStartPoints[aiBrain:GetArmyIndex()]
         local toUnits = {}
-        local M28UnitInfo = import('/mods/M28AI/lua/AI/M28UnitInfo.lua')
         for iUnit, sUnit in tsUnitsToSpawn do
             local oUnit = CreateUnit(sUnit, aiBrain:GetArmyIndex(), tSpawnLocationBase[1], tSpawnLocationBase[2], tSpawnLocationBase[3], 0, 0, 0, 0, 'Air')
             table.insert(toUnits, oUnit)

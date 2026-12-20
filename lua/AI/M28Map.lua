@@ -5556,7 +5556,7 @@ function UpdateNewPrimaryBaseLocation(aiBrain, bIgnoreIfDefeated)
                 for iBrain, oBrain in ArmyBrains do
                     --Get the furthest enemy brain; if none hten fursthest non-ally brain; if none then furthest ally brain
                     local tCurBase = GetPlayerStartPosition(oBrain)
-                    iModDist = M28Utilities.GetDistanceBetweenPositions(tCurBase, tOurStart)
+                    local iModDist = M28Utilities.GetDistanceBetweenPositions(tCurBase, tOurStart)
                     if not(IsAlly(oBrain:GetArmyIndex(), aiBrain:GetArmyIndex())) then
                         iModDist = iModDist + iMapSize * 2
                         if IsEnemy(oBrain:GetArmyIndex(), aiBrain:GetArmyIndex()) then
@@ -7403,9 +7403,9 @@ function RecordLandZonePathingToOtherLandZonesInSamePlateau()
             iHighestLZ = iStartLandZone
         end
         if bDebugMessages == true then
-            LOG(sFunctionRef..': Checking if already recorded for iPlateau '..iPlateau..'; iLowestLZ='..iLowestLZ..'; iHighestLZ='..iHighestLZ..'; tiTempLandPathingDistanceForLZ[iPlateau][iLowestLZ][iHighestLZ]='..(tiTempLandPathingDistanceForLZ[iPlateau][iLowestLZ][iHighestLZ] or 'nil'))
+            LOG(sFunctionRef..': Checking if already recorded for iPlateau '..iPlateau..'; iLowestLZ='..iLowestLZ..'; iHighestLZ='..iHighestLZ..'; tiTempLandPathingDistanceForLZ[iPlateau][iLowestLZ][iHighestLZ]='..((tiTempLandPathingDistanceForLZ[iPlateau][iLowestLZ] and tiTempLandPathingDistanceForLZ[iPlateau][iLowestLZ][iHighestLZ]) or 'nil'))
         end
-        if not(tiTempLandPathingDistanceForLZ[iPlateau][iLowestLZ][iHighestLZ]) then
+        if not(tiTempLandPathingDistanceForLZ[iPlateau][iLowestLZ] and tiTempLandPathingDistanceForLZ[iPlateau][iLowestLZ][iHighestLZ]) then
             if tOptionalLandZoneTravelPath then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Doing adj method, iPlateau='..iPlateau..'; iStartLandZone='..iStartLandZone..'; iOptionalLandTravelDistance='..(iOptionalLandTravelDistance or 'nil')..'; tOptionalLandZoneTravelPath='..repru(tOptionalLandZoneTravelPath)) end
             else M28Profiler.FunctionProfiler('RecordLandZonePathingToOtherLandZones: Detailed Method', M28Profiler.refProfilerStart)
@@ -7568,8 +7568,8 @@ function RecordLandZonePathingToOtherLandZonesInSamePlateau()
         if M28Profiler.bFunctionCallDebugOverride and tPlateauSubtable[subrefLandZoneCount] >= 5 then M28Profiler.FunctionProfiler(sFunctionRef..': iPlateau '..iPlateau, M28Profiler.refProfilerStart) end
 
         tiTempLandPathingDistanceForLZ[iPlateau] = {}
-        tAdjacencyEntriesByZoneAndLevel = {}
-        tiZoneAdjacencyLevelByStartZone = {}
+        local tAdjacencyEntriesByZoneAndLevel = {}
+        local tiZoneAdjacencyLevelByStartZone = {}
         iDetailedAdjacencyLevel = iBaseDetailedAdjacencyLevel
 
         if iMapSize >= 512 and tPlateauSubtable[subrefLandZoneCount] >= 14 then --i.e. calculations being done is effectively this number squared
@@ -9731,12 +9731,12 @@ function CreateMexPositionsInLandZones()
     local sFunctionRef = 'CreateMexPositionsInLandZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
 
-    tbIslandHasStartPositionInIt = {}
-    ttPlayerStartPositions = {}
+    local tbIslandHasStartPositionInIt = {}
+    local ttPlayerStartPositions = {}
     local iCurIsland
     local iStartPositionAdjust = 24
     local iMexDistFromOtherMex = 4
-    tiBaseMexGroupings = {}
+    local tiBaseMexGroupings = {}
     local iCurTerrainHeight
     local function CreateMexGroupingAroundPosition(iIsland, iBaseX, iBaseZ, bBasePosition)
         table.insert(tiBaseMexGroupings, {iBaseX, iBaseZ})

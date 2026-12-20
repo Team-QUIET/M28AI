@@ -23,7 +23,7 @@ function AddReprCommands()
                     if tTable == nil then
                         return 'nil'
                     else
-                        function GetVariableTypeOrValue(variable, iCurSubtableLevel)
+                        local function GetVariableTypeOrValue(variable, iCurSubtableLevel)
                             if type(variable) == 'nil' then
                                 return 'nil'
                             elseif type(variable) == 'number' then
@@ -62,7 +62,7 @@ function AddReprCommands()
                 if tTable == nil then
                     return 'nil'
                 else
-                    function GetVariableTypeOrValue(variable, iCurSubtableLevel)
+                    local function GetVariableTypeOrValue(variable, iCurSubtableLevel)
                         if type(variable) == 'nil' then
                             return 'nil'
                         elseif type(variable) == 'number' then

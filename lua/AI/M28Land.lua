@@ -1141,7 +1141,7 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
     -- Teammates' units gathered beside this wave attack with it, so armies too small alone can
     -- still commit together; their own planner counts this wave the same way.
     local aiBrain = tUnits[1]:GetAIBrain()
-    local iForce, tAlliedTargetForce
+    local iForce, _, tAlliedTargetForce
     if iPrecomputedForce ~= nil then
         iForce = iPrecomputedForce
         tAlliedTargetForce = tPrecomputedAlliedTargets
