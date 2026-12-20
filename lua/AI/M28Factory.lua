@@ -7703,7 +7703,7 @@ local function IsCombinedCombatBudgetAvailable(aiBrain, oFactory, sBlueprint, iM
     local bMassAvailable = iMassDrain + iLandHeadroom <= iGrossMass * (iCombatMassShare - (bNaval and 0 or iWaterMapShift))
         and not(bLand and iWaterMapShift > 0 and iLandMass > iGrossMass * iLandMassShare * iWaterMapLandShareFactor)
     local bEnergyAvailable = iEnergyDrain <= (tTeamData[M28Team.subrefiTeamGrossEnergy] or 0) * iCombatEnergyShare
-    return bMassAvailable and bEnergyAvailable, bMassAvailable, iLandHeadroom, bEnergyAvailable
+    return bMassAvailable and bEnergyAvailable, bMassAvailable, iLandHeadroom, bEnergyAvailable, iLandMass
 end
 
 local function CanReserveContinuousLandProduction(aiBrain, oFactory, sBlueprint, iMassDrain, iEnergyDrain, toManagedFactories)
@@ -7743,11 +7743,14 @@ local function CanReserveContinuousLandProduction(aiBrain, oFactory, sBlueprint,
         end
     end
     -- Keep a bounded combat stream alongside workers and income upgrades at the unlocked tech.
-    local bMassAvailable = iMassDrain <= (tTeamData[M28Team.subrefiTeamGrossMass] or 0) * (bT1 and iT1LandMassShare or iLandMassShare)
-    local iMinEnergyRatio = bEarlyT1Window and 0.25 or 0.5
+    -- In the 90-240s T1 opening window allow unassisted land factories up to iLandMassShare (35%)
+    -- so teammates in 3v3/4v4 can each queue opening tanks while preserving air's headroom.
+    local iShareCap = bEarlyT1Window and iLandMassShare or (bT1 and iT1LandMassShare or iLandMassShare)
+    local bMassAvailable = iMassDrain <= (tTeamData[M28Team.subrefiTeamGrossMass] or 0) * iShareCap
+    local iMinEnergyRatio = bEarlyT1Window and 0.20 or 0.5
     -- Expose funded mass demand even when power prevents starting the queue.
     return bMassAvailable and bCombinedAvailable
-        and not(bEarlyT1Window and tTeamData[M28Team.subrefbTeamIsStallingEnergy])
+        and not(bEarlyT1Window and (tTeamData[M28Team.subrefbTeamIsStallingEnergy] or tTeamData[M28Team.subrefbTeamIsStallingMass]))
         and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= iMinEnergyRatio
         and iEnergyDrain <= (tTeamData[M28Team.subrefiTeamGrossEnergy] or 0) * (bT1 and 0.3 or 0.4), bMassAvailable
 end
@@ -7947,8 +7950,9 @@ GetFactoryProductionAdmission = function(aiBrain, oFactory, sBlueprint, oAdditio
     local bInitialT3CombatReserve = CanReserveInitialT3CombatProduction(aiBrain, oFactory, sBlueprint, iCandidateMassDrain, iCandidateEnergyDrain, toManagedFactories)
 
     local bContinuousLandReserve, bContinuousLandMassAvailable = CanReserveContinuousLandProduction(aiBrain, oFactory, sBlueprint, iCandidateMassDrain, iCandidateEnergyDrain, toManagedFactories)
+    local bContinuousLandFunded = false
     local function RecordCombatEnergyDemand()
-        if bInitialT3CombatReserve or bContinuousLandMassAvailable or bAirMassAvailable then
+        if bInitialT3CombatReserve or bContinuousLandMassAvailable or bContinuousLandFunded or bAirMassAvailable then
             oFactory.M28CombatEnergyDemand = {time = GetGameTimeSeconds(), energy = tDetails.iCandidateEnergyDrain}
         end
     end
@@ -7986,7 +7990,24 @@ GetFactoryProductionAdmission = function(aiBrain, oFactory, sBlueprint, oAdditio
             <= (tTeamData[M28Team.subrefiTeamNetMass] or 0)
         if not(bAirMassAvailable) then return FinishAdmission(false, 'AirCombatMassBudget') end
     end
-    if not(bMassAllowed) and not(bContinuousAirReserve or bEngineerReserve or bInitialT3CombatReserve or bContinuousLandReserve) then
+    -- Only evaluate unassisted continuous-land fallback when projected mass shortfall would reject
+    -- the build, avoiding a redundant full-team factory scan on every affordable land order.
+    if not(bMassAllowed) and not(bContinuousAirReserve) and not(bEngineerReserve)
+            and not(bInitialT3CombatReserve) and not(bContinuousLandReserve) and not(bSharedCombat)
+            and not(oAdditionalEngineer) and tDetails.iCandidateMassDrain <= iCandidateMassDrain + 0.0001
+            and not(tFactoryEco.bStallingEnergy) and not(tFactoryEco.bStallingMass)
+            and not(M28Map.bIsCampaignMap) and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]
+            and EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oFactory.UnitId)
+            and (IsLandAttackerBlueprint(oFactory, sBlueprint) or (M28UnitInfo.refCategoryMAA and EntityCategoryContains(M28UnitInfo.refCategoryMAA, sBlueprint)))
+            and (not(GetIntermediateLandUnitCategories) or not(GetIntermediateLandUnitCategories(sBlueprint))
+                or (EntityCategoryContains(categories.TECH3, sBlueprint) and (GetIntermediateLandBuildAllowance(oFactory, sBlueprint, true, true) or 0) >= 1))
+            and GetGameTimeSeconds() >= 240 and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer) >= 8
+            and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.45
+            and type(IsCombinedCombatBudgetAvailable) == 'function' then
+        local bLandCombined, _, _, _, iLandMass = IsCombinedCombatBudgetAvailable(aiBrain, oFactory, sBlueprint, iCandidateMassDrain, iCandidateEnergyDrain, nil, toManagedFactories)
+        bContinuousLandFunded = bLandCombined and (iLandMass or 0) <= (tTeamData[M28Team.subrefiTeamGrossMass] or 0) * iLandMassShare
+    end
+    if not(bMassAllowed) and not(bContinuousAirReserve or bContinuousLandFunded or bEngineerReserve or bInitialT3CombatReserve or bContinuousLandReserve) then
         return FinishAdmission(false, 'ProjectedMassShortfall')
     end
 
@@ -8011,7 +8032,7 @@ GetFactoryProductionAdmission = function(aiBrain, oFactory, sBlueprint, oAdditio
     if bEnergyAllowed then
         oFactory.M28CombatEnergyDemand = nil
         return FinishAdmission(true, bEngineerReserve and sEngineerReason or bMassAllowed and not(tFactoryEco.bStallingMass) and 'ProjectedAffordable'
-            or (bContinuousAirReserve and 'ContinuousAirFunded' or bInitialT3CombatReserve and 'InitialT3CombatReserve' or 'ContinuousLandReserve'))
+            or (bContinuousAirReserve and 'ContinuousAirFunded' or bContinuousLandFunded and 'ContinuousLandFunded' or bInitialT3CombatReserve and 'InitialT3CombatReserve' or 'ContinuousLandReserve'))
     end
 
     RecordCombatEnergyDemand()
@@ -9533,7 +9554,7 @@ function IdleFactoryMonitor(aiBrain)
                     elseif oFactory[M28UnitInfo.refbPaused] or oFactory:IsPaused() then
                         iTeam = oFactory:GetAIBrain().M28Team
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy] or false)..'; M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass] or false)..'; M28Team.tTeamData[M28Team.subrefiTeamNetMass]='..(M28Team.tTeamData[M28Team.subrefiTeamNetMass] or 'nil')..'; M28Team.tTeamData[M28Team.subrefiTeamNetEnergy]='..(M28Team.tTeamData[M28Team.subrefiTeamNetEnergy] or 'nil')) end
-                        if not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] > 0 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.4) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] > 0 then
+                        if not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) and ((M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.15 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] or 0) >= 0) then
                             M28UnitInfo.PauseOrUnpauseMassUsage(oFactory, false, iTeam)
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unpause override for factory '..oFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFactory)) end
                         end
