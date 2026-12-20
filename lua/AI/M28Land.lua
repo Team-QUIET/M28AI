@@ -461,7 +461,7 @@ function CreateLandDefenseIndex(tDefenses)
             local tCell = tColumn[iZ]
             local iMinX, iMaxX = px - iRange, px + iRange
             local iMinZ, iMaxZ = pz - iRange, pz + iRange
-            if not(iAllMinX) then
+            if not(iAllMinX) or not(iAllMaxX) or not(iAllMinZ) or not(iAllMaxZ) then
                 iAllMinX, iAllMaxX, iAllMinZ, iAllMaxZ = iMinX, iMaxX, iMinZ, iMaxZ
             else
                 if iMinX < iAllMinX then iAllMinX = iMinX end
@@ -818,7 +818,7 @@ function GetLandObjectiveAvoidance(tUnits, iPlateau, iTeam, iOptionalForce, bKee
         -- A native edge can detour outside its graph endpoints. Strong known mobile
         -- screens along that detour must reject it just like fixed weapon coverage.
         for iEntry, tZone in tSnapshot.zones do
-            if tAssault[iEntry] then
+            if tAssault[iEntry] and tAssaultable then
                 for _,oEnemy in tZone.pd do tAssaultable[oEnemy] = true end
             end
             if tMobile[iEntry] then
@@ -1313,7 +1313,7 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
                 -- and incoming reinforcements lower its defence value until the raid is covered. An army still
                 -- approaching is met by the gathered wave instead, not by groups waiting at home.
                 and (iForce >= iRequired or iDefense > 0 and tData[M28Map.subrefLZbCoreBase] and iLocalEnemyMobile > 0) then
-            local iScore = (iBenefit / (1 + iResponse / math.max(1,iForce)) / iSide + iDefense * 3) / (1 + iCost / 300)
+            local iScore = (iBenefit / (1 + math.max(0, iResponse) / math.max(1,iForce)) / math.max(0.1, iSide) + iDefense * 3) / (1 + math.max(0, iCost) / 300)
             if tPrevious and tPrevious.target == iCurrent then iScore = iScore * 1.25 end
             if not(tBest) or iScore > tBest.score or iScore == tBest.score and iCurrent < tBest.target then
                 tBest = {target=iCurrent, score=iScore, required=iRequired, response=iResponse,
@@ -1327,7 +1327,7 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
         if iProgress > 0.01 and (not(iRequiredTarget) or iCurrent == iRequiredTarget) and not(tExcluded and tExcluded[iCurrent]) and not(tCommanderZones and tCommanderZones[iCurrent]) then
             -- Friendly units along the route or on their way lower the score, so marching groups spread over
             -- the map instead of every group taking the same best route.
-            local iScore = iProgress/(1+iCost/300)/(1+tRouteFriendly[iCurrent]/math.max(1,iForce))/iSide
+            local iScore = iProgress/(1+math.max(0,iCost)/300)/(1+math.max(0,tRouteFriendly[iCurrent] or 0)/math.max(1,iForce))/math.max(0.1,iSide)
             if tPrevious and tPrevious.advance and tPrevious.target == iCurrent then iScore = iScore*1.25 end
             if not(tAdvance) or iScore > tAdvance.score or iScore == tAdvance.score and iCurrent < tAdvance.target then
                 -- Reserve a coherent spearhead only on truly large/uncontested marches so mid-sized
@@ -1399,7 +1399,7 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
         local iBestJoinTarget, iBestJoinForce
         for iJoinZone, iJoinForce in tAlliedTargetForce do
             if tZones[iJoinZone] and not(tExcluded and tExcluded[iJoinZone])
-                    and (not(iBestJoinForce) or iJoinForce > iBestJoinForce or (iJoinForce == iBestJoinForce and iJoinZone < iBestJoinTarget)) then
+                    and (not(iBestJoinForce) or not(iBestJoinTarget) or iJoinForce > iBestJoinForce or (iJoinForce == iBestJoinForce and iJoinZone < iBestJoinTarget)) then
                 iBestJoinTarget, iBestJoinForce = iJoinZone, iJoinForce
             end
         end
@@ -1584,13 +1584,14 @@ function ReconsiderLandNearbyAssault(tUnits, iPlateau, iSource, iTeam)
         local p = tUnits[iIdx]:GetPosition()
         local px, pz = p[1], p[3]
         tUnitX[iIdx], tUnitZ[iIdx] = px, pz
-        if iIdx == 1 then
+        if not(iCohortMinX) or not(iCohortMaxX) or not(iCohortMinZ) or not(iCohortMaxZ) then
             iCohortMinX, iCohortMaxX, iCohortMinZ, iCohortMaxZ = px, px, pz, pz
         else
             if px < iCohortMinX then iCohortMinX = px elseif px > iCohortMaxX then iCohortMaxX = px end
             if pz < iCohortMinZ then iCohortMinZ = pz elseif pz > iCohortMaxZ then iCohortMaxZ = pz end
         end
     end
+    if not(iCohortMinX) or not(iCohortMaxX) or not(iCohortMinZ) or not(iCohortMaxZ) then return nil end
     local oLead, iClosestSq
     if rawget(_G, 'GetGameTick') ~= nil and type(GetLandObjectiveThreatSnapshot) == 'function' then
         local tSnap = GetLandObjectiveThreatSnapshot(aiBrain, iPlateau, iTeam)
@@ -2187,7 +2188,7 @@ function GetSupportWaveUnits(tUnits, tDestination)
             if not(iFirstArrival) or iArrival < iFirstArrival then oLead, iFirstArrival = oUnit, iArrival end
         end
     end
-    if not(oLead) then return {},0,0 end
+    if not(oLead) or not(iFirstArrival) then return {},0,0 end
     -- Units receiving the same order need room for the formation's depth.
     -- A fixed three-second window drops healthy rear ranks as the front advances.
     local iFormationArrivalWindow = math.max(3, 35 / math.max(1,(oLead:GetBlueprint().Physics or {}).MaxSpeed or 1))
@@ -2340,8 +2341,8 @@ function GetLandForwardAssembly(tUnits, iPlateau, iSource, iTeam, tDefenses, tDe
                 local iResponse = GetLandObjectiveResponse(tZone,iPlateau,iTeam)
                 local iValue = M28Map.CalculateZoneValue(iPlateau,iZone,iTeam)
                     + (iEnemyDistance and math.min(600,iResponse) or 0) + math.max(0,iProgress)*400
-                local iScore = iValue / (1+M28Utilities.GetDistanceBetweenPositions(tOrigin,tGoal)/300)
-                    / (1+iResponse/math.max(200,iForce)) / GetLandZoneSideFactor(tZone,tData,tOwnBase)
+                local iScore = iValue / (1+math.max(0,M28Utilities.GetDistanceBetweenPositions(tOrigin,tGoal))/300)
+                    / (1+math.max(0,iResponse)/math.max(200,iForce)) / math.max(0.1,GetLandZoneSideFactor(tZone,tData,tOwnBase))
                 if iDefense > 0 then
                     -- An invading army is gathered against however large it is; that is what the wave is for.
                     iScore = iScore + iDefense / (1+M28Utilities.GetDistanceBetweenPositions(tOrigin,tGoal)/300)
@@ -2512,7 +2513,7 @@ function IssueLandForwardGathering(tUnits, iPlateau, iLandZone, iTeam, tSpreadAv
                     tAssembly.travelProgress[oUnit] = {point=iNextPoint or iAssemblyPathLen, distance=M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(),tPoint), untilTime=GetGameTimeSeconds()+90}
                 end
                 oUnit.M28LandAssemblyRoute = tAssembly
-                local bFinalRally = not(tNextPoint) or iNextPoint >= iAssemblyPathLen
+                local bFinalRally = not(tNextPoint) or (iNextPoint or iAssemblyPathLen) >= iAssemblyPathLen
                 IssueLandAssemblyOrder(oUnit,tPoint,'DFGather'..tAssembly.target,true,tSpreadAvoidance,tAvoidance,tAvoidanceIndex,
                     bFinalRally and tAssembly.front and tAssembly.front.position or nil,
                     bFinalRally and iAssemblySize or nil,
@@ -3052,26 +3053,26 @@ function RecordGroundThreatForLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iL
         if tMobileUnits and tMobileUnits[1] then
             for iUnit, oUnit in tMobileUnits do
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering enemy unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; DF range='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; Indirect range='..(oUnit[M28UnitInfo.refiIndirectRange] or 'nil')..'; Combat threat rating='..(fnUnitThreat and fnUnitThreat(oUnit, true) or M28UnitInfo.GetCombatThreatRating({ oUnit }, true))) end
-                if (oUnit[M28UnitInfo.refiDFRange] > 0 or oUnit[M28UnitInfo.refiIndirectRange]) and oUnit:GetFractionComplete() >= 0.9 then
+                if ((oUnit[M28UnitInfo.refiDFRange] or 0) > 0 or (oUnit[M28UnitInfo.refiIndirectRange] or 0)) and oUnit:GetFractionComplete() >= 0.9 then
                     iCurThreat = fnUnitThreat and fnUnitThreat(oUnit, true) or M28UnitInfo.GetCombatThreatRating({ oUnit }, true)
                     if iCurThreat > 0 then
-                        if oUnit[M28UnitInfo.refiDFRange] > 0 then
+                        if (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 then
                             if not(tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFByRange]) then tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFByRange] = {} end
                             tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFByRange][oUnit[M28UnitInfo.refiDFRange]] = (tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFByRange][oUnit[M28UnitInfo.refiDFRange]] or 0) + iCurThreat
                             if not(bHaveDangerousEnemies) and iCurThreat > 10 then bHaveDangerousEnemies = true end
                             tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] = tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] + iCurThreat
                         end
-                        if oUnit[M28UnitInfo.refiIndirectRange] > 0 then
+                        if (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 then
                             if not(tLZTeamData[M28Map.subrefLZThreatEnemyMobileIndirectByRange]) then tLZTeamData[M28Map.subrefLZThreatEnemyMobileIndirectByRange] = {} end
                             --Units that have both DF and indirect fire range, and significant threat, unless the IF range is significantly higiher than DF, reduce the threat given (one example being ACU with mod that gives it indirectfire attack)
                             if iCurThreat > 100 and (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 then
-                                if oUnit[M28UnitInfo.refiDFRange] + 5 > oUnit[M28UnitInfo.refiIndirectRange] then
+                                if (oUnit[M28UnitInfo.refiDFRange] or 0) + 5 > (oUnit[M28UnitInfo.refiIndirectRange] or 0) then
                                     if iCurThreat > 1000 and oUnit[M28UnitInfo.refiDFRange] < 50 then
                                         iCurThreat = iCurThreat * 0.2
                                     else
                                         iCurThreat = iCurThreat * 0.3
                                     end
-                                elseif oUnit[M28UnitInfo.refiIndirectRange] < 50 then
+                                elseif (oUnit[M28UnitInfo.refiIndirectRange] or 0) < 50 then
                                     iCurThreat = iCurThreat * 0.4
                                 else
                                     iCurThreat = iCurThreat * 0.6
@@ -3088,13 +3089,13 @@ function RecordGroundThreatForLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iL
         if tStructures and tStructures[1] then
             for iUnit, oUnit in tStructures do
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering enemy unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; with DF range='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')) end
-                if oUnit[M28UnitInfo.refiDFRange] > 0 and oUnit:GetFractionComplete() >= 0.9 then
+                if (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 and oUnit:GetFractionComplete() >= 0.9 then
                     iCurThreat = fnUnitThreat and fnUnitThreat(oUnit, true) or M28UnitInfo.GetCombatThreatRating({ oUnit }, true)
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Structure iCurThreat='..iCurThreat) end
                     if iCurThreat > 0 then
                         if not(tLZTeamData[M28Map.subreftEnemyFixedDFSpreadAvoidance]) then tLZTeamData[M28Map.subreftEnemyFixedDFSpreadAvoidance] = {} end
                         local tFixedDFPosition = oUnit:GetPosition()
-                        local iFixedDFSafeRange = oUnit[M28UnitInfo.refiDFRange] + iEnemyFixedDFClearance
+                        local iFixedDFSafeRange = (oUnit[M28UnitInfo.refiDFRange] or 0) + iEnemyFixedDFClearance
                         table.insert(tLZTeamData[M28Map.subreftEnemyFixedDFSpreadAvoidance], {tFixedDFPosition[1], tFixedDFPosition[3], iFixedDFSafeRange * iFixedDFSafeRange})
                         if not(tLZTeamData[M28Map.subrefLZThreatEnemyStructureDFByRange]) then tLZTeamData[M28Map.subrefLZThreatEnemyStructureDFByRange] = {} end
                         tLZTeamData[M28Map.subrefLZThreatEnemyStructureDFByRange][oUnit[M28UnitInfo.refiDFRange]] = (tLZTeamData[M28Map.subrefLZThreatEnemyStructureDFByRange][oUnit[M28UnitInfo.refiDFRange]] or 0) + iCurThreat
@@ -3120,7 +3121,7 @@ function RecordGroundThreatForLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iL
             for iUnit, oUnit in tShields do
                 if oUnit:GetFractionComplete() >= 0.9 then
                     iCurShield, iMaxShield = M28UnitInfo.GetCurrentAndMaximumShield(oUnit, true)
-                    iThreatFactor = math.max(0.1, iCurShield /  iMaxShield)
+                    iThreatFactor = (iMaxShield > 0) and math.max(0.1, iCurShield / iMaxShield) or 0.1
                     tLZTeamData[M28Map.subrefThreatEnemyShield] = tLZTeamData[M28Map.subrefThreatEnemyShield] + iThreatFactor * (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit))
                 end
             end
@@ -3165,7 +3166,7 @@ function RecordGroundThreatForLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iL
         local iRangeThreshold = math.max(iZoneDiameter * 0.8, 60)
         for iUnit, oUnit in tLZTeamData[M28Map.subrefoNearbyEnemyLongRangeDFThreats] do
             --Only include megalith if we lack similar DF or IF range
-            if M28UnitInfo.IsUnitValid(oUnit) and (oUnit[M28UnitInfo.refiCombatRange] > 70 or tLZTeamData[M28Map.subrefLZAllyBestCombatRange] < oUnit[M28UnitInfo.refiCombatRange] or (oUnit[M28UnitInfo.refiCombatRange] == 70 and tLZTeamData[M28Map.subrefLZThreatAllyMobileDFTotal] >= 100 and M28Conditions.GetBestMobileDFRangeInZone(tLZTeamData) > oUnit[M28UnitInfo.refiCombatRange])) then
+            if M28UnitInfo.IsUnitValid(oUnit) and ((oUnit[M28UnitInfo.refiCombatRange] or 0) > 70 or tLZTeamData[M28Map.subrefLZAllyBestCombatRange] < (oUnit[M28UnitInfo.refiCombatRange] or 0) or ((oUnit[M28UnitInfo.refiCombatRange] or 0) == 70 and tLZTeamData[M28Map.subrefLZThreatAllyMobileDFTotal] >= 100 and M28Conditions.GetBestMobileDFRangeInZone(tLZTeamData) > (oUnit[M28UnitInfo.refiCombatRange] or 0))) then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Long range threat unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Dist to midpoint='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tLZData[M28Map.subrefMidpoint])..'; Unit range='..(oUnit[M28UnitInfo.refiCombatRange] or 0)..'; iRangeThreshold='..iRangeThreshold..'; iZoneDiameter='..iZoneDiameter) end
                 if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tLZData[M28Map.subrefMidpoint]) <= (oUnit[M28UnitInfo.refiCombatRange] or 0) + iRangeThreshold then --tried 55 but proved too small
                     table.insert(tNearbyLongRangeThreats, oUnit)
@@ -3215,14 +3216,14 @@ function RecordGroundThreatForLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iL
             for iUnit, oUnit in tMobileUnits do
                 if oUnit:GetFractionComplete() >= 1 then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; refiDFRange='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; IndirectRange='..(oUnit[M28UnitInfo.refiIndirectRange] or 'nil')..'; Unit combat rating='..(fnUnitThreat and fnUnitThreat(oUnit, false) or M28UnitInfo.GetCombatThreatRating({ oUnit }, false))) end
-                    if oUnit[M28UnitInfo.refiDFRange] > 0 or oUnit[M28UnitInfo.refiIndirectRange] > 0 then
+                    if (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 or (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 then
                         iCurThreat = fnUnitThreat and fnUnitThreat(oUnit, false, nil, (oUnit[M28UnitInfo.refiDFRange] or 0) == 0) or M28UnitInfo.GetCombatThreatRating({ oUnit }, false, nil, (oUnit[M28UnitInfo.refiDFRange] or 0) == 0)
                         if iCurThreat > 0 then
-                            if oUnit[M28UnitInfo.refiDFRange] > 0 then
+                            if (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 then
                                 if not(tLZTeamData[M28Map.subrefLZThreatAllyMobileDFByRange]) then tLZTeamData[M28Map.subrefLZThreatAllyMobileDFByRange] = {} end
                                 tLZTeamData[M28Map.subrefLZThreatAllyMobileDFByRange][oUnit[M28UnitInfo.refiDFRange]] = (tLZTeamData[M28Map.subrefLZThreatAllyMobileDFByRange][oUnit[M28UnitInfo.refiDFRange]] or 0) + iCurThreat
                             end
-                            if oUnit[M28UnitInfo.refiIndirectRange] > 0 then
+                            if (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 then
                                 if not(tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectByRange]) then tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectByRange] = {} end
                                 tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectByRange][oUnit[M28UnitInfo.refiIndirectRange]] = (tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectByRange][oUnit[M28UnitInfo.refiIndirectRange]] or 0) + iCurThreat
                             end
@@ -3233,7 +3234,7 @@ function RecordGroundThreatForLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iL
         end
         if tStructures and tStructures[1] then
             for iUnit, oUnit in tStructures do
-                if oUnit[M28UnitInfo.refiDFRange] > 0 and oUnit:GetFractionComplete() >= 1 then
+                if (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 and oUnit:GetFractionComplete() >= 1 then
                     iCurThreat = fnUnitThreat and fnUnitThreat(oUnit, true) or M28UnitInfo.GetCombatThreatRating({ oUnit }, true)
                     if iCurThreat > 0 then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Recording PD threat of oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iCurThreat='..iCurThreat..'; DF range='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; iUnit='..iUnit) end
@@ -3288,7 +3289,7 @@ function RecordGroundThreatForLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iL
         for iUnit, oUnit in tLZTeamData[M28Map.subreftoTeammateFixedDF] do
             iAlliedFixedDF = iAlliedFixedDF + (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit))
         end
-        tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] = tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] + iAlliedFixedDF
+        tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] = (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) + iAlliedFixedDF
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Increasing combat threat for zone '..iLandZone..' for DF by '..iAlliedFixedDF) end
     end
     if M28Conditions.IsTableOfUnitsStillValid(tLZTeamData[M28Map.subreftoTeammateFixedAA]) then
@@ -3340,10 +3341,10 @@ function RecordGroundThreatForLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iL
     local iAttackAirMAAFactor = bT3 and 0.85 or 0.75
     --If we have no friendly combat units and enemy has combat threat, then request less MAA, or none if we have no non-MAA/scout units
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Setting the MAA level wanted for iLandZone='..iLandZone..'; tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]='..tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]..'; tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal]='..tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal]..'; tLZTeamData[M28Map.refiEnemyAirToGroundThreat]='..tLZTeamData[M28Map.refiEnemyAirToGroundThreat]..'; tLZTeamData[M28Map.refiEnemyAirOtherThreat]='..tLZTeamData[M28Map.refiEnemyAirOtherThreat]..'; Is table of allied units empty='..tostring(((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil))..'; subrefLZSValue='..tLZTeamData[M28Map.subrefLZSValue]..'; subrefLZTThreatAllyCombatTotal='..tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal]) end
-    if tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] < 11 * M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] * M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] or tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] >= math.min(1500, tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] * 0.9) or tLZTeamData[M28Map.subrefLZbCoreBase] then
-        tLZTeamData[M28Map.subrefLZMAAThreatWanted] = math.max(iAttackAirThreat * iAttackAirMAAFactor + tLZTeamData[M28Map.refiEnemyAirAAThreat] * 0.15 + tLZTeamData[M28Map.refiEnemyAirOtherThreat] * 0.15, tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] * iArmyMAAFactor)
+    if tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] < 11 * M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] * M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] or (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) >= math.min(1500, tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] * 0.9) or tLZTeamData[M28Map.subrefLZbCoreBase] then
+        tLZTeamData[M28Map.subrefLZMAAThreatWanted] = math.max(iAttackAirThreat * iAttackAirMAAFactor + tLZTeamData[M28Map.refiEnemyAirAAThreat] * 0.15 + tLZTeamData[M28Map.refiEnemyAirOtherThreat] * 0.15, (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) * iArmyMAAFactor)
         if M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] <= 2 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] >= 3 and tLZTeamData[M28Map.subrefLZMAAThreatWanted] < 600 then
-            if tLZTeamData[M28Map.subrefLZSValue] >= 600 or tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] >= 1200 then
+            if tLZTeamData[M28Map.subrefLZSValue] >= 600 or (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) >= 1200 then
                 tLZTeamData[M28Map.subrefLZMAAThreatWanted] = 600
             end
         end
@@ -3362,9 +3363,9 @@ function RecordGroundThreatForLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iL
         if bHaveAlliedNonMAAOrScout or (bHaveAlliedMAA and iAttackAirThreat > 0) then
             --SIgnificantly less MAA for dealing with non-air to ground threats
             if iAttackAirThreat > 0 then
-                tLZTeamData[M28Map.subrefLZMAAThreatWanted] = math.max(iAttackAirThreat, (tLZTeamData[M28Map.refiEnemyAirOtherThreat] + tLZTeamData[M28Map.refiEnemyAirAAThreat]) * 0.075, tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] * 0.2)
+                tLZTeamData[M28Map.subrefLZMAAThreatWanted] = math.max(iAttackAirThreat, (tLZTeamData[M28Map.refiEnemyAirOtherThreat] + tLZTeamData[M28Map.refiEnemyAirAAThreat]) * 0.075, (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) * 0.2)
             else
-                tLZTeamData[M28Map.subrefLZMAAThreatWanted] = math.max((tLZTeamData[M28Map.refiEnemyAirOtherThreat] + tLZTeamData[M28Map.refiEnemyAirAAThreat]) * 0.075, tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] * iArmyMAAFactor)
+                tLZTeamData[M28Map.subrefLZMAAThreatWanted] = math.max((tLZTeamData[M28Map.refiEnemyAirOtherThreat] + tLZTeamData[M28Map.refiEnemyAirAAThreat]) * 0.075, (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) * iArmyMAAFactor)
             end
         else
             tLZTeamData[M28Map.subrefLZMAAThreatWanted] = 0
@@ -3643,7 +3644,7 @@ function ManageLandZoneScouts(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, 
                 table.insert(tEnemyUnitTablesToConsider, tLZTeamData[M28Map.subrefTEnemyUnits])
             end
 
-            if tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] >= 50 then bFriendlyCombatInAdjZone = true end
+            if (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) >= 50 then bFriendlyCombatInAdjZone = true end
 
             if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                 for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
@@ -3651,7 +3652,7 @@ function ManageLandZoneScouts(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, 
                     if M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam][M28Map.subrefTThreatEnemyCombatTotal] > 0 then
                         table.insert(tEnemyUnitTablesToConsider, M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam][M28Map.subrefTEnemyUnits])
                     end
-                    if not(bFriendlyCombatInAdjZone) and M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam][M28Map.subrefLZTThreatAllyCombatTotal] > 50 then
+                    if not(bFriendlyCombatInAdjZone) and (M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam][M28Map.subrefLZTThreatAllyCombatTotal] or 0) > 50 then
                         bFriendlyCombatInAdjZone = true
                     end
                 end
@@ -3671,8 +3672,8 @@ function ManageLandZoneScouts(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, 
         local oPrevEnemyToRunFrom
         local iRunThreshold --If get this close to being in range of an enemy should try to run
 
-        if tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] >= math.max(5000, tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] * 4) then iRunThreshold = 15
-        elseif tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] >= 200 then iRunThreshold = 17
+        if (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) >= math.max(5000, tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] * 4) then iRunThreshold = 15
+        elseif (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) >= 200 then iRunThreshold = 17
         elseif bFriendlyCombatInAdjZone then iRunThreshold = 20
         else iRunThreshold = 27
         end
@@ -3751,7 +3752,7 @@ function ManageLandZoneScouts(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, 
                             iEnemyToConsiderAttackingDist = 100000
                         end
                         if bDebugMessages == true and oPrevEnemyToRunFrom then LOG(sFunctionRef..': oPrevEnemyToRunFrom='..oPrevEnemyToRunFrom.UnitId..M28UnitInfo.GetUnitLifetimeCount(oPrevEnemyToRunFrom)..'; Dist to prev enemy='..M28Utilities.GetDistanceBetweenPositions(oPrevEnemyToRunFrom:GetPosition(), oScout:GetPosition())..'; Dist based on last known position='..M28Utilities.GetDistanceBetweenPositions(oPrevEnemyToRunFrom[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oScout:GetPosition())..'; Enemy range='..(oPrevEnemyToRunFrom[M28UnitInfo.refiDFRange] or 0)..'; Run threshold='..iRunThreshold..'; iLandZone='..iLandZone) end
-                        if not(bConsiderAttacking) and oPrevEnemyToRunFrom and not(oPrevEnemyToRunFrom.Dead) and M28Utilities.GetDistanceBetweenPositions(oPrevEnemyToRunFrom[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oScout:GetPosition()) - (oPrevEnemyToRunFrom[M28UnitInfo.refiDFRange] or 0) <= iRunThreshold and oPrevEnemyToRunFrom[M28UnitInfo.refiDFRange] <= 29 and not(EntityCategoryContains(categories.MOBILE, oPrevEnemyToRunFrom.UnitId) and not(oPrevEnemyToRunFrom:IsUnitState('Moving')) and not(oPrevEnemyToRunFrom:IsUnitState('Attacking'))) then
+                        if not(bConsiderAttacking) and oPrevEnemyToRunFrom and not(oPrevEnemyToRunFrom.Dead) and M28Utilities.GetDistanceBetweenPositions(oPrevEnemyToRunFrom[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oScout:GetPosition()) - (oPrevEnemyToRunFrom[M28UnitInfo.refiDFRange] or 0) <= iRunThreshold and (oPrevEnemyToRunFrom[M28UnitInfo.refiDFRange] or 0) <= 29 and not(EntityCategoryContains(categories.MOBILE, oPrevEnemyToRunFrom.UnitId) and not(oPrevEnemyToRunFrom:IsUnitState('Moving')) and not(oPrevEnemyToRunFrom:IsUnitState('Attacking'))) then
                             --Run from same enemy
                             oEnemyToRunFrom = oPrevEnemyToRunFrom
                         else
@@ -4029,7 +4030,7 @@ function ManageLandZoneScouts(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, 
             --If not a core zone and have ACU in this zone that lacks a decided scout, no nearby omni, and has an upgrade with decent df range (so guncom) then assign scout to it
             if ((tLZTeamData[M28Map.subrefAlliedACU]) ~= nil and next(tLZTeamData[M28Map.subrefAlliedACU]) ~= nil) and not(tLZTeamData[M28Map.subrefLZbCoreBase]) and tLZTeamData[M28Map.refiRadarCoverage] < math.min(300, math.max(200, M28UnitInfo.iT3RadarSize - 90)) then
                 for iACU, oACU in tLZTeamData[M28Map.subrefAlliedACU] do
-                    if not(M28UnitInfo.IsUnitValid(oACU[refoAssignedLandScout])) and (oACU[M28ACU.refiUpgradeCount] or 0) > 0 and oACU[M28UnitInfo.refiDFRange] >= 28 then
+                    if not(M28UnitInfo.IsUnitValid(oACU[refoAssignedLandScout])) and (oACU[M28ACU.refiUpgradeCount] or 0) > 0 and (oACU[M28UnitInfo.refiDFRange] or 0) >= 28 then
                         AssignLandScoutToUnit(oACU)
                         if M28Utilities.IsTableEmpty(tAvailableScouts) then break end
                     end
@@ -4309,12 +4310,12 @@ function RecordClosestAdjacentEnemiesAndGetBestEnemyRange(tLZData, tLZTeamData, 
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering adjacent LZ, Enemy mobile DF for this LZ='..tAltLZTeamData[M28Map.subrefLZThreatEnemyBestMobileDFRange]..'; Mobile structure range='..tAltLZTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange]..'; Mobile indirect='..tAltLZTeamData[M28Map.subrefLZThreatEnemyBestMobileIndirectRange]..'; iThresholdToAlwaysIncludeInDFRange='..(iThresholdToAlwaysIncludeInDFRange or 'nil')) end
             if ((tAltLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tAltLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) and tAltLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] >= 10 then
                 for iUnit, oUnit in tAltLZTeamData[M28Map.subrefTEnemyUnits] do
-                    if M28UnitInfo.IsUnitValid(oUnit) and oUnit[M28UnitInfo.refiDFRange] > 0 and not(EntityCategoryContains((_m28Cat and _m28Cat[15] or _m28InitCat and _m28InitCat()[15] or (M28UnitInfo.refCategoryLandScout * categories.TECH1 - categories.SERAPHIM)), oUnit.UnitId)) then
+                    if M28UnitInfo.IsUnitValid(oUnit) and (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 and not(EntityCategoryContains((_m28Cat and _m28Cat[15] or _m28InitCat and _m28InitCat()[15] or (M28UnitInfo.refCategoryLandScout * categories.TECH1 - categories.SERAPHIM)), oUnit.UnitId)) then
                         --Ignore selens that are cloaked
                         if oUnit.UnitId == 'xsl0101' and M28UnitInfo.GetUnitSpeed(oUnit) < 0.2 and not(M28UnitInfo.CanSeeUnit(aiBrain, oUnit, false)) then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will ignore cloaked enemy selen') end
                         else
-                            iCurDistUntilInRange = M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], tMidpoint) - oUnit[M28UnitInfo.refiDFRange]
+                            iCurDistUntilInRange = M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], tMidpoint) - (oUnit[M28UnitInfo.refiDFRange] or 0)
                             if EntityCategoryContains(categories.EXPERIMENTAL, oUnit.UnitId) then table.insert(toNearbyExperimentalsAndDistUntilInRange, {oUnit, iCurDistUntilInRange}) end
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering enemy unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' in adjacent zone and if it is close to being in range, iCurDistUntilInRange='..iCurDistUntilInRange..'; iLowestDistUntilInRange='..iLowestDistUntilInRange..'; DFRange='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; iMaxDistAwayToIncludeAdjUnitInDFRange='..iMaxDistAwayToIncludeAdjUnitInDFRange..'; Unit actual dist to this zone midpoint='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tMidpoint)) end
                             if iCurDistUntilInRange < iLowestDistUntilInRange then
@@ -4324,9 +4325,9 @@ function RecordClosestAdjacentEnemiesAndGetBestEnemyRange(tLZData, tLZTeamData, 
                             end
                             if iCurDistUntilInRange <= iMaxDistAwayToIncludeAdjUnitInDFRange then
                                 if EntityCategoryContains(categories.MOBILE, oUnit.UnitId) then
-                                    if oUnit[M28UnitInfo.refiDFRange] > iEnemyBestMobileDFRange then iEnemyBestMobileDFRange = oUnit[M28UnitInfo.refiDFRange] end
+                                    if (oUnit[M28UnitInfo.refiDFRange] or 0) > iEnemyBestMobileDFRange then iEnemyBestMobileDFRange = (oUnit[M28UnitInfo.refiDFRange] or 0) end
                                 else
-                                    if oUnit[M28UnitInfo.refiDFRange] > iEnemyBestStructureDFRange then iEnemyBestStructureDFRange = oUnit[M28UnitInfo.refiDFRange] end
+                                    if (oUnit[M28UnitInfo.refiDFRange] or 0) > iEnemyBestStructureDFRange then iEnemyBestStructureDFRange = (oUnit[M28UnitInfo.refiDFRange] or 0) end
                                 end
                                 if iThresholdToAlwaysIncludeInDFRange and iCurDistUntilInRange <= iThresholdToAlwaysIncludeInDFRange then
                                     table.insert(tLZTeamData[M28Map.reftoNearestDFEnemies], oLowestDFDistUntilInRange)
@@ -4418,7 +4419,7 @@ function RecordClosestAdjacentEnemiesAndGetBestEnemyRange(tLZData, tLZTeamData, 
         --Add all units from this zone into reftoNearestDFEnemies
         if ((tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) and tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] then
             for iUnit, oUnit in tLZTeamData[M28Map.subrefTEnemyUnits] do
-                if oUnit[M28UnitInfo.refiDFRange] > 0 and not(EntityCategoryContains((_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryLandScout - categories.SERAPHIM)), oUnit.UnitId)) then
+                if (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 and not(EntityCategoryContains((_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryLandScout - categories.SERAPHIM)), oUnit.UnitId)) then
                     table.insert(tLZTeamData[M28Map.reftoNearestDFEnemies], oUnit)
                 end
             end
@@ -5367,11 +5368,11 @@ function ManageMobileShieldsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iL
     local tOriginallyAssignedMobileShields = {}
     local bRetreatShield, iDistToShieldTarget
     local bCheckForEnemiesInsideShield = false
-    if tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] < math.max(200, (tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) * 0.8) then bCheckForEnemiesInsideShield = true end
+    if (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) < math.max(200, (tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) * 0.8) then bCheckForEnemiesInsideShield = true end
     for iUnit, oUnit in tMobileShields do
         iCurShield, iMaxShield = M28UnitInfo.GetCurrentAndMaximumShield(oUnit, false)
         if bDebugMessages == true then
-            LOG(sFunctionRef..': Considering what to do with unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iCurShield='..iCurShield..'; iMaxShield='..iMaxShield..'; SHield%='..iCurShield/iMaxShield..'; oUnit[M28UnitInfo.refbWaitForShieldToBeRestored]='..tostring(oUnit[M28UnitInfo.refbWaitForShieldToBeRestored] or false))
+            LOG(sFunctionRef..': Considering what to do with unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iCurShield='..iCurShield..'; iMaxShield='..iMaxShield..'; SHield%='..((iMaxShield > 0) and (iCurShield / iMaxShield) or 0)..'; oUnit[M28UnitInfo.refbWaitForShieldToBeRestored]='..tostring(oUnit[M28UnitInfo.refbWaitForShieldToBeRestored] or false))
             if M28UnitInfo.IsUnitValid(oUnit[refoMobileShieldTarget]) then
                 LOG(sFunctionRef..': Cur shield target='..oUnit[refoMobileShieldTarget].UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit[refoMobileShieldTarget])..'; Dist to this='..M28Utilities.GetDistanceBetweenPositions(oUnit[refoMobileShieldTarget]:GetPosition(), oUnit:GetPosition())..'; Is shield close to enemy units in this LZ='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], 10, iTeam, true, nil, nil, nil, nil, false)))
             end
@@ -5565,7 +5566,7 @@ function ManageMobileShieldsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iL
                     local bWantToShieldACU = false
 
                     for iUnit, oUnit in tLZTeamData[M28Map.reftoLZUnitsWantingMobileShield] do
-                        if not(M28UnitInfo.IsUnitValid(oClosestUnitWantingShieldToEnemy[refoAssignedMobileShield])) and ((oUnit[M28UnitInfo.refiDFRange] or 0) > 12 or (bIncludeIndirect and (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 12)) then
+                        if not(M28UnitInfo.IsUnitValid(oUnit[refoAssignedMobileShield])) and ((oUnit[M28UnitInfo.refiDFRange] or 0) > 12 or (bIncludeIndirect and (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 12)) then
                             iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tComparisonPosition)
                             if EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then iCurDist = iCurDist / 1000 end
                             if iCurDist < iClosestDistToEnemy then
@@ -5914,7 +5915,7 @@ function ManageMAAInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, t
             end
         end
         --Increase run threshold if we dont have a significant combat force in this zone
-        if tLZTeamData[M28Map.subrefbLZWantsDFSupport] and tLZTeamData[M28Map.subrefLZThreatAllyMAA] > (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] + tLZTeamData[M28Map.subrefLZSValue]) * 2 and tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] < tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] then
+        if tLZTeamData[M28Map.subrefbLZWantsDFSupport] and tLZTeamData[M28Map.subrefLZThreatAllyMAA] > ((tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) + tLZTeamData[M28Map.subrefLZSValue]) * 2 and (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) < tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] then
             iRunThreshold = iRunThreshold * 2
         end
 
@@ -6082,11 +6083,11 @@ function ManageMAAInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, t
                     local tAltTeamLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][tPathDetails[M28Map.subrefLZNumber]][M28Map.subrefLZTeamData][iTeam]
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to send MAA to assist alt LZ '..tPathDetails[M28Map.subrefLZNumber]..'; tAltTeamLZData[M28Map.subrefLZMAAThreatWanted]='..tAltTeamLZData[M28Map.subrefLZMAAThreatWanted]..'; tAltTeamLZData[M28Map.subrefLZOrWZThreatAllyGroundAA]='..tAltTeamLZData[M28Map.subrefLZOrWZThreatAllyGroundAA]..'; subrefLZThreatAllyMAA='..tAltTeamLZData[M28Map.subrefLZThreatAllyMAA]..'; Air to ground threat in this alt LZ='..tAltTeamLZData[M28Map.refiEnemyAirToGroundThreat]..'; GetNetMAAWantedForZone='..M28Conditions.GetNetMAAWantedForZone(tAltTeamLZData)) end
                     if tAltTeamLZData[M28Map.subrefLZMAAThreatWanted] > tAltTeamLZData[M28Map.subrefLZOrWZThreatAllyGroundAA] or (tAltTeamLZData[M28Map.subrefLZMAAThreatWanted] > tAltTeamLZData[M28Map.subrefLZThreatAllyMAA] and M28Conditions.GetNetMAAWantedForZone(tAltTeamLZData) > 0) then
-                        if not(bSignificantAdjacentDanger) or (tLZTeamData[M28Map.subrefLZSValue] > 30 or tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] > math.min(iMinCombatIfSignifDanger, tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal])) then
+                        if not(bSignificantAdjacentDanger) or (tLZTeamData[M28Map.subrefLZSValue] > 30 or (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) > math.min(iMinCombatIfSignifDanger, tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal])) then
                             iCurModDist = tPathDetails[M28Map.subrefLZTravelDist]
                             if tAltTeamLZData[M28Map.refiEnemyAirToGroundThreat] + (tAltTeamLZData.M28MAAApproachingAirThreat or 0) > 0 then
                                 iCurModDist = iCurModDist - 200
-                                if tAltTeamLZData[M28Map.subrefLZTThreatAllyCombatTotal] > 0 then iCurModDist = iCurModDist - 35 end
+                                if (tAltTeamLZData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) > 0 then iCurModDist = iCurModDist - 35 end
                             elseif (tAltTeamLZData[M28Map.refiEnemyAirOtherThreat] + tLZTeamData[M28Map.refiEnemyAirAAThreat]) > 45 then iCurModDist = iCurModDist - 100
                             end
                             if ((tAltTeamLZData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tAltTeamLZData[M28Map.subreftoLZOrWZAlliedUnits]) == nil) then iCurModDist = iCurModDist + 100 end
@@ -6094,7 +6095,7 @@ function ManageMAAInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, t
                                 iCurModDist = iCurModDist + 50
                                 if tAltTeamLZData[M28Map.subrefLZTThreatAllyCombatTotal] == 0 then
                                     iCurModDist = iCurModDist + 150
-                                elseif tAltTeamLZData[M28Map.subrefTThreatEnemyCombatTotal] > tAltTeamLZData[M28Map.subrefLZTThreatAllyCombatTotal] then
+                                elseif tAltTeamLZData[M28Map.subrefTThreatEnemyCombatTotal] > (tAltTeamLZData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) then
                                     iCurModDist = iCurModDist + 75
                                 end
                                 --tAltTeamLZData[M28Map.subrefTThreatEnemyCombatTotal] > subrefLZTThreatAllyCombatTotal
@@ -6166,7 +6167,7 @@ function ManageMAAInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, t
                                     iPond = M28Map.tiPondByWaterZone[iAdjWZ]
                                     local tAltWZData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWZ]
                                     iThresholdAdjust = 0
-                                    if tAltWZData[M28Map.subrefWZTeamData][iTeam][M28Map.subrefWZMAAThreatWanted] >= 2000 and tAltWZData[M28Map.subrefWZTeamData][iTeam][M28Map.subrefLZTThreatAllyCombatTotal] >= 12000 then iThresholdAdjust = 100 end
+                                    if tAltWZData[M28Map.subrefWZTeamData][iTeam][M28Map.subrefWZMAAThreatWanted] >= 2000 and (tAltWZData[M28Map.subrefWZTeamData][iTeam][M28Map.subrefWZTThreatAllyCombatTotal] or 0) >= 12000 then iThresholdAdjust = 100 end
                                     if bDebugMessages == true then
                                         --[[if not(iAdjWZ) then LOG('iAdjWZ is nil') end
                                         if not(iDistThreshold) then LOG('iDistThreshold is nil') end
@@ -6248,7 +6249,7 @@ function ManageMAAInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, t
                             if iMinCombatIfSignifDanger == 0 then iMinCombatIfSignifDanger = 10 end
                             for iEntry, tPathDetails in tLZData[M28Map.subrefLZPathingToOtherLandZones] do
                                 local tAltLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][tPathDetails[M28Map.subrefLZNumber]][M28Map.subrefLZTeamData][iTeam]
-                                if (not(tAltLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) or tAltLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] > iMinCombatIfSignifDanger or tAltLZTeamData[M28Map.subrefLZSValue] > 10) then
+                                if (not(tAltLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) or (tAltLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) > iMinCombatIfSignifDanger or tAltLZTeamData[M28Map.subrefLZSValue] > 10) then
                                     iFactorAdjust = 2
                                     if tLZTeamData[M28Map.refiEnemyAirToGroundThreat] > 0 then iFactorAdjust = 3 end
                                     SendMAAToSupportLandZone(tMAAToAdvance, iPlateau, iTeam, tPathDetails[M28Map.subrefLZNumber], iFactorAdjust)
@@ -6430,7 +6431,7 @@ function ManageRASSACUsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLandZo
                 local tSACUsToUpgrade = {}
                 local tSACUsUpgrading = {}
                 local bWantBuildPower = false
-                if (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.6 or (M28Team.tTeamData[iTeam][M28Team.refiLowestUnitCapAdjustmentLevel] <= -2 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.2)) and (GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeLastNearUnitCap] or 0)) <= 5 or not(M28Conditions.HaveLowPower(iTeam)) then
+                if (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.6 or ((M28Team.tTeamData[iTeam][M28Team.refiLowestUnitCapAdjustmentLevel] or 5) <= -2 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.2)) and (GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeLastNearUnitCap] or 0)) <= 5 or not(M28Conditions.HaveLowPower(iTeam)) then
                     bWantBuildPower = true
                 end
                 local sUpgradeWanted
@@ -6741,7 +6742,7 @@ function ManageRASSACUsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLandZo
 
                 --If have mass stored then find the nearest quantum gatway and assist it for now, otherwise do nothing (if enemies in this LZ then will have been sent to the combat unit management already)
                 --(dont do this in LOUD unless near unit cap since wont be getting RAS SACUs)
-                if not(M28Utilities.bLoudModActive) or M28Team.tTeamData[iTeam][M28Team.refiLowestUnitCapAdjustmentLevel] <= 1 then
+                if not(M28Utilities.bLoudModActive) or (M28Team.tTeamData[iTeam][M28Team.refiLowestUnitCapAdjustmentLevel] or 5) <= 1 then
                     local tQuantumGateways = EntityCategoryFilterDown(M28UnitInfo.refCategoryQuantumGateway, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of quantum gateways empty='..tostring(M28Utilities.IsTableEmpty( tQuantumGateways))) end
                     if M28Utilities.IsTableEmpty( tQuantumGateways) == false then
@@ -6755,7 +6756,7 @@ function ManageRASSACUsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLandZo
                     end
                 end
             end
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oGateway='..(oGateway.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oGateway))..'; bHaveRASGateway='..tostring(bHaveRASGateway)) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oGateway='..(oGateway and oGateway.UnitId or 'nil')..(oGateway and M28UnitInfo.GetUnitLifetimeCount(oGateway) or '')..'; bHaveRASGateway='..tostring(bHaveRASGateway)) end
             if oGateway then
                 if not(bHaveRASGateway) then
                     --Do we have a T3+ 'other' factory type on the team, for a non-sera faction?
@@ -7045,7 +7046,7 @@ function BackupUnitTowardsRallyIfAvailable(oUnit, tRallyPoint, iIslandPlateauOrP
                         local tBlockingUnits = GetUnitsInRect(rRectToSearch)
                         if M28Utilities.IsTableEmpty(tBlockingUnits) == false then
                             local iTeam = oUnit:GetAIBrain().M28Team
-                            local iMassThreshold = oUnit[M28UnitInfo.refiUnitMassCost] * 3
+                            local iMassThreshold = (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) * 3
                             local tBlockingViaPoint
                             for iBlockingUnit, oBlockingUnit in tBlockingUnits do
                                 if not(oBlockingUnit == oUnit) and M28UnitInfo.IsUnitValid(oBlockingUnit) and (oBlockingUnit[M28UnitInfo.refiUnitMassCost] or iMassThreshold) < iMassThreshold and not(oBlockingUnit[M28UnitInfo.refbSpecialMicroActive]) then
@@ -7354,6 +7355,7 @@ function GetLaneBandDataForLZ(tLZDataLocal, tLZTeamDataLocal, iTeam)
     end
     local iLatMag = iBestDistSq > 0 and math.sqrt(iBestDistSq) or 0
     if iLatMag <= 1 then return nil, nil, nil end
+    if not(iLatX) or not(iLatZ) then return nil, nil, nil end
     iLatX = iLatX / iLatMag
     iLatZ = iLatZ / iLatMag
     local tProj = {}
@@ -7504,7 +7506,7 @@ function AssignShortRangeSupportUnits(tArgs)
                 end
                 if bHaveLRUnit then
                     for iAdjUnit, oAdjUnit in tAdjLZTeamData[M28Map.subrefLZTAlliedCombatUnits] do
-                        if oAdjUnit[M28UnitInfo.refiDFRange] and oAdjUnit[M28UnitInfo.refiDFRange] > iAdjacentRangeThreshold and not(oAdjUnit[refiCurrentAssignmentPlateauAndLZ][2] == iLandZone) and not(oAdjUnit.Dead) then
+                        if oAdjUnit[M28UnitInfo.refiDFRange] and oAdjUnit[M28UnitInfo.refiDFRange] > iAdjacentRangeThreshold and not(oAdjUnit[refiCurrentAssignmentPlateauAndLZ] and oAdjUnit[refiCurrentAssignmentPlateauAndLZ][2] == iLandZone) and not(oAdjUnit.Dead) then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding unit in adjacent zone to units to support, oAdjUnit='..oAdjUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oAdjUnit)..' with range='..oAdjUnit[M28UnitInfo.refiDFRange]) end
                             table.insert(tUnitsToSupport, oAdjUnit)
                         end
@@ -7546,7 +7548,7 @@ function AssignShortRangeSupportUnits(tArgs)
             if oSRUnit[M28UnitInfo.refbEasyBrain] then
                 oSRUnit[M28UnitInfo.refiTimeLastTriedRetreating] = iCurTime
                 M28Orders.IssueSmartMove(oSRUnit, M28Utilities.MoveInDirection(oClosestUnit:GetPosition(), M28Utilities.GetAngleFromAToB(oClosestUnit:GetPosition(), (tSRRallyOverride or tRallyPoint)), iDistToRetreat, true, false, true), 4, false, 'SReSup'..iLandZone, false, true, tFixedDFSpreadAvoidanceAreaTables)
-            elseif oSRUnit[M28Air.refiTimeLastDropped] and oSRUnit[M28UnitInfo.refiIndirectRange] > 0 and GetGameTimeSeconds() - oSRUnit[M28Air.refiTimeLastDropped] <= 60 and oNearestEnemyStructureToMidpoint then
+            elseif oSRUnit[M28Air.refiTimeLastDropped] and (oSRUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 and GetGameTimeSeconds() - oSRUnit[M28Air.refiTimeLastDropped] <= 60 and oNearestEnemyStructureToMidpoint then
                 fnSuicideIntoStructure(oSRUnit)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will suicide into enemy structure') end
             else
@@ -7554,7 +7556,7 @@ function AssignShortRangeSupportUnits(tArgs)
                     local oTargetToManuallyAttack, bMoveNotManualAttack = fnManualAttack(oSRUnit, oSRUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) or oNearestEnemyToFriendlyBase
                     if bMoveNotManualAttack == nil and oTargetToManuallyAttack == oNearestEnemyToFriendlyBase and oNearestEnemyToFriendlyBase then bMoveNotManualAttack = true end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': SR unit Want to attack or move towards enemy manual attack target, dist to target='..M28Utilities.GetDistanceBetweenPositions(oTargetToManuallyAttack:GetPosition(), oSRUnit:GetPosition())..'; Our DF range='..oSRUnit[M28UnitInfo.refiDFRange]..'; oTargetToManuallyAttack='..(oTargetToManuallyAttack.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oTargetToManuallyAttack) or 'nil')..'; bMoveNotManualAttack='..tostring(bMoveNotManualAttack)) end
-                    if not(oTargetToManuallyAttack) or bMoveNotManualAttack or M28Utilities.GetDistanceBetweenPositions(oTargetToManuallyAttack:GetPosition(), oSRUnit:GetPosition()) > oSRUnit[M28UnitInfo.refiDFRange] - 5 then
+                    if not(oTargetToManuallyAttack) or bMoveNotManualAttack or M28Utilities.GetDistanceBetweenPositions(oTargetToManuallyAttack:GetPosition(), oSRUnit:GetPosition()) > (oSRUnit[M28UnitInfo.refiDFRange] or 0) - 5 then
                         M28Orders.IssueSmartMove(oSRUnit, oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], 6, false, 'ExpSRM'..iLandZone)
                     else
                         fnDoManualAttack(oSRUnit, oTargetToManuallyAttack, 'ExpSRA')
@@ -7685,7 +7687,7 @@ function EvaluateEnemyFirebaseThreatForZone(tLZData, tLZTeamData, iTeam, iPlatea
                                                 local tOtherFirebaseZoneTeamData = M28Map.tAllPlateaus[tPlateauAndLZ[1]][M28Map.subrefPlateauLandZones][iPathLZ][M28Map.subrefLZTeamData][iTeam]
                                                 iCurFirebaseThreat = iCurFirebaseThreat - (tOtherFirebaseZoneTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0)
                                                 iFirebaseCloseCombatThreat = iFirebaseCloseCombatThreat + (tOtherFirebaseZoneTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) - (tOtherFirebaseZoneTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0)
-                                                if not(bHaveSignificantCombatCloserToFirebase) and M28Map.tAllPlateaus[tPlateauAndLZ[1]][M28Map.subrefPlateauLandZones][iPathLZ][M28Map.subrefLZTeamData][iTeam][M28Map.subrefLZTThreatAllyCombatTotal] >= 4000 then
+                                                if not(bHaveSignificantCombatCloserToFirebase) and (tOtherFirebaseZoneTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) >= 4000 then
                                                     bHaveSignificantCombatCloserToFirebase = true
                                                 end
                                             end
@@ -7743,7 +7745,7 @@ function EvaluateEnemyFirebaseThreatForZone(tLZData, tLZTeamData, iTeam, iPlatea
                         end
                         if (oUnit[M28UnitInfo.refiDFRange] or 0) <= 80 and not(EntityCategoryContains((_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryFatboy + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) then
                             iSRExpThreat = iSRExpThreat + (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) * M28UnitInfo.GetUnitHealthPercent(oUnit)
-                            if not(bHaveSRExpNearFirebaseUnit) and oClosestUnitFromAllFirebases and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestUnitFromAllFirebases:GetPosition()) <= oUnit[M28UnitInfo.refiCombatRange] + 10 then
+                            if not(bHaveSRExpNearFirebaseUnit) and oClosestUnitFromAllFirebases and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestUnitFromAllFirebases:GetPosition()) <= (oUnit[M28UnitInfo.refiCombatRange] or 0) + 10 then
                                 bHaveSRExpNearFirebaseUnit = true
                             end
                         end
@@ -7874,7 +7876,7 @@ function FindActiveLandSnipeTarget(tLZData, tLZTeamData, iTeam, iPlateau, iLandZ
                     local iClosestAvailableCombatToACU = 10000
                     local iCurDistLessRange
                     for iUnit, oUnit in tAvailableCombatUnits do
-                        iCurDistLessRange = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oACU:GetPosition()) - oUnit[M28UnitInfo.refiCombatRange]
+                        iCurDistLessRange = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oACU:GetPosition()) - (oUnit[M28UnitInfo.refiCombatRange] or 0)
                         if iCurDistLessRange < iClosestAvailableCombatToACU then
                             iClosestAvailableCombatToACU = iCurDistLessRange
                             oClosestAvailableCombatToACU = oUnit
@@ -8239,7 +8241,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                         local tFixedT2Arti = EntityCategoryFilterDown(M28UnitInfo.refCategoryFixedT2Arti, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                                         if M28Utilities.IsTableEmpty(tFixedT2Arti) == false then
                                             for iArti, oArti in tFixedT2Arti do
-                                                if oArti:GetFractionComplete() == 1 and M28Utilities.GetDistanceBetweenPositions(oArti:GetPosition(), oClosestFatboyOrACUInIslandToSuicideInto:GetPosition()) <= oClosestFatboyOrACUInIslandToSuicideInto[M28UnitInfo.refiCombatRange] then
+                                                if oArti:GetFractionComplete() == 1 and M28Utilities.GetDistanceBetweenPositions(oArti:GetPosition(), oClosestFatboyOrACUInIslandToSuicideInto:GetPosition()) <= (oClosestFatboyOrACUInIslandToSuicideInto[M28UnitInfo.refiCombatRange] or 0) then
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Fatboy is in combat range of friendly t2 arti so will attack') end
                                                     bSuicideIntoFatboyOrACU = true
                                                     break
@@ -8506,7 +8508,8 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                         local iClosestAngleDif = 1000
                         local iYthothaAngle = M28UnitInfo.GetUnitFacingAngle(oUnit)
 
-                        local oExistingAttackTarget = oPreviousManualAttackTargetStillInRange or oUnit[M28Orders.reftiLastOrders][M28Orders.refiOrderCount][M28Orders.subrefoOrderUnitTarget]
+                        local tLastOrder = oUnit[M28Orders.reftiLastOrders] and oUnit[M28Orders.refiOrderCount] and oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]]
+                        local oExistingAttackTarget = oPreviousManualAttackTargetStillInRange or (tLastOrder and tLastOrder[M28Orders.subrefoOrderUnitTarget])
                         if M28UnitInfo.IsUnitValid(oExistingAttackTarget) and M28Utilities.GetDistanceBetweenPositions(oExistingAttackTarget:GetPosition(), oUnit:GetPosition()) <= oUnit[M28UnitInfo.refiDFRange] + 1 then
                             --Record closest angle dif and reduce by 15 so we wont switch targets to another unit if it wouldnt be that much of an improvement
                             iClosestAngleDif = math.max(0, M28Utilities.GetAngleDifference(iYthothaAngle, M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), oExistingAttackTarget:GetPosition())) - 15)
@@ -8590,7 +8593,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                 end
             end
         end
-        if not(oManualAttackTarget) and iAvailableCombatUnitThreat <= 120 and oUnit[M28UnitInfo.refiUnitMassCost] <= 60 and oNearestEnemyToFriendlyBase:GetHealth() >= 300 and ((oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] or 0) == 0 or oNearestEnemyToFriendlyBase:GetFractionComplete() < 0.8) and ((tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) and not(EntityCategoryContains((_m28Cat and _m28Cat[36] or _m28InitCat and _m28InitCat()[36] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryRadar + categories.VOLATILE)), oNearestEnemyToFriendlyBase.UnitId)) then
+        if not(oManualAttackTarget) and iAvailableCombatUnitThreat <= 120 and (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) <= 60 and oNearestEnemyToFriendlyBase:GetHealth() >= 300 and ((oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] or 0) == 0 or oNearestEnemyToFriendlyBase:GetFractionComplete() < 0.8) and ((tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) and not(EntityCategoryContains((_m28Cat and _m28Cat[36] or _m28InitCat and _m28InitCat()[36] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryRadar + categories.VOLATILE)), oNearestEnemyToFriendlyBase.UnitId)) then
             --if nearest enemy has lots of health consider vulnerable nearby targets such as engineers and radar (e.g. one scenario to avoid is a LAB attack-moving at a land factory, when there is an engineer building the factory behind it)
             local tPotentiallyVulnerableEnemyUnits = EntityCategoryFilterDown((_m28Cat and _m28Cat[37] or _m28InitCat and _m28InitCat()[37] or (M28UnitInfo.refCategoryRadar + M28UnitInfo.refCategoryEngineer + categories.VOLATILE)), tLZTeamData[M28Map.subrefTEnemyUnits])
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering vulnerable units as have low threat, is tPotentiallyVulnerableEnemyUnits empty='..tostring(M28Utilities.IsTableEmpty(tPotentiallyVulnerableEnemyUnits))) end
@@ -8616,26 +8619,26 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
             end
 
             if oManualAttackTarget then
-                if iClosestDist > oUnit[M28UnitInfo.refiDFRange] or not(M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oUnit, false)) then
+                if iClosestDist > (oUnit[M28UnitInfo.refiDFRange] or 0) or not(M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oUnit, false)) then
                     bMoveTowardsTarget = true
                 end
             end
         end
         --Blocked longer ranged non-exp but still valuable DF units (since exp already run more detailed logic above I think) - consider manual target on dangerous enemy in range of us; example that prompted this was salems ignoring enemy SACUs (nearst non-combat unit had cliff blockign shots, salems wanted to advance to enemy nearby exp that wasnt yet in range, allowing sacus to get free kill)
-        if not(oManualAttackTarget) and (oUnit[M28UnitInfo.refiDFRange] or 0) > 35 and (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) < 15000 and oUnit[M28UnitInfo.refiUnitMassCost] >= 400 then
+        if not(oManualAttackTarget) and (oUnit[M28UnitInfo.refiDFRange] or 0) > 35 and (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) < 15000 and (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) >= 400 then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Longer ranged non-Exp DF unit - considering if it is in range of an enemy unit, in which case consider manually attacking that enemy unit') end
             local iDistToEnemy
             if M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) then
                 iDistToEnemy = M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), oUnit:GetPosition())
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering refoClosestEnemyFromLastCloseToEnemyUnitCheck, iDistToEnemy='..iDistToEnemy) end
-                if ((iDistToEnemy < oUnit[M28UnitInfo.refiCombatRange] - 10) or (iDistToEnemy < oUnit[M28UnitInfo.refiCombatRange] and iDistToEnemy <= 2 + (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] or 0))) and oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] > 0 and not(M28Logic.IsShotBlocked(oUnit, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck], false, nil)) then
+                if ((iDistToEnemy < (oUnit[M28UnitInfo.refiCombatRange] or 0) - 10) or (iDistToEnemy < (oUnit[M28UnitInfo.refiCombatRange] or 0) and iDistToEnemy <= 2 + (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] or 0))) and (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] or 0) > 0 and not(M28Logic.IsShotBlocked(oUnit, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck], false, nil)) then
                     oManualAttackTarget = oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]
                 end
             end
             if not(oManualAttackTarget) and oNearestEnemyToFriendlyBase and not(oNearestEnemyToFriendlyBase == oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) then
                 iDistToEnemy = M28Utilities.GetDistanceBetweenPositions(oNearestEnemyToFriendlyBase:GetPosition(), oUnit:GetPosition())
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oNearestEnemyToFriendlyBase, iDistToEnemy='..iDistToEnemy) end
-                if ((iDistToEnemy < oUnit[M28UnitInfo.refiCombatRange] - 10) or (iDistToEnemy < oUnit[M28UnitInfo.refiCombatRange] and iDistToEnemy <= 2 + (oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] or 0))) and oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] > 0 and not(M28Logic.IsShotBlocked(oUnit, oNearestEnemyToFriendlyBase, false, nil)) then
+                if ((iDistToEnemy < (oUnit[M28UnitInfo.refiCombatRange] or 0) - 10) or (iDistToEnemy < (oUnit[M28UnitInfo.refiCombatRange] or 0) and iDistToEnemy <= 2 + (oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] or 0))) and (oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] or 0) > 0 and not(M28Logic.IsShotBlocked(oUnit, oNearestEnemyToFriendlyBase, false, nil)) then
                     oManualAttackTarget = oNearestEnemyToFriendlyBase
                 end
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oManualAttackTarget after check='..(oManualAttackTarget.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oManualAttackTarget) or 'nil')) end
@@ -8767,7 +8770,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding enemy to table of nearest DF units and to units near fatboy in further away zones') end
                                 end
                                 --Sometimes the nearest enemy to our midpoint might be a dif unit, but this unit might still be closer to the fatboy, so want to include if its in range of the fatboy to be safe
-                            elseif not(oEnemy[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2] == iLandZone) and oEnemy[M28UnitInfo.refiUnitMassCost] >= 500 then
+                            elseif not(oEnemy[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2] == iLandZone) and (oEnemy[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oEnemy)) >= 500 then
                                 if M28UnitInfo.IsUnitValid(oEnemy) then
                                     table.insert(tLZTeamData[M28Map.reftoNearestDFEnemies], oEnemy)
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit in adj zone, will add to table of nearest DF enemies to be safe in case it isnt already recorded (will lead to some doublecounting') end
@@ -8891,7 +8894,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     if oClosestPD and iClosestDist <= 200 then
                         local iThreshold = 10 --If within 10 of being in range then recognise the range on the unit
                         for iUnit, oUnit in tAvailableCombatUnits do
-                            if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestPD:GetPosition()) - oClosestPD[M28UnitInfo.refiDFRange] - iThreshold <= 0 then
+                            if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestPD:GetPosition()) - (oClosestPD[M28UnitInfo.refiDFRange] or 0) - iThreshold <= 0 then
                                 bNotCloseToAdjacentPD = false
                                 break
                             end
@@ -9157,7 +9160,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
             local function SuicideUnitIntoEnemyStructure(oUnit)
                 --Consider running from nearby enemy engineers
                 local bRunningFromEngi = false
-                if M28Utilities.IsTableEmpty(tEnemyEngineers) == false and oUnit[M28UnitInfo.refiLastWeaponEvent] then
+                if M28Utilities.IsTableEmpty(tEnemyEngineers) == false and oUnit[M28UnitInfo.refiLastWeaponEvent] and oUnit[M28UnitInfo.refiTimeBetweenIFShots] then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Time since unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' fired its weapon last='..GetGameTimeSeconds() -oUnit[M28UnitInfo.refiLastWeaponEvent]..'; Time between IF shots='..oUnit[M28UnitInfo.refiTimeBetweenIFShots]) end
                     if GetGameTimeSeconds() - oUnit[M28UnitInfo.refiLastWeaponEvent] < oUnit[M28UnitInfo.refiTimeBetweenIFShots] - 2.1 then
                         local oNearestEngineerToUnit = M28Utilities.GetNearestUnit(tEnemyEngineers, oUnit:GetPosition())
@@ -9186,7 +9189,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                         local iBestValue = 0
                         for iEnemy, oEnemy in tBuildingsOfInterestInZone do
                             iCurDist = M28Utilities.GetDistanceBetweenPositions(oEnemy:GetPosition(), oUnit:GetPosition())
-                            if iCurDist <= oUnit[M28UnitInfo.refiCombatRange] + 16 then
+                            if iCurDist <= (oUnit[M28UnitInfo.refiCombatRange] or 0) + 16 then
                                 --Adjust value based on category
                                 if EntityCategoryContains((_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or (categories.VOLATILE - M28UnitInfo.refCategoryT1Power)), oEnemy.UnitId) then
                                     iValueFactor = 4
@@ -9208,7 +9211,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                     iValueFactor = 1
                                 end
                                 --Reduce value if not actually in range
-                                if iCurDist > oUnit[M28UnitInfo.refiCombatRange] then
+                                if iCurDist > (oUnit[M28UnitInfo.refiCombatRange] or 0) then
                                     iValueFactor = iValueFactor * 0.25
                                 end
                                 --Reduce value if covered by shields
@@ -9218,13 +9221,13 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                 --Reduce value if owned by civilian
                                 if M28Conditions.IsCivilianBrain(oEnemy:GetAIBrain()) then iValueFactor = iValueFactor * 0.05 end
                                 --Reduce value if we'd have to move a bit to get in range
-                                if iCurDist > oUnit[M28UnitInfo.refiCombatRange] + 6 then
+                                if iCurDist > (oUnit[M28UnitInfo.refiCombatRange] or 0) + 6 then
                                     iValueFactor = iValueFactor * 0.2
                                 end
 
                                 iCurValue = iValueFactor * oEnemy:GetFractionComplete() * (oEnemy[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oEnemy))
                                 --Now figure out how quickly we can kill the unit, and adjust the value by that
-                                local iShotsToKill = math.floor(oEnemy:GetHealth() / (oUnit[M28UnitInfo.refiStrikeDamage] or 200)) + 1
+                                local iShotsToKill = math.floor(oEnemy:GetHealth() / math.max(1, oUnit[M28UnitInfo.refiStrikeDamage] or 200)) + 1
                                 iCurValue = iCurValue / math.max(2, iShotsToKill) --2 shots to kill min since likely we have multiple t1 arti in the zone, so want to avoid e.g. all of them trying to focus down an enemy t1 radar
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oEnemy='..oEnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEnemy)..'; iCurValue='..iCurValue..'; iValueFactor='..iValueFactor..'; Mass cost='..oEnemy[M28UnitInfo.refiUnitMassCost]..'; iShotsToKill='..iShotsToKill..'; ICurDist='..iCurDist..'; Unit combat range='..oUnit[M28UnitInfo.refiCombatRange]..'; Work progress='..(oEnemy:GetWorkProgress() or 'nil')..'; Fraction complete='..oEnemy:GetFractionComplete()..'; Is table of shields providing coverage empty='..tostring(((oEnemy[M28Building.reftoShieldsProvidingCoverage]) == nil or next(oEnemy[M28Building.reftoShieldsProvidingCoverage]) == nil))) end
                                 if iCurValue > iBestValue then
@@ -9236,7 +9239,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finsihed considering all buildings in zone, iBestValue='..iBestValue) end
                     end
                     if not(oUnitToAttack) then oUnitToAttack = oNearestEnemyStructureToMidpoint end
-                    if M28Utilities.GetDistanceBetweenPositions(oUnitToAttack:GetPosition(), oUnit:GetPosition()) <= oUnit[M28UnitInfo.refiCombatRange] + 2 then
+                    if M28Utilities.GetDistanceBetweenPositions(oUnitToAttack:GetPosition(), oUnit:GetPosition()) <= (oUnit[M28UnitInfo.refiCombatRange] or 0) + 2 then
                         M28Orders.IssueTrackedAttack(oUnit, oUnitToAttack, false, 'ISDrAtc'..iLandZone, false)
                     else
                         M28Orders.IssueSmartMove(oUnit, oUnitToAttack[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], 15, false, 'IKADrMve'..iLandZone)
@@ -9366,8 +9369,8 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will add oLREnemy to tSkirmisherDFEnemies') end
                     end
                     --If enemy is close to nearestenemytofriendlybase then also update enemy range
-                    if oLREnemy[M28UnitInfo.refiDFRange] > iEnemyBestDFRange then
-                        if not(oNearestEnemyToFriendlyBase) or (M28Utilities.GetDistanceBetweenPositions(oLREnemy:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) - oLREnemy[M28UnitInfo.refiDFRange] <= -10 or M28Utilities.GetDistanceBetweenPositions(oLREnemy:GetPosition(), tLZData[M28Map.subrefMidpoint]) <= 50) then
+                    if (oLREnemy[M28UnitInfo.refiDFRange] or 0) > iEnemyBestDFRange then
+                        if not(oNearestEnemyToFriendlyBase) or (M28Utilities.GetDistanceBetweenPositions(oLREnemy:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) - (oLREnemy[M28UnitInfo.refiDFRange] or 0) <= -10 or M28Utilities.GetDistanceBetweenPositions(oLREnemy:GetPosition(), tLZData[M28Map.subrefMidpoint]) <= 50) then
                             iEnemyBestDFRange = oLREnemy[M28UnitInfo.refiDFRange]
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Increasing iEnemyBestDFRange to reflect LR enemy DF unit') end
                         end
@@ -9429,12 +9432,12 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
             end
 
             --Update enemy best DF range to reflect closest unit (which might be a DF unit)
-            if (oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 0) >= 10 then
+            if oNearestEnemyToFriendlyBase and (oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 0) >= 10 then
                 iEnemyBestDFRange = math.max(iEnemyBestDFRange, oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange])
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Updated iEnemyBestDFRange for oNearestEnemyToFriendlyBase, oNearestEnemyToFriendlyBase DF range='..(oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 'nil')) end
                 if EntityCategoryContains(categories.MOBILE, oNearestEnemyToFriendlyBase.UnitId) then
                     iEnemyBestMobileDFRange = math.max(iEnemyBestMobileDFRange, oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange])
-                    if oNearestEnemyToFriendlyBase[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam] and ((tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil) then
+                    if oNearestEnemyToFriendlyBase[M28UnitInfo.reftAssignedWaterZoneByTeam] and oNearestEnemyToFriendlyBase[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam] and ((tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tLZData[M28Map.subrefAdjacentWaterZones]) ~= nil) then
                         local iAdjWZ = oNearestEnemyToFriendlyBase[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam]
                         local tAdjWZTeamData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iAdjWZ]][M28Map.subrefPondWaterZones][iAdjWZ][M28Map.subrefWZTeamData][iTeam]
                         if (tAdjWZTeamData[M28Map.subrefWZBestEnemyDFRange] or -1) > iEnemyBestMobileDFRange then iEnemyBestMobileDFRange = tAdjWZTeamData[M28Map.subrefWZBestEnemyDFRange] end
@@ -9443,7 +9446,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                 end
             end
 
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished checking for nearest enemy unit, is it valid='..tostring(M28UnitInfo.IsUnitValid(oNearestEnemyToFriendlyBase))..'; Zone it is assigned to='..(oNearestEnemyToFriendlyBase[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2] or 'nil')..'; Is table of enemy units in this zone empty='..tostring(((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil))) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished checking for nearest enemy unit, is it valid='..tostring(M28UnitInfo.IsUnitValid(oNearestEnemyToFriendlyBase))..'; Zone it is assigned to='..(oNearestEnemyToFriendlyBase and oNearestEnemyToFriendlyBase[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam] and oNearestEnemyToFriendlyBase[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam] and oNearestEnemyToFriendlyBase[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2] or 'nil')..'; Is table of enemy units in this zone empty='..tostring(((tLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tLZTeamData[M28Map.subrefTEnemyUnits]) == nil))) end
             if M28UnitInfo.IsUnitValid(oNearestEnemyToFriendlyBase) then
                 FlagFrontlineUnitForPriorityScoutIfNeeded()
             end
@@ -9558,7 +9561,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                     --Also make sure the best enemy range includes any units added from adjacent zones that are close enough to be relevant (as the more general range method used isn't 100% accurate)
                                     if (oUnit[M28UnitInfo.refiDFRange] or 0) > iEnemyBestDFRange then
                                         --If this exceeds our best DF range then are no longer in scenario1
-                                        if bAreInScenario1 and not(iDFRangeOverrideForScenario1) and (iEnemyBestDFRange <= iFriendlyBestMobileDFRange or iEnemyBestDFRange < iFriendlyBestMobileIndirectRange) and oUnit[M28UnitInfo.refiDFRange] >= iFriendlyBestMobileDFRange and oUnit[M28UnitInfo.refiDFRange] >= iFriendlyBestMobileIndirectRange and ((oUnit[M28UnitInfo.refiDFRange] > iFriendlyBestMobileDFRange or (oUnit[M28UnitInfo.refiDFRange] == iFriendlyBestMobileDFRange and oUnit[M28UnitInfo.refiDFRange] > iFriendlyBestMobileIndirectRange)))  then
+                                        if bAreInScenario1 and not(iDFRangeOverrideForScenario1) and (iEnemyBestDFRange <= iFriendlyBestMobileDFRange or iEnemyBestDFRange < iFriendlyBestMobileIndirectRange) and (oUnit[M28UnitInfo.refiDFRange] or 0) >= iFriendlyBestMobileDFRange and (oUnit[M28UnitInfo.refiDFRange] or 0) >= iFriendlyBestMobileIndirectRange and (((oUnit[M28UnitInfo.refiDFRange] or 0) > iFriendlyBestMobileDFRange or ((oUnit[M28UnitInfo.refiDFRange] or 0) == iFriendlyBestMobileDFRange and (oUnit[M28UnitInfo.refiDFRange] or 0) > iFriendlyBestMobileIndirectRange)))  then
                                             bAreInScenario1 = false
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are no longer in scenario 1 as have nearby enemy that outranges (or equals and outranges IF) our best range') end
                                         end
@@ -9574,7 +9577,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
             end
 
             local function DoManualAttack(oUnit, oTargetToManuallyAttack, sOrderDesc)
-                if oUnit.UnitId == 'xsl0401' and EntityCategoryContains((_m28Cat and _m28Cat[45] or _m28InitCat and _m28InitCat()[45] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3)), oTargetToManuallyAttack.UnitId) and M28Utilities.GetDistanceBetweenPositions(oTargetToManuallyAttack:GetPosition(), oUnit:GetPosition()) <= oUnit[M28UnitInfo.refiCombatRange] then
+                if oUnit.UnitId == 'xsl0401' and EntityCategoryContains((_m28Cat and _m28Cat[45] or _m28InitCat and _m28InitCat()[45] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3)), oTargetToManuallyAttack.UnitId) and M28Utilities.GetDistanceBetweenPositions(oTargetToManuallyAttack:GetPosition(), oUnit:GetPosition()) <= (oUnit[M28UnitInfo.refiCombatRange] or 0) then
                     local tTargetLocation = M28Utilities.MoveInDirection(oUnit:GetPosition(), M28UnitInfo.GetUnitFacingAngle(oUnit), 6, true)
                     M28Orders.IssueTrackedAggressiveMove(oUnit, tTargetLocation, math.min(20, oUnit[M28UnitInfo.refiCombatRange]), false, sOrderDesc..'YAM', false)
                 else
@@ -9630,8 +9633,8 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                 end
                             end
                         end
-                        iOurDFAndT1ArtiCombatThreat = iOurDFAndT1ArtiCombatThreat + M28UnitInfo.GetCombatThreatRating({ oACU}, false) * iCurACUFactor
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iACUFactor='..iACUFactor..'; iCurACUFactor='..iCurACUFactor..'; Threat of ACU='..M28UnitInfo.GetCombatThreatRating({ oACU }, false) * iACUFactor..'; Closest enemy unit to ACU='..(oACU[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oACU[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) or 'nil')..'; Close to enemy DF units='..tostring(M28Conditions.CloseToEnemyUnit(oACU:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], (oACU[M28UnitInfo.refiDFRange] or 0) + 6, iTeam, false)))
+                        iOurDFAndT1ArtiCombatThreat = (iOurDFAndT1ArtiCombatThreat or 0) + M28UnitInfo.GetCombatThreatRating({ oACU}, false) * iCurACUFactor
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iACUFactor='..iACUFactor..'; iCurACUFactor='..iCurACUFactor..'; Threat of ACU='..M28UnitInfo.GetCombatThreatRating({ oACU }, false) * iACUFactor..'; Closest enemy unit to ACU='..(oACU[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] and oACU[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId or 'nil')..(oACU[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] and M28UnitInfo.GetUnitLifetimeCount(oACU[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) or '')..'; Close to enemy DF units='..tostring(M28Conditions.CloseToEnemyUnit(oACU:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], (oACU[M28UnitInfo.refiDFRange] or 0) + 6, iTeam, false)))
                             if oACU[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] then
                                 LOG(sFunctionRef..': Dist form ACU to nearest enemy='..M28Utilities.GetDistanceBetweenPositions(oACU:GetPosition(), oACU[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition()))
                             end
@@ -9661,10 +9664,11 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     end
                 else
                     --T1DFAndT1Arti is empty
+                    iOurDFAndT1ArtiCombatThreat = 0
                     if bUpdateEnemyCombatThreat then --use placeholder value so we dont do lots of calculations when it doesnt really matter (and we just want a rough guide of how big a threat there is here)
                         bUpdateEnemyCombatThreat = false
                         if not(iEnemyNearbyCombatThreatIfRelevant) then GetEnemyCombatThreatInAdjacentZones() end
-                        iEnemyCombatThreat = math.max(iEnemyNearbyCombatThreatIfRelevant, (iEnemyCombatThreat or 0), tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal])
+                        iEnemyCombatThreat = math.max((iEnemyNearbyCombatThreatIfRelevant or 0), (iEnemyCombatThreat or 0), tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal])
                     end
                 end
 
@@ -9680,7 +9684,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                             end
                         end
                         -- Count an advancing formation across the boundary before applying the range penalty.
-                        local iThreatForRangeCheck = iOurDFAndT1ArtiCombatThreat
+                        local iThreatForRangeCheck = iOurDFAndT1ArtiCombatThreat or 0
                         for _, oAssaultUnit in tOurDFAndT1ArtiUnits do
                             local tOrder = oAssaultUnit.M28LandTacticalMove
                             if tOrder and tOrder.assaultPD
@@ -9766,7 +9770,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                             end
                             iEnemyCombatThreat = iEnemyCombatThreat + M28UnitInfo.GetCombatThreatRating(tNearbyAdjacentEnemies, false)
                         else
-                            if tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] >= 5000 then bAdjustStructureThreat = true end
+                            if (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) >= 5000 then bAdjustStructureThreat = true end
                             for iEntry, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                                 --Only include 20% of enemy structure threat in adjacent zones if we have high threat value
                                 if not(tbAdjacentZoneEnemiesToIgnoreByZone[iAdjLZ]) then
@@ -9842,7 +9846,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
 
                 --Do we have shot blocked on non-skirmisher units, no indirect fire units, and have signficantly more threat than the enemy or are on an island beachhead? If so then move instead of attakc-moving when attacking
                 local bMoveBlockedNotAttackMove = false
-                if (iFriendlyBestMobileIndirectRange == 0 or tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] < tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] * 0.2 or iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 3) and (iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 1.75 or tLZTeamData[M28Map.refbIslandBeachhead] or (((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil or next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil) and iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 0.9)) then
+                if (iFriendlyBestMobileIndirectRange == 0 or tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] < (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) * 0.2 or iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 3) and (iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 1.75 or tLZTeamData[M28Map.refbIslandBeachhead] or (((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil or next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil) and iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 0.9)) then
                     bMoveBlockedNotAttackMove = true
                 end
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished deciding whether to move units whose shot is blocked, tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal]='..tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal]..'; tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal]='..tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal]..'; Is table of nearby t2 arti empty='..tostring(((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil or next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil))..'; iAvailableCombatUnitThreat='..iAvailableCombatUnitThreat..'; Adjacent zone enemy threat='..GetEnemyCombatThreatInAdjacentZones()) end
@@ -9876,7 +9880,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
 
                 local bAttackWithSameRange = false
                 if ((tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] or 0) == 0 or iFriendlyBestMobileDFRange >= 100) and --No long range enemy threat (i.e. t2 arti); and
-                        (iFirebaseThreatAdjust == 0 or (iFriendlyBestMobileDFRange >= 100 and iFirebaseThreatAdjust < 6000 and tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] >= 8000) or (not(bRunFromFirebase) and (iFriendlyBestMobileDFRange >= 60 or iFriendlyBestMobileIndirectRange >= 60))) and --No enemy firebase or we have large threat that should be able to overwhelm it; and
+                        (iFirebaseThreatAdjust == 0 or (iFriendlyBestMobileDFRange >= 100 and iFirebaseThreatAdjust < 6000 and (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) >= 8000) or (not(bRunFromFirebase) and (iFriendlyBestMobileDFRange >= 60 or iFriendlyBestMobileIndirectRange >= 60))) and --No enemy firebase or we have large threat that should be able to overwhelm it; and
                         ((iFriendlyBestMobileDFRange or 0) > (iEnemyBestDFRange or 0) + 2 or --we outrange enemy with our direct fire, or
                                 --Important to not increase more than +4 range without more complicated logic, as T1 arti need to engage T1 PD, and outrange T1 PD by 4
                                 ((iFriendlyBestMobileIndirectRange or 0) >= (iEnemyBestDFRange or 0) + 4 and ((iEnemyBestStructureDFRange or 0) > 0 or (tLZTeamData[M28Map.subrefLZThreatEnemyStructureIndirect] or 0) > 0 or (tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] or 0) > 1.4 * (tLZTeamData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)))) then --we have indirect fire with better range than enemy direct fire, and the enemy has structures in this LZ such that we want to attack
@@ -9992,7 +9996,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We have indirect fire units, and enemy isnt any closer to our midpoint than we would expect from the last known position, so a chance we can get some lucky hits on other units based on where we recalled them being since we outrange them') end
                                 end
                             end
-                            if not(bAreInScenario1) and oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] <= 45 then
+                            if not(bAreInScenario1) and (oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] or 0) <= 45 then
 
                                 local iNearestEnemyPlateau, iNearestEnemyZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oNearestEnemyToFriendlyBase:GetPosition())
                                 if not(iNearestEnemyZone == iLandZone) and iNearestEnemyPlateau == iPlateau then
@@ -10010,7 +10014,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     end
                 end
                 --If we outrange nearest enemy unit (both DF and IF), then lower the DF range requirement for units to try and kite it, and consider going into scenario 1 even if we wouldnt normally
-                if (iFriendlyBestMobileDFRange > (oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 0) or (oNearestEnemyToFriendlyBase:IsUnitState('Upgrading') and (bAreInScenario1 or iFriendlyBestMobileIndirectRange > oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange])) or (iFriendlyBestMobileIndirectRange > iEnemyBestDFRange + 10 and iFriendlyBestMobileIndirectRange > oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] and M28UnitInfo.CanSeeUnit(ArmyBrains[tLZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]], oNearestEnemyToFriendlyBase, false)))
+                if (iFriendlyBestMobileDFRange > (oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 0) or (oNearestEnemyToFriendlyBase:IsUnitState('Upgrading') and (bAreInScenario1 or iFriendlyBestMobileIndirectRange > (oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] or 0))) or (iFriendlyBestMobileIndirectRange > iEnemyBestDFRange + 10 and iFriendlyBestMobileIndirectRange > (oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] or 0) and M28UnitInfo.CanSeeUnit(ArmyBrains[tLZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]], oNearestEnemyToFriendlyBase, false)))
                         and (not(bAreInScenario1) or math.max(iFriendlyBestMobileDFRange, iFriendlyBestMobileIndirectRange) > (oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 0) + 6) and oNearestEnemyToFriendlyBase[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][1] == iPlateau and iFirebaseThreatAdjust == 0
                         and ((oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 0) < iEnemyBestDFRange or (oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 0) < iFriendlyBestMobileIndirectRange)
                 then
@@ -10041,7 +10045,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                 iCurDistToClosestEnemy = M28Utilities.GetDistanceBetweenPositions(oEnemy[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oNearestEnemyToFriendlyBase:GetPosition())
                                 iCurDistToFriendlyBase = M28Utilities.GetDistanceBetweenPositions(oEnemy[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], tLZTeamData[M28Map.reftClosestFriendlyBase])
                                 --Enemy unit might be say 30 to the nearest enemy, but a friendly unit attacking the nearest enemy might be less than 30 additional distance to the enemy; as a rough proxy will therefore go with 50% of this (so double the differential in dist to closest base)
-                                iCurModDistLessRange = math.min(iCurDistToClosestEnemy, math.max(1, iCurDistToClosestEnemy - (oEnemy[M28UnitInfo.refiDFRange] or 0), (iClosestEnemyDistToFriendlyBase - iCurDistToFriendlyBase) * 2)) - oEnemy[M28UnitInfo.refiDFRange]
+                                iCurModDistLessRange = math.min(iCurDistToClosestEnemy, math.max(1, iCurDistToClosestEnemy - (oEnemy[M28UnitInfo.refiDFRange] or 0), (iClosestEnemyDistToFriendlyBase - iCurDistToFriendlyBase) * 2)) - (oEnemy[M28UnitInfo.refiDFRange] or 0)
                                 if iCurModDistLessRange < iClosestDistLessRange then iClosestDistLessRange = iCurModDistLessRange end
                             end
                         end
@@ -10055,7 +10059,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                 iCurDistToClosestEnemy = M28Utilities.GetDistanceBetweenPositions(oEnemy[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oNearestEnemyToFriendlyBase:GetPosition())
                                 iCurDistToFriendlyBase = M28Utilities.GetDistanceBetweenPositions(oEnemy[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], tLZTeamData[M28Map.reftClosestFriendlyBase])
                                 --Enemy unit might be say 30 to the nearest enemy, but a friendly unit attacking the nearest enemy might be less than 30 additional distance to the enemy; as a rough proxy will therefore go with 50% of this (so double the differential in dist to closest base)
-                                iCurModDistLessRange = math.min(iCurDistToClosestEnemy, math.max(1, iCurDistToClosestEnemy - oEnemy[M28UnitInfo.refiCombatRange], (iClosestEnemyDistToFriendlyBase - iCurDistToFriendlyBase) * 2)) - oEnemy[M28UnitInfo.refiCombatRange]
+                                iCurModDistLessRange = math.min(iCurDistToClosestEnemy, math.max(1, iCurDistToClosestEnemy - (oEnemy[M28UnitInfo.refiCombatRange] or 0), (iClosestEnemyDistToFriendlyBase - iCurDistToFriendlyBase) * 2)) - (oEnemy[M28UnitInfo.refiCombatRange] or 0)
                                 if iCurModDistLessRange < iClosestDistLessRange then iClosestDistLessRange = iCurModDistLessRange end
                             end
                         end
@@ -10066,7 +10070,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                             iCurDistToClosestEnemy = M28Utilities.GetDistanceBetweenPositions(oEnemy[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oNearestEnemyToFriendlyBase:GetPosition())
                             iCurDistToFriendlyBase = M28Utilities.GetDistanceBetweenPositions(oEnemy[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], tLZTeamData[M28Map.reftClosestFriendlyBase])
                             --Enemy unit might be say 30 to the nearest enemy, but a friendly unit attacking the nearest enemy might be less than 30 additional distance to the enemy; as a rough proxy will therefore go with 50% of this (so double the differential in dist to closest base)
-                            iCurModDistLessRange = math.min(iCurDistToClosestEnemy, math.max(1, iCurDistToClosestEnemy - (oEnemy[M28UnitInfo.refiDFRange] or 0), (iClosestEnemyDistToFriendlyBase - iCurDistToFriendlyBase) * 2)) - oEnemy[M28UnitInfo.refiCombatRange]
+                            iCurModDistLessRange = math.min(iCurDistToClosestEnemy, math.max(1, iCurDistToClosestEnemy - (oEnemy[M28UnitInfo.refiDFRange] or 0), (iClosestEnemyDistToFriendlyBase - iCurDistToFriendlyBase) * 2)) - (oEnemy[M28UnitInfo.refiCombatRange] or 0)
                             if iCurModDistLessRange < iClosestDistLessRange then iClosestDistLessRange = iCurModDistLessRange end
                         end
                     end
@@ -10116,12 +10120,12 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     local toPotentialTargets = {}
                     local iDistToTarget = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnitTarget:GetPosition())
                     local aiBrain = oUnit:GetAIBrain()
-                    if iDistToTarget <= oUnit[M28UnitInfo.refiCombatRange] and iDistToTarget > oUnit[M28UnitInfo.refiWeaponScanRange] and M28UnitInfo.CanSeeUnit(aiBrain, oUnitTarget, false) then
+                    if iDistToTarget <= (oUnit[M28UnitInfo.refiCombatRange] or 0) and iDistToTarget > (oUnit[M28UnitInfo.refiWeaponScanRange] or 0) and M28UnitInfo.CanSeeUnit(aiBrain, oUnitTarget, false) then
                         table.insert(toPotentialTargets, oUnitTarget)
                     end
                     if M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and not(oUnitTarget == oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) then
                         iDistToTarget = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition())
-                        if iDistToTarget <= oUnit[M28UnitInfo.refiCombatRange] and  iDistToTarget > oUnit[M28UnitInfo.refiWeaponScanRange] and M28UnitInfo.CanSeeUnit(aiBrain, oUnitTarget, false) then
+                        if iDistToTarget <= (oUnit[M28UnitInfo.refiCombatRange] or 0) and  iDistToTarget > (oUnit[M28UnitInfo.refiWeaponScanRange] or 0) and M28UnitInfo.CanSeeUnit(aiBrain, oUnitTarget, false) then
                             table.insert(toPotentialTargets, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])
                         end
                     end
@@ -10140,7 +10144,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     local oLastUnitTarget = oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]][M28Orders.subrefoOrderUnitTarget]
                     if M28UnitInfo.IsUnitValid(oLastUnitTarget) then
                         iDistToTarget = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oLastUnitTarget:GetPosition())
-                        if iDistToTarget <= oUnit[M28UnitInfo.refiCombatRange] and  iDistToTarget > oUnit[M28UnitInfo.refiWeaponScanRange] and M28UnitInfo.CanSeeUnit(aiBrain, oLastUnitTarget, false) then
+                        if iDistToTarget <= (oUnit[M28UnitInfo.refiCombatRange] or 0) and  iDistToTarget > (oUnit[M28UnitInfo.refiWeaponScanRange] or 0) and M28UnitInfo.CanSeeUnit(aiBrain, oLastUnitTarget, false) then
                             table.insert(toPotentialTargets, oLastUnitTarget)
                         end
                     end
@@ -10149,9 +10153,9 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                         local iHighestMassCost = 30 --dont bother manual attacks for cheaper units than this
                         local oUnitToManuallyAttack
                         for iPotentialUnit, oPotentialUnit in toPotentialTargets do
-                            if oPotentialUnit[M28UnitInfo.refiUnitMassCost] > iHighestMassCost then
+                            if (oPotentialUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oPotentialUnit)) > iHighestMassCost then
                                 oUnitToManuallyAttack = oPotentialUnit
-                                iHighestMassCost = oPotentialUnit[M28UnitInfo.refiUnitMassCost]
+                                iHighestMassCost = oPotentialUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oPotentialUnit)
                             end
                         end
                         if oUnitToManuallyAttack then
@@ -10357,6 +10361,8 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                         for oReady, _ in tReady do table.insert(tLocalAttackers, oReady) end
                         iOurDFAndT1ArtiCombatThreat = 0
                         CalculateNearbyEnemyCombatThreatFriendlyDFAndIfFriendlyACUInCombat(tLocalAttackers)
+                        iEnemyCombatThreat = iEnemyCombatThreat or 0
+                        iOurDFAndT1ArtiCombatThreat = iOurDFAndT1ArtiCombatThreat or 0
                         bAttackWithOutrangedDFUnits = (iOurDFAndT1ArtiCombatThreat or 0) > iEnemyCombatThreat * 1.1
 
                         --Change to false if we are likeyl to have outranged DF units and enemy has significant nearby threat
@@ -10379,9 +10385,11 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     end
                     --Want to avoid scenarios where e.g. lots of t3 mobile arti all fire at an enemy t1 engineer - if closest enemy is a non-combat unit or LAB and we have more threat generally then consider engaging logic
                     local bIFAttackNearestSignificantEnemy = false
-                    if tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] >= 3000 and oNearestEnemyToFriendlyBase[M28UnitInfo.refiUnitMassCost] <= 150 then
+                    if tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] >= 3000 and (oNearestEnemyToFriendlyBase[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oNearestEnemyToFriendlyBase)) <= 150 then
                         CalculateNearbyEnemyCombatThreatFriendlyDFAndIfFriendlyACUInCombat() --in case not already calculated
-                        if (bAttackWithOutrangedDFUnits or (tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] >= 8000 and iOurDFAndT1ArtiCombatThreat >= 1000) or (iOurDFAndT1ArtiCombatThreat >= iEnemyCombatThreat * 0.8 and tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] >= iEnemyCombatThreat) and (EntityCategoryContains((_m28Cat and _m28Cat[48] or _m28InitCat and _m28InitCat()[48] or (categories.MOBILE - M28UnitInfo.refCategoryLandCombat)), oNearestEnemyToFriendlyBase.UnitId) or (oNearestEnemyToFriendlyBase[M28UnitInfo.refCategoryLandCombat] <= 42 and not(EntityCategoryContains(categories.MOBILE, oNearestEnemyToFriendlyBase.UnitId)))))  then
+                        iEnemyCombatThreat = iEnemyCombatThreat or 0
+                        iOurDFAndT1ArtiCombatThreat = iOurDFAndT1ArtiCombatThreat or 0
+                        if (bAttackWithOutrangedDFUnits or (tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] >= 8000 and (iOurDFAndT1ArtiCombatThreat or 0) >= 1000) or ((iOurDFAndT1ArtiCombatThreat or 0) >= (iEnemyCombatThreat or 0) * 0.8 and tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] >= (iEnemyCombatThreat or 0)) and (EntityCategoryContains((_m28Cat and _m28Cat[48] or _m28InitCat and _m28InitCat()[48] or (categories.MOBILE - M28UnitInfo.refCategoryLandCombat)), oNearestEnemyToFriendlyBase.UnitId) or ((oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] or 0) <= 42 and not(EntityCategoryContains(categories.MOBILE, oNearestEnemyToFriendlyBase.UnitId)))))  then
                             bIFAttackNearestSignificantEnemy = true
                         end
                     end
@@ -10391,10 +10399,10 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..' Finished deciding if IF units should attack nearest significant enemy, bIFAttackNearestSignificantEnemy='..tostring(bIFAttackNearestSignificantEnemy)..'; Indirect total for this zone='..tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal]..'; iOurDFAndT1ArtiCombatThreat='..(iOurDFAndT1ArtiCombatThreat or 'nil')..'; iEnemyCombatThreat if calculated='..(iEnemyCombatThreat or 'nil')..'; Nearest enemy mass value='..oNearestEnemyToFriendlyBase[M28UnitInfo.refiUnitMassCost]..'; UnitId='..oNearestEnemyToFriendlyBase.UnitId..'; oNearestEnemyToFriendlyBase DF range='..(oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 'nil')..'; Combat range='..(oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] or 'nil')..'; Is toAdjacentEnemyMexes empty='..tostring(M28Utilities.IsTableEmpty(toAdjacentEnemyMexes))) end
 
                     local bUpdateNearestUnit, bCheckIfNearestUnitVisible = GetNearestEnemyVisibilityRefreshState(oNearestEnemyToFriendlyBase, iTeam)
-                    if oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] >= 10 then
+                    if (oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] or 0) >= 10 then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding nearest enemy unit '..oNearestEnemyToFriendlyBase.UnitId..M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyToFriendlyBase)..' to skirmisher enemies') end
                         table.insert(tSkirmisherDFEnemies, oNearestEnemyToFriendlyBase)
-                        if oNearestEnemyToFriendlyBase[M28UnitInfo.refiIndirectRange] > 60 and oNearestEnemyToFriendlyBase[M28UnitInfo.refiIndirectRange] < 130 and EntityCategoryContains(M28UnitInfo.refCategoryT3MobileArtillery, oNearestEnemyToFriendlyBase.UnitId) then
+                        if (oNearestEnemyToFriendlyBase[M28UnitInfo.refiIndirectRange] or 0) > 60 and (oNearestEnemyToFriendlyBase[M28UnitInfo.refiIndirectRange] or 0) < 130 and EntityCategoryContains(M28UnitInfo.refCategoryT3MobileArtillery, oNearestEnemyToFriendlyBase.UnitId) then
                             table.insert(tSkirmisherEnemyT3MobileArti, oNearestEnemyToFriendlyBase)
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Also adding enemy against tSkirmisherEnemyT3MobileArti') end
                         end
@@ -10426,22 +10434,22 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     local function HandleScenario1OutrangedUnitSpecialMicro(oUnit, bMoveTowardsEngineersLocal)
                         local bUseNormalLogicLocal = true
                         if bDebugMessages == true and oClosestFatboyOrACUInIslandToSuicideInto then LOG(sFunctionRef..': bConsiderAttackingACU='..tostring(bConsiderAttackingACU)..'; Dist to oClosestFatboyOrACUInIslandToSuicideInto='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestFatboyOrACUInIslandToSuicideInto:GetPosition())..'; Unit combat range='..oUnit[M28UnitInfo.refiCombatRange]) end
-                        if bSuicideIntoFatboyOrACU and oClosestFatboyOrACUInIslandToSuicideInto and not(EntityCategoryContains(M28UnitInfo.refCategoryLandExperimental, oUnit.UnitId) and EntityCategoryContains(categories.COMMAND, oClosestFatboyOrACUInIslandToSuicideInto.UnitId)) and not(EntityCategoryContains(M28UnitInfo.refCategorySkirmisher, oUnit.UnitId)) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestFatboyOrACUInIslandToSuicideInto:GetPosition()) <= oUnit[M28UnitInfo.refiCombatRange] + 8 then
+                        if bSuicideIntoFatboyOrACU and oClosestFatboyOrACUInIslandToSuicideInto and not(EntityCategoryContains(M28UnitInfo.refCategoryLandExperimental, oUnit.UnitId) and EntityCategoryContains(categories.COMMAND, oClosestFatboyOrACUInIslandToSuicideInto.UnitId)) and not(EntityCategoryContains(M28UnitInfo.refCategorySkirmisher, oUnit.UnitId)) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestFatboyOrACUInIslandToSuicideInto:GetPosition()) <= (oUnit[M28UnitInfo.refiCombatRange] or 0) + 8 then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are in range or almost in range of fatboy or acu to suicide into') end
                             GetUnitToAttackNearestACUOrOverrideUnit(oUnit, oClosestFatboyOrACUInIslandToSuicideInto)
                             bUseNormalLogicLocal = false
-                        elseif bMoveTowardsEngineersLocal and oUnit[M28UnitInfo.refiDFRange] > 0 and not(EntityCategoryContains((_m28Cat and _m28Cat[49] or _m28InitCat and _m28InitCat()[49] or (M28UnitInfo.refCategorySkirmisher + categories.EXPERIMENTAL + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]) then
+                        elseif bMoveTowardsEngineersLocal and (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 and not(EntityCategoryContains((_m28Cat and _m28Cat[49] or _m28InitCat and _m28InitCat()[49] or (M28UnitInfo.refCategorySkirmisher + categories.EXPERIMENTAL + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]) then
                             local oNearestEngineerToUnit = M28Utilities.GetNearestUnit(tEnemyEngineers, oUnit:GetPosition())
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering moving towards nearest enemy engineer, oNearestEngineerToUnit='..(oNearestEngineerToUnit.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oNearestEngineerToUnit) or 'nil')) end
                             if oNearestEngineerToUnit then
                                 local iDistToEngineer = M28Utilities.GetDistanceBetweenPositions(oNearestEngineerToUnit:GetPosition(), oUnit:GetPosition())
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oNearestEngineerToUnit='..oNearestEngineerToUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oNearestEngineerToUnit)..'; iDistToEngineer='..iDistToEngineer..'; oUnit[M28UnitInfo.refiDFRange]='..oUnit[M28UnitInfo.refiDFRange] ..'; Eng build range='..(oNearestEngineerToUnit:GetBlueprint().Economy.MaxBuildDistance or 0)) end
-                                if not(iDistToEngineer <= math.min(oUnit[M28UnitInfo.refiDFRange] - 3, (oNearestEngineerToUnit:GetBlueprint().Economy.MaxBuildDistance or 0) + 5)) then
+                                if not(iDistToEngineer <= math.min((oUnit[M28UnitInfo.refiDFRange] or 0) - 3, (oNearestEngineerToUnit:GetBlueprint().Economy.MaxBuildDistance or 0) + 5)) then
                                     bUseNormalLogicLocal = false
-                                    if iDistToEngineer <= oUnit[M28UnitInfo.refiDFRange] - 2.5 then
-                                        M28Orders.IssueSmartMove(oUnit, oNearestEngineerToUnit:GetPosition(), math.min(4, oUnit[M28UnitInfo.refiDFRange] * 0.5), false, 'EnAMve'..iLandZone, false)
+                                    if iDistToEngineer <= (oUnit[M28UnitInfo.refiDFRange] or 0) - 2.5 then
+                                        M28Orders.IssueSmartMove(oUnit, oNearestEngineerToUnit:GetPosition(), math.min(4, (oUnit[M28UnitInfo.refiDFRange] or 0) * 0.5), false, 'EnAMve'..iLandZone, false)
                                     else
-                                        M28Orders.IssueTrackedMove(oUnit, oNearestEngineerToUnit:GetPosition(), math.min(4, oUnit[M28UnitInfo.refiDFRange]  * 0.5), false, 'EnMve'..iLandZone, false)
+                                        M28Orders.IssueTrackedMove(oUnit, oNearestEngineerToUnit:GetPosition(), math.min(4, (oUnit[M28UnitInfo.refiDFRange] or 0)  * 0.5), false, 'EnMve'..iLandZone, false)
                                     end
                                 end
                             end
@@ -10540,7 +10548,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                         for iUnit, oUnit in tAvailableCombatUnits do
                             if bDebugMessages == true then
                                 LOG(sFunctionRef..': Considering orders to give for scenario 1, oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; DF range='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; iEnemyBestDFRange='..(iEnemyBestDFRange or 'nil')..'; bEnemyHasNoDFUnits='..tostring(bEnemyHasNoDFUnits or false)..'; Close to enemy unit (DF only) ='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], (oUnit[M28UnitInfo.refiDFRange] or 0) * 0.94, iTeam, false))..'; Was last shot blocked='..tostring(oUnit[M28UnitInfo.refbLastShotBlocked] or false)..'; Is unit underwtaer='..tostring(M28UnitInfo.IsUnitUnderwater(oUnit))..'; Can unit kite='..tostring(oUnit[M28UnitInfo.refbCanKite] or false)..'; Is table of enemy engineers empty='..tostring(M28Utilities.IsTableEmpty(tEnemyEngineers))..'; Time since last weapon event='..GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or 0)..'; Time between DF shots='..(oUnit[M28UnitInfo.refiTimeBetweenDFShots] or 'nil')..'; IF range='..(oUnit[M28UnitInfo.refiIndirectRange] or 0)..'; Time since last dropped='..'Time since last dropped='..(GetGameTimeSeconds() - (oUnit[M28Air.refiTimeLastDropped] or 0)))
-                                if oUnit[M28UnitInfo.refiUnitMassCost] >= 10000 then LOG(sFunctionRef..': Have high value unit, does it have significant enemy threat if it was to attack the nearest enemy unit even if it is outranged? signif threat='..tostring(M28Conditions.HaveSignificantEnemyThreatWithinRange(tLZData, tLZTeamData, iPlateau, iTeam, M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) + 15, oNearestEnemyToFriendlyBase:GetPosition(), math.min(oUnit[M28UnitInfo.refiUnitMassCost] * 0.75, M28UnitInfo.GetCombatThreatRating({ oUnit }) * 0.8), nil,                       nil,                    true,               true,                           oUnit:GetBlueprint().Physics.MaxSpeed, math.min(150, 0.05 * (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)))))..'; Unit threat rating='..M28UnitInfo.GetCombatThreatRating({ oUnit })..'; Dist to nearest enemy unit (actual dist)='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition())) end
+                                if (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) >= 10000 then LOG(sFunctionRef..': Have high value unit, does it have significant enemy threat if it was to attack the nearest enemy unit even if it is outranged? signif threat='..tostring(M28Conditions.HaveSignificantEnemyThreatWithinRange(tLZData, tLZTeamData, iPlateau, iTeam, M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) + 15, oNearestEnemyToFriendlyBase:GetPosition(), math.min((oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) * 0.75, M28UnitInfo.GetCombatThreatRating({ oUnit }) * 0.8), nil,                       nil,                    true,               true,                           oUnit:GetBlueprint().Physics.MaxSpeed, math.min(150, 0.05 * (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)))))..'; Unit threat rating='..M28UnitInfo.GetCombatThreatRating({ oUnit })..'; Dist to nearest enemy unit (actual dist)='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition())) end
                             end
 
                             --If we are close to the last known position such that we will be able to see there is no longer a unit there, then update this unit's position for next cycle
@@ -10548,16 +10556,16 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
 
                             --if bCheckIfNearLocationToAvoid and EntityCategoryContains(categories.TECH1 + categories.TECH2 - categories.COMMAND, oUnit.UnitId) and not(oUnit[M28UnitInfo.refbSpecialMicroActive]) and M28Conditions.HaveSentOrderToRunAwayFromLocationToAvoid(oUnit, tLZTeamData[M28Map.reftiLocationsToAvoid], 4) then
                             --if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Told unit to avoid a location to avoid') end
-                            if oUnit[M28UnitInfo.refiDFRange] > iEnemyBestDFRange or (bAttackWithSameRange and oUnit[M28UnitInfo.refiDFRange] >= iEnemyBestDFRange) or (iDFRangeOverrideForScenario1 and (oUnit[M28UnitInfo.refiDFRange] or 0) >= iDFRangeOverrideForScenario1)
+                            if (oUnit[M28UnitInfo.refiDFRange] or 0) > iEnemyBestDFRange or (bAttackWithSameRange and (oUnit[M28UnitInfo.refiDFRange] or 0) >= iEnemyBestDFRange) or (iDFRangeOverrideForScenario1 and (oUnit[M28UnitInfo.refiDFRange] or 0) >= iDFRangeOverrideForScenario1)
                                     --Experimental exception - even if enemy threat in adjacent zones such we dont want to attack with everything, still consider attacking with experimental units
                                     --HaveSignificantEnemyThreatWithinRange(tLZData, tLZTeamData, iPlateau, iTeam, iSearchDistance,                                                                                             tStartPoint,                                iEnemyMassTotalThreshold,                                                                                  iOptionalSearchCategory, tOptionalAdditionalUnits, bOnlyIncludeDFUnits, bIncludeEnemyCombatRange, iOptionalSpeedThreshold, iOptionalMinEnemyMassRequiredUnlessInRange)
-                                    or ((oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) >= 10000 and not(bAttackWithOutrangedDFUnits) and tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] < oUnit[M28UnitInfo.refiUnitMassCost] and not(M28Conditions.HaveSignificantEnemyThreatWithinRange(tLZData, tLZTeamData, iPlateau, iTeam, M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) + 15, oNearestEnemyToFriendlyBase:GetPosition(), math.min(oUnit[M28UnitInfo.refiUnitMassCost] * 0.75, M28UnitInfo.GetCombatThreatRating({ oUnit }) * 0.8), nil,                       nil,                    true,               true,                           oUnit:GetBlueprint().Physics.MaxSpeed, math.min(150, 0.05 * (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit))))))
+                                    or ((oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) >= 10000 and not(bAttackWithOutrangedDFUnits) and tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] < (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) and not(M28Conditions.HaveSignificantEnemyThreatWithinRange(tLZData, tLZTeamData, iPlateau, iTeam, M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) + 15, oNearestEnemyToFriendlyBase:GetPosition(), math.min((oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) * 0.75, M28UnitInfo.GetCombatThreatRating({ oUnit }) * 0.8), nil,                       nil,                    true,               true,                           oUnit:GetBlueprint().Physics.MaxSpeed, math.min(150, 0.05 * (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit))))))
                             then
                                 table.insert(tUnitsToSupport, oUnit)
                                 if ProceedWithUnitOrder(oUnit, true, true, oNearestEnemyToFriendlyBase, bSuicideIntoFatboyOrACU) then
                                     --Consider kiting logic unless want to use shot blocked override logic
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We outrange enemy, considering if we want ot kite enemy or not, bMoveTowardsEngineers='..tostring(bMoveTowardsEngineers)..'; oUnit[M28UnitInfo.refbLastShotBlocked]='..tostring(oUnit[M28UnitInfo.refbLastShotBlocked] or false)..'; Is unit underwater='..tostring(M28UnitInfo.IsUnitUnderwater(oUnit))..'; oUnit[M28UnitInfo.refbScoutCombatOverride]='..tostring(oUnit[M28UnitInfo.refbScoutCombatOverride] or false)..'; Is skirmisher category='..tostring(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId))) end
-                                    if bMoveBlockedNotAttackMove and ((oUnit[M28UnitInfo.refbLastShotBlocked] and (not(oUnit[M28UnitInfo.refiDFMinRange]) or oUnit[M28UnitInfo.refiDFRange] <= 120)) or M28UnitInfo.IsUnitUnderwater(oUnit)) and not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]) then
+                                    if bMoveBlockedNotAttackMove and ((oUnit[M28UnitInfo.refbLastShotBlocked] and (not(oUnit[M28UnitInfo.refiDFMinRange]) or (oUnit[M28UnitInfo.refiDFRange] or 0) <= 120)) or M28UnitInfo.IsUnitUnderwater(oUnit)) and not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]) then
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Think we are blocked so will move to nearest enemy') end
                                         M28Orders.IssueTrackedMove(oUnit, oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], 6, false, 'BlckM'..iLandZone)
                                     else
@@ -10614,7 +10622,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
 
                                                 --Are we in range of any enemy or cant kite?
                                                 --CloseToEnemyUnit(tStartPosition,      tUnitsToCheck,         iDistThreshold,             iTeam, bIncludeEnemyDFRange, iAltThresholdToDFRange, oUnitIfConsideringAngleAndLastShot, oOptionalFriendlyUnitToRecordClosestEnemy, iOptionalDistThresholdForStructure)                                                                                                                                                                                     CloseToEnemyUnit(tStartPosition,      tUnitsToCheck,                                        iDistThreshold,             iTeam, bIncludeEnemyDFRange, iAltThresholdToDFRange, oUnitIfConsideringAngleAndLastShot, oOptionalFriendlyUnitToRecordClosestEnemy, iOptionalDistThresholdForStructure)
-                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to check if we are about to be in range of the enemy and so want to do a kiting retreat, our DF range='..oUnit[M28UnitInfo.refiDFRange]..'; iEnemyBestDFRange='..iEnemyBestDFRange..'; Expected threshold for close to enemy='..math.min(oUnit[M28UnitInfo.refiDFRange], math.max(oUnit[M28UnitInfo.refiDFRange] - 3,  iEnemyBestDFRange + math.max(iEnemyFixedDFClearance, oUnit:GetBlueprint().Physics.MaxSpeed + 2)))..'; bUseNormalLogic before fatboy adj='..tostring(bUseNormalLogic)..'; iVisibleLandCombatMassInFatboyRange='..(iVisibleLandCombatMassInFatboyRange or 'nil')..'; Dist to nearest enemy to friendly base='..M28Utilities.GetDistanceBetweenPositions(oNearestEnemyToFriendlyBase:GetPosition(), oUnit:GetPosition())..'; DF Enemies within 7 of our range='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], oUnit[M28UnitInfo.refiCombatRange] - 7, iTeam, false, nil, nil, oUnit, nil, false))..'; bFiringAtNegligibleThreatInLRExperimentalRange='..tostring(bFiringAtNegligibleThreatInLRExperimentalRange)) end
+                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to check if we are about to be in range of the enemy and so want to do a kiting retreat, our DF range='..(oUnit[M28UnitInfo.refiDFRange] or 0)..'; iEnemyBestDFRange='..iEnemyBestDFRange..'; Expected threshold for close to enemy='..math.min((oUnit[M28UnitInfo.refiDFRange] or 0), math.max((oUnit[M28UnitInfo.refiDFRange] or 0) - 3,  iEnemyBestDFRange + math.max(iEnemyFixedDFClearance, oUnit:GetBlueprint().Physics.MaxSpeed + 2)))..'; bUseNormalLogic before fatboy adj='..tostring(bUseNormalLogic)..'; iVisibleLandCombatMassInFatboyRange='..(iVisibleLandCombatMassInFatboyRange or 'nil')..'; Dist to nearest enemy to friendly base='..M28Utilities.GetDistanceBetweenPositions(oNearestEnemyToFriendlyBase:GetPosition(), oUnit:GetPosition())..'; DF Enemies within 7 of our range='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], (oUnit[M28UnitInfo.refiCombatRange] or 0) - 7, iTeam, false, nil, nil, oUnit, nil, false))..'; bFiringAtNegligibleThreatInLRExperimentalRange='..tostring(bFiringAtNegligibleThreatInLRExperimentalRange)) end
                                                 --Fatboy special logic if fatboy not in water - although default logic works fori t, want to do a more detailed check that looks into further away zones for nearby enemies
                                                 if (oUnit[M28UnitInfo.refiDFRange] or 0) >= 100 and not(bFiringAtNegligibleThreatInLRExperimentalRange) and oUnit[M28UnitInfo.refbCanKite] and (GetEnemyCombatThreatInAdjacentZones() >= 8000 or iVisibleLandCombatMassInFatboyRange >= 3000) then
                                                     --First make sure the fatboy is closer to enemy base than the closest friendly base is (otherwise we risk 'retreating' to a base that takes us closer to the enemy)
@@ -10649,7 +10657,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                         end
                                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iDistToClosestEnemy='..iDistToClosestEnemy..'; oClosestEnemy='..oClosestEnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestEnemy)) end
                                                         --QUIET/LOUD - special logic where attack-move towards enemy instead of kiting if it isnt too close (due to fatboy being inaccurate when firing)
-                                                        if (M28Utilities.bLoudModActive) and iDistToClosestEnemy >= oUnit[M28UnitInfo.refiCombatRange] - 25 and (((tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil or next(tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil) or M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], oUnit[M28UnitInfo.refiCombatRange] - 7, iTeam, false, nil, nil, oUnit, nil, false)) then
+                                                        if (M28Utilities.bLoudModActive) and iDistToClosestEnemy >= (oUnit[M28UnitInfo.refiCombatRange] or 0) - 25 and (((tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil or next(tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil) or M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], (oUnit[M28UnitInfo.refiCombatRange] or 0) - 7, iTeam, false, nil, nil, oUnit, nil, false)) then
                                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': QUIET/LOUD exception - attackmove as enemy in range but not too close') end
                                                             M28Orders.IssueTrackedAttackMove(oUnit, oClosestEnemy:GetPosition(), 3, false, 'FatbKtQT',false)
                                                         else
@@ -10741,20 +10749,20 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                 --Finished considering fatboy specific logic (if relevant), iwll now proceed with normal logic for all units (and fatboy if we didnt give it specific orders)
                                                 if bUseNormalLogic then
                                                     oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] = false --will be replaced by making it nil if we do the closest unit check
-                                                    local iDirectFireStandOffRange = oUnit[M28UnitInfo.refiDFRange] - 1
-                                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' a skirmisher='..tostring(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId))..'; Are we close to skirmisher enemies='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tSkirmisherDFEnemies, oUnit[M28UnitInfo.refiDFRange], iTeam, false,                  nil,                    oUnit,                              oUnit                                   ,   math.min(oUnit[M28UnitInfo.refiDFRange], math.max(oUnit[M28UnitInfo.refiDFRange] - 3,  iEnemyBestDFRange + math.max(iEnemyFixedDFClearance, oUnit:GetBlueprint().Physics.MaxSpeed + 2)))))..'; oUnit:GetPosition() used for closetoenemycheck='..repru(oUnit:GetPosition())..'; iDFRangeOverrideForScenario1='..(iDFRangeOverrideForScenario1 or 'nil')..'; Line1Cond='..tostring(bFiringAtNegligibleThreatInLRExperimentalRange)..'; Line2Cond='..tostring((bEnemyHasNoDFUnits and (iAvailableCombatUnitThreat >= 1500 or M28Utilities.IsTableEmpty(tEnemyEngineers))))..'; Line3Cond='..tostring(not(oUnit[M28UnitInfo.refbCanKite]))..'; Line4Cond='..tostring(((EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId) or oUnit[M28UnitInfo.refbScoutCombatOverride]) and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tSkirmisherDFEnemies, oUnit[M28UnitInfo.refiDFRange], iTeam, false,                  nil,                    oUnit,                              oUnit                                   ,   math.min(oUnit[M28UnitInfo.refiDFRange], math.max(oUnit[M28UnitInfo.refiDFRange] - 3,  iEnemyBestDFRange + math.max(iEnemyFixedDFClearance, oUnit:GetBlueprint().Physics.MaxSpeed + 2)))))))..'; Line5Cond='..tostring(((not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]) and (iAvailableCombatUnitThreat >= 1500 or M28Utilities.IsTableEmpty(tEnemyEngineers) or not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tEnemyEngineers, math.min(15, oUnit[M28UnitInfo.refiDFRange] - 4.5), iTeam, false, nil, nil))))))..'; Line6Cond='..tostring(((not(iDFRangeOverrideForScenario1) or oUnit[M28UnitInfo.refiDFRange] > iEnemyBestDFRange) and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], iDirectFireStandOffRange, iTeam, false,                   nil,                    nil,                                oUnit                                       , math.min(iDirectFireStandOffRange, math.max(iDirectFireStandOffRange - 3,  iEnemyBestDFRange + iEnemyFixedDFClearance))))))..'; Line7Cond='..tostring((iDFRangeOverrideForScenario1 and oUnit[M28UnitInfo.refiDFRange] <= iEnemyBestDFRange and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], math.max(oUnit[M28UnitInfo.refiDFRange] * 0.94,6, iDFRangeOverrideForScenario1 - (oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 0)), iTeam, true,                   nil,                    nil,                                oUnit                                       , nil))))..'; bSuicideIntoFatboyOrACU='..tostring(bSuicideIntoFatboyOrACU or false)) end
+                                                    local iDirectFireStandOffRange = (oUnit[M28UnitInfo.refiDFRange] or 0) - 1
+                                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' a skirmisher='..tostring(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId))..'; Are we close to skirmisher enemies='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tSkirmisherDFEnemies, (oUnit[M28UnitInfo.refiDFRange] or 0), iTeam, false,                  nil,                    oUnit,                              oUnit                                   ,   math.min((oUnit[M28UnitInfo.refiDFRange] or 0), math.max((oUnit[M28UnitInfo.refiDFRange] or 0) - 3,  iEnemyBestDFRange + math.max(iEnemyFixedDFClearance, oUnit:GetBlueprint().Physics.MaxSpeed + 2)))))..'; oUnit:GetPosition() used for closetoenemycheck='..repru(oUnit:GetPosition())..'; iDFRangeOverrideForScenario1='..(iDFRangeOverrideForScenario1 or 'nil')..'; Line1Cond='..tostring(bFiringAtNegligibleThreatInLRExperimentalRange)..'; Line2Cond='..tostring((bEnemyHasNoDFUnits and (iAvailableCombatUnitThreat >= 1500 or M28Utilities.IsTableEmpty(tEnemyEngineers))))..'; Line3Cond='..tostring(not(oUnit[M28UnitInfo.refbCanKite]))..'; Line4Cond='..tostring(((EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId) or oUnit[M28UnitInfo.refbScoutCombatOverride]) and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tSkirmisherDFEnemies, (oUnit[M28UnitInfo.refiDFRange] or 0), iTeam, false,                  nil,                    oUnit,                              oUnit                                   ,   math.min((oUnit[M28UnitInfo.refiDFRange] or 0), math.max((oUnit[M28UnitInfo.refiDFRange] or 0) - 3,  iEnemyBestDFRange + math.max(iEnemyFixedDFClearance, oUnit:GetBlueprint().Physics.MaxSpeed + 2)))))))..'; Line5Cond='..tostring(((not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]) and (iAvailableCombatUnitThreat >= 1500 or M28Utilities.IsTableEmpty(tEnemyEngineers) or not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tEnemyEngineers, math.min(15, (oUnit[M28UnitInfo.refiDFRange] or 0) - 4.5), iTeam, false, nil, nil))))))..'; Line6Cond='..tostring(((not(iDFRangeOverrideForScenario1) or (oUnit[M28UnitInfo.refiDFRange] or 0) > iEnemyBestDFRange) and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], iDirectFireStandOffRange, iTeam, false,                   nil,                    nil,                                oUnit                                       , math.min(iDirectFireStandOffRange, math.max(iDirectFireStandOffRange - 3,  iEnemyBestDFRange + iEnemyFixedDFClearance))))))..'; Line7Cond='..tostring((iDFRangeOverrideForScenario1 and (oUnit[M28UnitInfo.refiDFRange] or 0) <= iEnemyBestDFRange and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], math.max((oUnit[M28UnitInfo.refiDFRange] or 0) * 0.94,6, iDFRangeOverrideForScenario1 - (oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 0)), iTeam, true,                   nil,                    nil,                                oUnit                                       , nil))))..'; bSuicideIntoFatboyOrACU='..tostring(bSuicideIntoFatboyOrACU or false)) end
                                                     --CloseToEnemyUnit(tStartPosition,      tUnitsToCheck,      iDistThreshold,              iTeam, bIncludeEnemyDFRange, iAltThresholdToDFRange, oUnitIfConsideringAngleAndLastShot, oOptionalFriendlyUnitToRecordClosestEnemy, iOptionalDistThresholdForStructure, bIncludeEnemyAntiNavyRange)
                                                     if      bFiringAtNegligibleThreatInLRExperimentalRange or
                                                             (bEnemyHasNoDFUnits and (iAvailableCombatUnitThreat >= 1500 or M28Utilities.IsTableEmpty(tEnemyEngineers))) or
                                                             not(oUnit[M28UnitInfo.refbCanKite]) or
-                                                            ((EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId) or oUnit[M28UnitInfo.refbScoutCombatOverride]) and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tSkirmisherDFEnemies, oUnit[M28UnitInfo.refiDFRange], iTeam, false,                  nil,                    oUnit,                              oUnit                                   ,   math.min(oUnit[M28UnitInfo.refiDFRange], math.max(oUnit[M28UnitInfo.refiDFRange] - 3,  iEnemyBestDFRange + math.max(iEnemyFixedDFClearance, oUnit:GetBlueprint().Physics.MaxSpeed + 2))))) and (not(tHiddenIFEnemies) or not(M28Conditions.CloseToIFUnit(oUnit, tHiddenIFEnemies, iTeam, 6)))) or
+                                                            ((EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId) or oUnit[M28UnitInfo.refbScoutCombatOverride]) and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tSkirmisherDFEnemies, (oUnit[M28UnitInfo.refiDFRange] or 0), iTeam, false,                  nil,                    oUnit,                              oUnit                                   ,   math.min((oUnit[M28UnitInfo.refiDFRange] or 0), math.max((oUnit[M28UnitInfo.refiDFRange] or 0) - 3,  iEnemyBestDFRange + math.max(iEnemyFixedDFClearance, oUnit:GetBlueprint().Physics.MaxSpeed + 2))))) and (not(tHiddenIFEnemies) or not(M28Conditions.CloseToIFUnit(oUnit, tHiddenIFEnemies, iTeam, 6)))) or
                                                             --CloseToEnemyUnit(tStartPosition,      tUnitsToCheck,                            iDistThreshold,                     iTeam, bIncludeEnemyDFRange, iAltThresholdToDFRange, oUnitIfConsideringAngleAndLastShot, oOptionalFriendlyUnitToRecordClosestEnemy, iOptionalDistThresholdForStructure, bIncludeEnemyAntiNavyRange)
-                                                            ((not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]) and (iAvailableCombatUnitThreat >= 1500 or M28Utilities.IsTableEmpty(tEnemyEngineers) or not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tEnemyEngineers, math.min(15, oUnit[M28UnitInfo.refiDFRange] - 4.5), iTeam, false, nil, nil))) and
+                                                            ((not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]) and (iAvailableCombatUnitThreat >= 1500 or M28Utilities.IsTableEmpty(tEnemyEngineers) or not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tEnemyEngineers, math.min(15, (oUnit[M28UnitInfo.refiDFRange] or 0) - 4.5), iTeam, false, nil, nil))) and
                                                                     --Closet to enemy check for the immediate row above - if this unit is outranged by best enemy unit, but is trying to attack the closest enemy unit (that it outranges) then adjust the close to enemy unit check to include enemy range
-                                                                    ((not(iDFRangeOverrideForScenario1) or oUnit[M28UnitInfo.refiDFRange] > iEnemyBestDFRange) and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], iDirectFireStandOffRange, iTeam, false,                   nil,                    nil,                                oUnit                                       , math.min(iDirectFireStandOffRange, math.max(iDirectFireStandOffRange - 3,  iEnemyBestDFRange + iEnemyFixedDFClearance)))))))
+                                                                    ((not(iDFRangeOverrideForScenario1) or (oUnit[M28UnitInfo.refiDFRange] or 0) > iEnemyBestDFRange) and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], iDirectFireStandOffRange, iTeam, false,                   nil,                    nil,                                oUnit                                       , math.min(iDirectFireStandOffRange, math.max(iDirectFireStandOffRange - 3,  iEnemyBestDFRange + iEnemyFixedDFClearance)))))))
                                                             --CloseToEnemyUnit(tStartPosition, tUnitsToCheck,                               6,                                  iTeam, bIncludeEnemyDFRange, iAltThresholdToDFRange, oUnitIfConsideringAngleAndLastShot, oOptionalFriendlyUnitToRecordClosestEnemy, iOptionalDistThresholdForStructure, bIncludeEnemyAntiNavyRange)
                                                             --NOTE: line 6 condition above does a close to enemy check if we outrange enemy best range; so only consider below if we dont outrange enemy best DF range, for performance reasons
-                                                            or (iDFRangeOverrideForScenario1 and oUnit[M28UnitInfo.refiDFRange] <= iEnemyBestDFRange and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], math.max(oUnit[M28UnitInfo.refiDFRange] - oUnit[M28UnitInfo.refiDFRange],6, iDFRangeOverrideForScenario1 - (oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 0)), iTeam, true,                   nil,                    nil,                                oUnit                                       , nil))) then
+                                                            or (iDFRangeOverrideForScenario1 and (oUnit[M28UnitInfo.refiDFRange] or 0) <= iEnemyBestDFRange and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], math.max((oUnit[M28UnitInfo.refiDFRange] or 0) - (oUnit[M28UnitInfo.refiDFRange] or 0),6, iDFRangeOverrideForScenario1 - (oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 0)), iTeam, true,                   nil,                    nil,                                oUnit                                       , nil))) then
 
 
                                                         if bDebugMessages == true then
@@ -10781,8 +10789,8 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                             local iMobileArtiAlmostWithinRange = 0
 
                                                             for iMobileArti, oMobileArti in tSkirmisherEnemyT3MobileArti do
-                                                                if oMobileArti[M28UnitInfo.refiCombatRange] > oUnit[M28UnitInfo.refiCombatRange] then
-                                                                    iCurDist = M28Utilities.GetDistanceBetweenPositions(oMobileArti:GetPosition(), oUnit:GetPosition()) - oMobileArti[M28UnitInfo.refiCombatRange]
+                                                                if (oMobileArti[M28UnitInfo.refiCombatRange] or 0) > (oUnit[M28UnitInfo.refiCombatRange] or 0) then
+                                                                    iCurDist = M28Utilities.GetDistanceBetweenPositions(oMobileArti:GetPosition(), oUnit:GetPosition()) - (oMobileArti[M28UnitInfo.refiCombatRange] or 0)
                                                                     if iCurDist < iClosestEnemyMobileArtiDist then
                                                                         iClosestEnemyMobileArtiDist = iCurDist
                                                                         oClosestEnemyMobileArti = oMobileArti
@@ -10791,7 +10799,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                                 end
                                                             end
                                                             --If our shot is blocked or enemy has 4+ nearby mobile arti then consider retreating
-                                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oClosestEnemyMobileArti='..(oClosestEnemyMobileArti.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oClosestEnemyMobileArti) or 'nil')..'; Combat range='..(oClosestEnemyMobileArti[M28UnitInfo.refiCombatRange] or 'nil')..'; iClosestEnemyMobileArtiDist after reducing for combat range='..iClosestEnemyMobileArtiDist..'; iMobileArtiAlmostWithinRange='..iMobileArtiAlmostWithinRange)
+                                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oClosestEnemyMobileArti='..(oClosestEnemyMobileArti and oClosestEnemyMobileArti.UnitId or 'nil')..(oClosestEnemyMobileArti and M28UnitInfo.GetUnitLifetimeCount(oClosestEnemyMobileArti) or '')..'; Combat range='..(oClosestEnemyMobileArti and oClosestEnemyMobileArti[M28UnitInfo.refiCombatRange] or 'nil')..'; iClosestEnemyMobileArtiDist after reducing for combat range='..iClosestEnemyMobileArtiDist..'; iMobileArtiAlmostWithinRange='..iMobileArtiAlmostWithinRange)
                                                                 if oClosestEnemyMobileArti then LOG(sFunctionRef..': Is shot blocked to nearest mobile arti='..tostring(M28Logic.IsShotBlocked(oUnit, oClosestEnemyMobileArti))) end
                                                             end
                                                             --Did 12 dist threshold but due to high firing randomness were still sometimes dying to mobile arti
@@ -10805,7 +10813,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                                     if M28Utilities.IsTableEmpty(tFriendlyT2Arti) == false then
                                                                         for iT2Arti, oT2Arti in  tFriendlyT2Arti do
                                                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dist between oT2Arti='..oT2Arti.UnitId..M28UnitInfo.GetUnitLifetimeCount(oT2Arti)..' and oClosestEnemyMobileArti='..oClosestEnemyMobileArti.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestEnemyMobileArti)..'='..M28Utilities.GetDistanceBetweenPositions(oT2Arti:GetPosition(), oClosestEnemyMobileArti:GetPosition())) end
-                                                                            if oT2Arti:GetFractionComplete() >= 1 and M28Utilities.GetDistanceBetweenPositions(oT2Arti:GetPosition(), oClosestEnemyMobileArti:GetPosition()) <= oT2Arti[M28UnitInfo.refiIndirectRange] then
+                                                                            if oT2Arti:GetFractionComplete() >= 1 and M28Utilities.GetDistanceBetweenPositions(oT2Arti:GetPosition(), oClosestEnemyMobileArti:GetPosition()) <= (oT2Arti[M28UnitInfo.refiIndirectRange] or 0) then
                                                                                 bHaveFriendlyT2Arti = true
                                                                                 break
                                                                             end
@@ -10843,7 +10851,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                                 local iDistToNearestEnemy = M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), oUnit:GetPosition())
                                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Deciding if we want to do kiting retreat with megalith, iDistToNearestEnemy='..iDistToNearestEnemy) end
                                                                 --If 3 inside our range, or just inside our range but enemy is moving towards us, then consider kiting
-                                                                if iDistToNearestEnemy < oUnit[M28UnitInfo.refiDFRange] - 3 or (iDistToNearestEnemy < oUnit[M28UnitInfo.refiDFRange] and oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:IsUnitState('Moving') and M28Utilities.GetAngleDifference(M28Utilities.GetAngleFromAToB(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), oUnit:GetPosition()), M28UnitInfo.GetUnitFacingAngle(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) <= 45) then
+                                                                if iDistToNearestEnemy < (oUnit[M28UnitInfo.refiDFRange] or 0) - 3 or (iDistToNearestEnemy < (oUnit[M28UnitInfo.refiDFRange] or 0) and oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:IsUnitState('Moving') and M28Utilities.GetAngleDifference(M28Utilities.GetAngleFromAToB(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), oUnit:GetPosition()), M28UnitInfo.GetUnitFacingAngle(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) <= 45) then
                                                                     --Are we in range of the enemy? If so then stop microing back in case it risks hurting our DPS, and so we can focus down the lowest health enemy experimental; exception if no enemy exps, in which case retreating might help us get closer to friendly units
                                                                     --Have put a weapon event <=6s to try and cover the scenario where megalith is trying to retreat back but all the enemy units have gotten bheind it and it ends up unable to fire (havent actually seen in practice, so is a preemptive change)
                                                                     if iDistToNearestEnemy >= (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] or 0) or (EntityCategoryContains(categories.TECH3, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) and GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or 0) <= 6 and (((tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil or next(tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(categories.EXPERIMENTAL, tLZTeamData[M28Map.reftoNearestDFEnemies])))) then
@@ -10911,7 +10919,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We cant kite so checking if we want a target to manually attack, oTargetToManuallyAttack='..(oTargetToManuallyAttack.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oTargetToManuallyAttack) or 'nil')..'; bMoveNotManualAttack='..tostring(bMoveNotManualAttack)) end
                                                             end
                                                             --Combat scout specific - use manual attack order if enemy is almost in our range
-                                                            if not(oTargetToManuallyAttack) and oUnit[M28UnitInfo.refbScoutCombatOverride] and M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition()) <= oUnit[M28UnitInfo.refiDFRange] + 3 then
+                                                            if not(oTargetToManuallyAttack) and oUnit[M28UnitInfo.refbScoutCombatOverride] and M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition()) <= (oUnit[M28UnitInfo.refiDFRange] or 0) + 3 then
                                                                 oTargetToManuallyAttack = oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]
                                                                 bMoveNotManualAttack = false
                                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We are still near the nearest enemy unit, and we have a land scout, so will do a manual attack order to reduce risk of going in its range') end
@@ -10961,12 +10969,12 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                                 end
                                                                 --Attackmove (unless we have far more threat in this zone and arent a megalith); note that oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] is false if we havent done a close to check yet
                                                                 if bUseNormalLogic then
-                                                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will attack move unless we have significantly more threat, bFiringAtNegligibleThreatInLRExperimentalRange='..tostring(bFiringAtNegligibleThreatInLRExperimentalRange)..'; bMoveToStopPDConstruction='..tostring(bMoveToStopPDConstruction)..'; iAvailableCombatUnitThreat='..iAvailableCombatUnitThreat..'; GetEnemyCombatThreatInAdjacentZones='..GetEnemyCombatThreatInAdjacentZones()..'; DF range='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]='..(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) or 'nil')..'; iVisibleLandCombatMassInFatboyRange='..(iVisibleLandCombatMassInFatboyRange or 'nil')..'; (oUnit[M28UnitInfo.refiDFMinRange]='..(oUnit[M28UnitInfo.refiDFMinRange] or 0)..'; tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal]='..tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal]..'; oUnit[M28UnitInfo.refiDFRange]='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; Is unit a fatboy='..tostring(EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oUnit.UnitId))..'; Ignore due to being stuck='..tostring(IgnoreOrderDueToStuckUnit(oUnit) or false)..'; Is unit a skirmisher='..tostring(EntityCategoryContains(M28UnitInfo.refCategorySkirmisher, oUnit.UnitId))..'; Is available threat more tahn 4x enemy='..tostring(iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 4)..'; Main condition requirements='..tostring((iAvailableCombatUnitThreat > 1000 and iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 4 and (not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) or (iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 20 and (not(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) or EntityCategoryContains(M28UnitInfo.refCategoryLandScout, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]))))))..'; Sub2 condition='..tostring((EntityCategoryContains(categories.EXPERIMENTAL, oUnit.UnitId) and EntityCategoryContains((_m28Cat and _m28Cat[57] or _m28InitCat and _m28InitCat()[57] or (categories.TECH1 + categories.TECH2)), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) and M28UnitInfo.GetCombatThreatRating(oUnit:GetAIBrain():GetUnitsAroundPoint((_m28Cat and _m28Cat[58] or _m28InitCat and _m28InitCat()[58] or (M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure)), oUnit:GetPosition(), oUnit[M28UnitInfo.refiDFRange], 'Enemy'), true, true) <= 2000))..'; Sub3 condition='..tostring((((tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil or next(tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil) or not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], oUnit[M28UnitInfo.refiDFRange] + 4, iTeam, false,               nil,                    nil,                                  oUnit,                              math.min(oUnit[M28UnitInfo.refiDFRange], math.max(oUnit[M28UnitInfo.refiDFRange] - 3,  iEnemyBestDFRange + math.max(iEnemyFixedDFClearance, oUnit:GetBlueprint().Physics.MaxSpeed + 5)))))))..'; Dist to nearest enemy='..M28Utilities.GetDistanceBetweenPositions(oNearestEnemyToFriendlyBase:GetPosition(), oUnit:GetPosition())) end
+                                                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will attack move unless we have significantly more threat, bFiringAtNegligibleThreatInLRExperimentalRange='..tostring(bFiringAtNegligibleThreatInLRExperimentalRange)..'; bMoveToStopPDConstruction='..tostring(bMoveToStopPDConstruction)..'; iAvailableCombatUnitThreat='..iAvailableCombatUnitThreat..'; GetEnemyCombatThreatInAdjacentZones='..GetEnemyCombatThreatInAdjacentZones()..'; DF range='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]='..(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) or 'nil')..'; iVisibleLandCombatMassInFatboyRange='..(iVisibleLandCombatMassInFatboyRange or 'nil')..'; (oUnit[M28UnitInfo.refiDFMinRange]='..(oUnit[M28UnitInfo.refiDFMinRange] or 0)..'; tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal]='..tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal]..'; oUnit[M28UnitInfo.refiDFRange]='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; Is unit a fatboy='..tostring(EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oUnit.UnitId))..'; Ignore due to being stuck='..tostring(IgnoreOrderDueToStuckUnit(oUnit) or false)..'; Is unit a skirmisher='..tostring(EntityCategoryContains(M28UnitInfo.refCategorySkirmisher, oUnit.UnitId))..'; Is available threat more tahn 4x enemy='..tostring(iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 4)..'; Main condition requirements='..tostring((iAvailableCombatUnitThreat > 1000 and iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 4 and (not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) or (iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 20 and (not(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) or EntityCategoryContains(M28UnitInfo.refCategoryLandScout, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]))))))..'; Sub2 condition='..tostring((EntityCategoryContains(categories.EXPERIMENTAL, oUnit.UnitId) and EntityCategoryContains((_m28Cat and _m28Cat[57] or _m28InitCat and _m28InitCat()[57] or (categories.TECH1 + categories.TECH2)), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) and M28UnitInfo.GetCombatThreatRating(oUnit:GetAIBrain():GetUnitsAroundPoint((_m28Cat and _m28Cat[58] or _m28InitCat and _m28InitCat()[58] or (M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure)), oUnit:GetPosition(), (oUnit[M28UnitInfo.refiDFRange] or 0), 'Enemy'), true, true) <= 2000))..'; Sub3 condition='..tostring((((tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil or next(tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil) or not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], (oUnit[M28UnitInfo.refiDFRange] or 0) + 4, iTeam, false,               nil,                    nil,                                  oUnit,                              math.min((oUnit[M28UnitInfo.refiDFRange] or 0), math.max((oUnit[M28UnitInfo.refiDFRange] or 0) - 3,  iEnemyBestDFRange + math.max(iEnemyFixedDFClearance, oUnit:GetBlueprint().Physics.MaxSpeed + 5)))))))..'; Dist to nearest enemy='..M28Utilities.GetDistanceBetweenPositions(oNearestEnemyToFriendlyBase:GetPosition(), oUnit:GetPosition())) end
                                                                     if bFiringAtNegligibleThreatInLRExperimentalRange or
-                                                                            (oUnit[M28UnitInfo.refiDFRange] <= 120 and (oUnit[M28UnitInfo.refiDFMinRange] or 0) <= 30 and
+                                                                            ((oUnit[M28UnitInfo.refiDFRange] or 0) <= 120 and (oUnit[M28UnitInfo.refiDFMinRange] or 0) <= 30 and
                                                                                     (bMoveToStopPDConstruction or
                                                                                             --Fatboy - if negligible threat in its range then consider moving (however for QUIET+LOUD be less likely to move due to issue with weapon cycling)
-                                                                                            ((oUnit[M28UnitInfo.refiDFRange] or 0) >= 90 and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oUnit.UnitId) and iVisibleLandCombatMassInFatboyRange <= 2000 and tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] <= 4000 and (M28Utilities.bFAFActive or M28Utilities.bSteamActive or not(oNearestEnemyToFriendlyBase) or M28Utilities.GetDistanceBetweenPositions(oNearestEnemyToFriendlyBase:GetPosition(), oUnit:GetPosition()) > oUnit[M28UnitInfo.refiCombatRange] - 20)) or
+                                                                                            ((oUnit[M28UnitInfo.refiDFRange] or 0) >= 90 and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oUnit.UnitId) and iVisibleLandCombatMassInFatboyRange <= 2000 and tLZTeamData[M28Map.subrefLZThreatEnemyMobileDFTotal] <= 4000 and (M28Utilities.bFAFActive or M28Utilities.bSteamActive or not(oNearestEnemyToFriendlyBase) or M28Utilities.GetDistanceBetweenPositions(oNearestEnemyToFriendlyBase:GetPosition(), oUnit:GetPosition()) > (oUnit[M28UnitInfo.refiCombatRange] or 0) - 20)) or
                                                                                             --Main condition: Consider various sub conditions where we have more than 4 times the enemy threat in adjacent zones, and aren't dealing with a skirmisher unit (with rare exceptions):
                                                                                             (iAvailableCombatUnitThreat > 1000 and iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 4 and (not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) or (iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 20 and (not(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) or EntityCategoryContains(M28UnitInfo.refCategoryLandScout, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) and not(oUnit[M28UnitInfo.refbScoutCombatOverride])))) and
                                                                                                     --Sub1 - shorter ranged units (since we have significantly more threat)
@@ -10975,7 +10983,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                                                                     (EntityCategoryContains(categories.EXPERIMENTAL, oUnit.UnitId) and EntityCategoryContains((_m28Cat and _m28Cat[57] or _m28InitCat and _m28InitCat()[57] or (categories.TECH1 + categories.TECH2)), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) and M28UnitInfo.GetCombatThreatRating(oUnit:GetAIBrain():GetUnitsAroundPoint((_m28Cat and _m28Cat[58] or _m28InitCat and _m28InitCat()[58] or (M28UnitInfo.refCategoryMobileLand + M28UnitInfo.refCategoryStructure)), oUnit:GetPosition(), oUnit[M28UnitInfo.refiDFRange], 'Enemy'), true, true) <= 2000) or
                                                                                                     --Sub3 - Not close to an enemy unit
                                                                                                     --CloseToEnemyUnit(tStartPosition,      tUnitsToCheck,                                  iDistThreshold,             iTeam, bIncludeEnemyDFRange, iAltThresholdToDFRange, oUnitIfConsideringAngleAndLastShot, oOptionalFriendlyUnitToRecordClosestEnemy, iOptionalDistThresholdForStructure, bIncludeEnemyAntiNavyRange)
-                                                                                                    (((tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil or next(tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil) or not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], oUnit[M28UnitInfo.refiDFRange] + 4, iTeam, false,               nil,                    nil,                                  oUnit,                              math.min(oUnit[M28UnitInfo.refiDFRange], math.max(oUnit[M28UnitInfo.refiDFRange] - 3,  iEnemyBestDFRange + math.max(iEnemyFixedDFClearance, oUnit:GetBlueprint().Physics.MaxSpeed + 5))))))
+                                                                                                    (((tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil or next(tLZTeamData[M28Map.reftoNearestDFEnemies]) == nil) or not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], (oUnit[M28UnitInfo.refiDFRange] or 0) + 4, iTeam, false,               nil,                    nil,                                  oUnit,                              math.min((oUnit[M28UnitInfo.refiDFRange] or 0), math.max((oUnit[M28UnitInfo.refiDFRange] or 0) - 3,  iEnemyBestDFRange + math.max(iEnemyFixedDFClearance, oUnit:GetBlueprint().Physics.MaxSpeed + 5))))))
                                                                                             )
                                                                                     )
                                                                             )
@@ -11014,15 +11022,15 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                                             if (iClosestDistToUs or 0) >= 1000 then iDistToNearestEnemy = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyToConsider[M28UnitInfo.reftLastKnownPositionByTeam][iTeam])
                                                                             else iDistToNearestEnemy = iClosestDistToUs
                                                                             end
-                                                                            if ((oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) >= 2000 and iDistToNearestEnemy <= 7) or (EntityCategoryContains(M28UnitInfo.refCategoryStructure, oNearestEnemyToConsider.UnitId) and oUnit[M28UnitInfo.refiCombatRange] >= 10 and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyToConsider:GetPosition()) <= 8 and M28UnitInfo.GetBuildingSize(oNearestEnemyToConsider.UnitId) >= 3) then
+                                                                            if ((oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) >= 2000 and iDistToNearestEnemy <= 7) or (EntityCategoryContains(M28UnitInfo.refCategoryStructure, oNearestEnemyToConsider.UnitId) and (oUnit[M28UnitInfo.refiCombatRange] or 0) >= 10 and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyToConsider:GetPosition()) <= 8 and M28UnitInfo.GetBuildingSize(oNearestEnemyToConsider.UnitId) >= 3) then
                                                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will give an attack move order due to how close we are') end
                                                                                 M28Orders.IssueSmartMove(oUnit, oNearestEnemyToConsider[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], (oUnit[M28UnitInfo.refiDFRange] or oUnit[M28UnitInfo.refiIndirectRange]) * 0.5, false, 'KMvAe'..iLandZone, false)
                                                                                 --Further exception for QUIET/LOUD with a fatboy
-                                                                            elseif oUnit[M28UnitInfo.refiDFRange] >= 90 and iVisibleLandCombatMassInFatboyRange >= 1500 and (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and not(oUnit[M28UnitInfo.refbLastShotBlocked]) and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oUnit.UnitId) then
+                                                                            elseif (oUnit[M28UnitInfo.refiDFRange] or 0) >= 90 and iVisibleLandCombatMassInFatboyRange >= 1500 and (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and not(oUnit[M28UnitInfo.refbLastShotBlocked]) and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oUnit.UnitId) then
                                                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': QUIET and LOUD fatboy attackmove eception due to firing issues') end
                                                                                 M28Orders.IssueSmartMove(oUnit, oNearestEnemyToConsider[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], (oUnit[M28UnitInfo.refiDFRange] or oUnit[M28UnitInfo.refiIndirectRange]) * 0.5, false, 'FBKMvAe'..iLandZone, false)
                                                                                 --If enemy has no combat attack or is very close then attackmove to avoid friendly fire
-                                                                            elseif(((oNearestEnemyToConsider[M28UnitInfo.refiCombatRange] or 0) == 0 and iDistToNearestEnemy <= oUnit[M28UnitInfo.refiCombatRange] - 4 and ((oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) <= 250 or (oNearestEnemyToConsider[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oNearestEnemyToConsider)) > 1000 or iDistToNearestEnemy <= math.min(30, oUnit[M28UnitInfo.refiCombatRange] * 0.5))) or (iDistToNearestEnemy <= 12 and (oUnit[M28UnitInfo.refiCombatRange] >= 15 or iDistToNearestEnemy <= oUnit[M28UnitInfo.refiCombatRange] - 5))) then
+                                                                            elseif(((oNearestEnemyToConsider[M28UnitInfo.refiCombatRange] or 0) == 0 and iDistToNearestEnemy <= (oUnit[M28UnitInfo.refiCombatRange] or 0) - 4 and ((oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) <= 250 or (oNearestEnemyToConsider[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oNearestEnemyToConsider)) > 1000 or iDistToNearestEnemy <= math.min(30, (oUnit[M28UnitInfo.refiCombatRange] or 0) * 0.5))) or (iDistToNearestEnemy <= 12 and ((oUnit[M28UnitInfo.refiCombatRange] or 0) >= 15 or iDistToNearestEnemy <= (oUnit[M28UnitInfo.refiCombatRange] or 0) - 5))) then
                                                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will actually attackmove to avoid friendly fire, oNearestEnemyToConsider[M28UnitInfo.refiCombatRange]='..oNearestEnemyToConsider[M28UnitInfo.refiCombatRange]..'; iDistToNearestEnemy='..iDistToNearestEnemy..'; oUnit refiCombatRange='..oUnit[M28UnitInfo.refiCombatRange]..'; oUnit refiUnitMassCost='..oUnit[M28UnitInfo.refiUnitMassCost]..'; oNearestEnemyToConsider refiUnitMassCost='..oNearestEnemyToConsider[M28UnitInfo.refiUnitMassCost]) end
                                                                                 M28Orders.IssueSmartMove(oUnit, oNearestEnemyToConsider[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], (oUnit[M28UnitInfo.refiDFRange] or oUnit[M28UnitInfo.refiIndirectRange]) * 0.5, false, 'ClKAMve'..iLandZone, false)
                                                                             else
@@ -11039,10 +11047,10 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                                         if not(oUnit.UnitId == 'xnl0403') or DontHaveJerichoAttackTarget(oUnit) then
                                                                             if not(IgnoreOrderDueToStuckUnit(oUnit)) then
                                                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will give an aggressive move order (or in some cases a manua lattack order)') end
-                                                                                if oUnit[M28UnitInfo.refiWeaponScanRange] and oUnit[M28UnitInfo.refiWeaponScanRange] + 5 < oUnit[M28UnitInfo.refiCombatRange] then
+                                                                                if (oUnit[M28UnitInfo.refiWeaponScanRange] or 0) and (oUnit[M28UnitInfo.refiWeaponScanRange] or 0) + 5 < (oUnit[M28UnitInfo.refiCombatRange] or 0) then
                                                                                     ConsiderManualAttackInsteadOfAttackMove(oUnit, oNearestEnemyToFriendlyBase, oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], (oUnit[M28UnitInfo.refiDFRange] or oUnit[M28UnitInfo.refiIndirectRange]) * 0.5, 'KAMve')
                                                                                     --Skirmishers facing an enemy combat unit they cant 1-shot - do manual attack if close to being in range of that unit (so e.g. hoplites are more likely to attack instead of attack-move a nearby enemy ACU)
-                                                                                elseif (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] or 0) > 10 and EntityCategoryContains(M28UnitInfo.refCategorySkirmisher, oUnit.UnitId) and oUnit[M28UnitInfo.refiStrikeDamage] and not(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].Dead) and oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetHealth() > math.max(200, oUnit[M28UnitInfo.refiStrikeDamage]) and M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), oUnit:GetPosition()) <= 6 + oUnit[M28UnitInfo.refiDFRange] and M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck], false) then
+                                                                                elseif (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] or 0) > 10 and EntityCategoryContains(M28UnitInfo.refCategorySkirmisher, oUnit.UnitId) and oUnit[M28UnitInfo.refiStrikeDamage] and not(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].Dead) and oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetHealth() > math.max(200, oUnit[M28UnitInfo.refiStrikeDamage]) and M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), oUnit:GetPosition()) <= 6 + (oUnit[M28UnitInfo.refiDFRange] or 0) and M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck], false) then
                                                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Giving skirmisher manual attack order') end
                                                                                     M28Orders.IssueTrackedAttack(oUnit, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck], false, 'KManA'..iLandZone, false)
                                                                                 else
@@ -11075,9 +11083,9 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                         --Enemy has DF units and they are already in our range, and we can kite;
                                                         --Check if we are in the scenario where closest enemy to us is just in our range and isnt moving, and we havent fired recently
                                                         local bStillAttack = false
-                                                        if oUnit[M28UnitInfo.refiDFRange] > oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] and M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and ((not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride])) or not(oUnit[M28UnitInfo.refiLastWeaponEvent]) or GetGameTimeSeconds() - oUnit[M28UnitInfo.refiLastWeaponEvent] >= (oUnit[M28UnitInfo.refiTimeBetweenDFShots]or 0) - 0.4) then
+                                                        if M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and (oUnit[M28UnitInfo.refiDFRange] or 0) > (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] or 0) and ((not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride])) or not(oUnit[M28UnitInfo.refiLastWeaponEvent]) or GetGameTimeSeconds() - oUnit[M28UnitInfo.refiLastWeaponEvent] >= (oUnit[M28UnitInfo.refiTimeBetweenDFShots]or 0) - 0.4) then
                                                             local iDistToClosestEnemy = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition())
-                                                            if iDistToClosestEnemy - oUnit[M28UnitInfo.refiDFRange] >= -1.5 and iDistToClosestEnemy - oUnit[M28UnitInfo.refiDFRange] <= 2 then
+                                                            if iDistToClosestEnemy - (oUnit[M28UnitInfo.refiDFRange] or 0) >= -1.5 and iDistToClosestEnemy - (oUnit[M28UnitInfo.refiDFRange] or 0) <= 2 then
                                                                 --Get where enemy will move towards
                                                                 local oClosestEnemy = oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]
                                                                 local iVelocityX, iVelocityY, iVelocityZ = oClosestEnemy:GetVelocity()
@@ -11089,7 +11097,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                             end
                                                         end
                                                         --If trying to suicide into ACU that we arent in range yet then still be aggressive rather than kiting
-                                                        if not(bStillAttack) and M28UnitInfo.IsUnitValid(oClosestFatboyOrACUInIslandToSuicideInto) and (oClosestFatboyOrACUInIslandToSuicideInto == oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] or M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(),oClosestFatboyOrACUInIslandToSuicideInto:GetPosition()) - oUnit[M28UnitInfo.refiDFRange] <= 14) and not(EntityCategoryContains(M28UnitInfo.refCategorySkirmisher, oUnit.UnitId)) then
+                                                        if not(bStillAttack) and M28UnitInfo.IsUnitValid(oClosestFatboyOrACUInIslandToSuicideInto) and (oClosestFatboyOrACUInIslandToSuicideInto == oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] or M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(),oClosestFatboyOrACUInIslandToSuicideInto:GetPosition()) - (oUnit[M28UnitInfo.refiDFRange] or 0) <= 14) and not(EntityCategoryContains(M28UnitInfo.refCategorySkirmisher, oUnit.UnitId)) then
                                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want to kite as are almost in range of unit to suicide into') end
                                                             bStillAttack = true
                                                         end
@@ -11181,7 +11189,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                                 bAttackMove = true
                                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will use attack move for skirmisher '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' at time='..GetGameTimeSeconds()) end
                                                                 --If closest enemy is visible, and either a building or not moving, and is only just in our range, then do attackmove
-                                                            elseif M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and oUnit[M28UnitInfo.refiCombatRange] > oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] + 6 and (EntityCategoryContains(M28UnitInfo.refCategoryStructure, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) or (oUnit[M28UnitInfo.refiCombatRange] > oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] + 10 and M28UnitInfo.GetUnitSpeed(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) <= 0.01)) and M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and oUnit[M28UnitInfo.refiCombatRange] - M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition()) <= 4 then
+                                                            elseif M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and (oUnit[M28UnitInfo.refiCombatRange] or 0) > (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] or 0) + 6 and (EntityCategoryContains(M28UnitInfo.refCategoryStructure, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) or ((oUnit[M28UnitInfo.refiCombatRange] or 0) > (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] or 0) + 10 and M28UnitInfo.GetUnitSpeed(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) <= 0.01)) and M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and (oUnit[M28UnitInfo.refiCombatRange] or 0) - M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition()) <= 4 then
                                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We are only just in range of a stationery enemy we outrange so will do attackmove instead of move to pull back for the skirmisher') end
                                                                 bAttackMove = true
                                                             end
@@ -11232,21 +11240,21 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                             else
                                 if ProceedWithUnitOrder(oUnit, false, true, oNearestEnemyToFriendlyBase, bSuicideIntoFatboyOrACU) then
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We dont outrange enemy, will consider if we want to be a SR support unit') end
-                                    if oUnit[M28UnitInfo.refiDFRange] > 0 and ((oUnit[M28UnitInfo.refiIndirectRange] or 0) <= (oUnit[M28UnitInfo.refiDFRange] or 0)) then
+                                    if (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 and ((oUnit[M28UnitInfo.refiIndirectRange] or 0) <= (oUnit[M28UnitInfo.refiDFRange] or 0)) then
                                         --We dont outrange the enemy, but we do have other units that do
 
                                         --Skirmishers - Still retreat if are in range of enemy, even if we dont outraneg them, as may e.g. be other units that we do outrange
                                         if (EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId) or oUnit[M28UnitInfo.refbScoutCombatOverride]) and not(oUnit[M28UnitInfo.refbEasyBrain]) then
-                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if we are in range of an enemy unit for a skirmisher as it doesnt have enough DF to outrange enemy DF; bEnemyHasNoDFUnits='..tostring(bEnemyHasNoDFUnits)..'; Is close to enemy='..tostring(not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], oUnit[M28UnitInfo.refiDFRange] - math.max(2, math.min(8, oUnit[M28UnitInfo.refiDFRange] * 0.1)), iTeam, false)))..'; bAttackWithOutrangedDFUnits='..tostring(bAttackWithOutrangedDFUnits)..'; Close to nearest DF enemies based on enemy range='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], 6, iTeam, true))..'; Close to skirmisher enemies based on their range='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tSkirmisherDFEnemies, 6, iTeam, true))..'; Close to LR enemy IF units='..tostring(M28Conditions.IsUnitInRangeOfLRIndirectFireUnits(oUnit, tLZTeamData, 5) or false)) end
+                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if we are in range of an enemy unit for a skirmisher as it doesnt have enough DF to outrange enemy DF; bEnemyHasNoDFUnits='..tostring(bEnemyHasNoDFUnits)..'; Is close to enemy='..tostring(not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], (oUnit[M28UnitInfo.refiDFRange] or 0) - math.max(2, math.min(8, (oUnit[M28UnitInfo.refiDFRange] or 0) * 0.1)), iTeam, false)))..'; bAttackWithOutrangedDFUnits='..tostring(bAttackWithOutrangedDFUnits)..'; Close to nearest DF enemies based on enemy range='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], 6, iTeam, true))..'; Close to skirmisher enemies based on their range='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tSkirmisherDFEnemies, 6, iTeam, true))..'; Close to LR enemy IF units='..tostring(M28Conditions.IsUnitInRangeOfLRIndirectFireUnits(oUnit, tLZTeamData, 5) or false)) end
                                             local function ResolveSkirmisherRetreatLocation(bRequireEnemyRangeGate, bLogEnemyRangeGateDebug)
                                                 local tResolvedRetreatLocation
-                                                if M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and (not(bRequireEnemyRangeGate) or oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] > 0) then
+                                                if M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and (not(bRequireEnemyRangeGate) or (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] or 0) > 0) then
                                                     if bLogEnemyRangeGateDebug and bDebugMessages == true then
                                                         LOG(sFunctionRef..': Dist to last known position='..M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oUnit:GetPosition())..'; Our unit DF range='.. oUnit[M28UnitInfo.refiDFRange]..'; Actual dist to our unit='..M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), oUnit:GetPosition()))
                                                     end
                                                     local bAllowOppositeDirectionRetreat = true
                                                     if bRequireEnemyRangeGate then
-                                                        bAllowOppositeDirectionRetreat = M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oUnit:GetPosition()) <= oUnit[M28UnitInfo.refiDFRange] + 8
+                                                        bAllowOppositeDirectionRetreat = M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oUnit:GetPosition()) <= (oUnit[M28UnitInfo.refiDFRange] or 0) + 8
                                                     end
                                                     if bAllowOppositeDirectionRetreat then
                                                         local iAngleToNearestEnemy = M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition())
@@ -11310,14 +11318,14 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                             if (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) >= 9000 and M28Utilities.IsTableEmpty(tSkirmisherDFEnemies) == false then
                                                 --Is the unit both almost in range of enemy, and it wouldnt take long before it is in range of enemy? (as dont want to suicide army just because fatboy starts firing)
                                                 local bInRangeOfDangerousEnemy = false
-                                                if (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] or 0) > 10 and (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) >= 400 and M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition()) - oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] <= 6 and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition()) - oUnit[M28UnitInfo.refiCombatRange] <= 25 then
+                                                if (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] or 0) > 10 and (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) >= 400 and M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition()) - oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] <= 6 and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition()) - (oUnit[M28UnitInfo.refiCombatRange] or 0) <= 25 then
                                                     bInRangeOfDangerousEnemy = true
                                                 else
                                                     --Do detailed check of all DF enemy units
                                                     for iEnemyUnit, oEnemyUnit in tSkirmisherDFEnemies do
                                                         if (oEnemyUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oEnemyUnit)) >= 400 then --roughly equiv to t3 land
                                                             iCurDist = M28Utilities.GetDistanceBetweenPositions(oEnemyUnit:GetPosition(), oUnit:GetPosition())
-                                                            if iCurDist - (oEnemyUnit[M28UnitInfo.refiDFRange] or 0) <= 6 and iCurDist - oUnit[M28UnitInfo.refiCombatRange] <= 25 then
+                                                            if iCurDist - (oEnemyUnit[M28UnitInfo.refiDFRange] or 0) <= 6 and iCurDist - (oUnit[M28UnitInfo.refiCombatRange] or 0) <= 25 then
                                                                 bInRangeOfDangerousEnemy = true
                                                                 break
                                                             end
@@ -11327,13 +11335,13 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                 end
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to include SR exp in units to support, bInRangeOfDangerousEnemy='..tostring(bInRangeOfDangerousEnemy)..'; Time since last tried retreating='..GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeLastTriedRetreating] or 0)..'; CanKite='..tostring(oUnit[M28UnitInfo.refbCanKite])) end
                                                 if bInRangeOfDangerousEnemy then
-                                                    if oUnit[M28UnitInfo.refiUnitMassCost] >= 16000 and (not(oUnit[M28UnitInfo.refbCanKite]) or GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeLastTriedRetreating] or 0) >= 1 + iTicksPerLandCycle * 0.1) then bHaveSRExperimentalsInCombat = true end
+                                                    if (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) >= 16000 and (not(oUnit[M28UnitInfo.refbCanKite]) or GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeLastTriedRetreating] or 0) >= 1 + iTicksPerLandCycle * 0.1) then bHaveSRExperimentalsInCombat = true end
                                                     table.insert(tUnitsToSupport, oUnit)
                                                 end
                                             end
                                         end
-                                    elseif oUnit[M28UnitInfo.refiIndirectRange] > 0 then
-                                        if (iDFRangeOverrideForScenario1 and oUnit[M28UnitInfo.refiIndirectRange] >= iDFRangeOverrideForScenario1) or (not(iDFRangeOverrideForScenario1) and oUnit[M28UnitInfo.refiIndirectRange] > iEnemyBestDFRange) then
+                                    elseif (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 then
+                                        if (iDFRangeOverrideForScenario1 and (oUnit[M28UnitInfo.refiIndirectRange] or 0) >= iDFRangeOverrideForScenario1) or (not(iDFRangeOverrideForScenario1) and (oUnit[M28UnitInfo.refiIndirectRange] or 0) > iEnemyBestDFRange) then
                                             table.insert(tUnitsToSupport, oUnit)
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We exceed DF range override for this IF so adding to tUnitsToSupport') end
                                             if oUnit[M28UnitInfo.refbEasyBrain] then
@@ -11360,15 +11368,15 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                     end
                                                     local iDistThreshold
                                                     if bOnlyRetreatIndirectIfEnemyDFAlmostInRange then
-                                                        iDistThreshold = math.max(oUnit[M28UnitInfo.refiIndirectRange] - iIndirectDistanceInsideRangeThreshold, math.min(iEnemyBestDFRange + 5, oUnit[M28UnitInfo.refiIndirectRange] - 2))
+                                                        iDistThreshold = math.max((oUnit[M28UnitInfo.refiIndirectRange] or 0) - iIndirectDistanceInsideRangeThreshold, math.min(iEnemyBestDFRange + 5, (oUnit[M28UnitInfo.refiIndirectRange] or 0) - 2))
                                                         if M28UnitInfo.IsUnitValid(oUnit[refoAssignedMobileShield]) then iDistThreshold = iDistThreshold - 5 end
                                                     else
-                                                        iDistThreshold = math.max(oUnit[M28UnitInfo.refiIndirectRange] - iIndirectDistanceInsideRangeThreshold, math.min(iEnemyBestDFRange + 10, oUnit[M28UnitInfo.refiIndirectRange] - 2))
+                                                        iDistThreshold = math.max((oUnit[M28UnitInfo.refiIndirectRange] or 0) - iIndirectDistanceInsideRangeThreshold, math.min(iEnemyBestDFRange + 10, (oUnit[M28UnitInfo.refiIndirectRange] or 0) - 2))
                                                         if M28UnitInfo.IsUnitValid(oUnit[refoAssignedMobileShield]) then iDistThreshold = iDistThreshold - 5 end
                                                     end
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iDistThreshold='..iDistThreshold..'; oUnit[M28UnitInfo.refiIndirectRange]='..oUnit[M28UnitInfo.refiIndirectRange]..'; iIndirectDistanceInsideRangeThreshold='..iIndirectDistanceInsideRangeThreshold..'; iEnemyBestDFRange='..iEnemyBestDFRange) end
                                                     --CloseToEnemyUnit(tStartPosition,      tUnitsToCheck,                              iDistThreshold,                                                                                                                                                          iTeam, bIncludeEnemyDFRange, iAltThresholdToDFRange, oUnitIfConsideringAngleAndLastShot, oOptionalFriendlyUnitToRecordClosestEnemy, iOptionalDistThresholdForStructure)
-                                                    if not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], 5, iTeam, true                  , iDistThreshold,                  nil,                                oUnit, math.min(iEnemyBestDFRange + iEnemyFixedDFClearance, oUnit[M28UnitInfo.refiIndirectRange] - 2))) then
+                                                    if not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], 5, iTeam, true                  , iDistThreshold,                  nil,                                oUnit, math.min(iEnemyBestDFRange + iEnemyFixedDFClearance, (oUnit[M28UnitInfo.refiIndirectRange] or 0) - 2))) then
                                                         --Issue specific attack if there is a structure in range due to issue where MMLs dont fire at certain buildings (such as PD) that are in range until getting close
                                                         if bDebugMessages == true then
                                                             if M28UnitInfo.IsUnitValid((oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId or 'nil')) then LOG(sFunctionRef..': [M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]='..oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])..'; DF range='..(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] or 'nil')..'; Dist to this unit='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition())) end
@@ -11379,18 +11387,18 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                             end
                                                         end
 
-                                                        if (oNearestEnemyStructureToMidpoint and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyStructureToMidpoint[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]) < oUnit[M28UnitInfo.refiIndirectRange]) then
+                                                        if (oNearestEnemyStructureToMidpoint and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyStructureToMidpoint[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]) < (oUnit[M28UnitInfo.refiIndirectRange] or 0)) then
                                                             M28Orders.IssueTrackedAttack(oUnit, oNearestEnemyStructureToMidpoint, false, 'ISAtc'..iLandZone, false)
                                                         elseif bNearestEnemyIsACU and oNearestEnemyToFriendlyBase:IsUnitState('Upgrading') and (M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oNearestEnemyToFriendlyBase, false) or M28Utilities.GetDistanceBetweenPositions(oNearestEnemyToFriendlyBase:GetPosition(), oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]) <= 2) then
                                                             --Attack
                                                             M28Orders.IssueTrackedAttack(oUnit, oNearestEnemyToFriendlyBase, false, 'InEnACUU'..iLandZone, false)
-                                                        elseif M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and EntityCategoryContains(M28UnitInfo.refCategoryStructure, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition()) < oUnit[M28UnitInfo.refiIndirectRange] then
+                                                        elseif M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and EntityCategoryContains(M28UnitInfo.refCategoryStructure, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition()) < (oUnit[M28UnitInfo.refiIndirectRange] or 0) then
                                                             M28Orders.IssueTrackedAttack(oUnit, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck], false, 'INSAtc'..iLandZone, false)
                                                         else
                                                             --Consider attacking an enemy further away if closest enemy is insignificant
                                                             local iDistToNearestEnemy = M28Utilities.GetDistanceBetweenPositions(oNearestEnemyToFriendlyBase:GetPosition(), oUnit:GetPosition())
                                                             local oMexToConsiderTargetetingInstead
-                                                            if iDistToNearestEnemy > (oUnit[M28UnitInfo.refiIndirectRange] + 10) and M28Utilities.IsTableEmpty(toAdjacentEnemyMexes) == false then
+                                                            if iDistToNearestEnemy > ((oUnit[M28UnitInfo.refiIndirectRange] or 0) + 10) and M28Utilities.IsTableEmpty(toAdjacentEnemyMexes) == false then
                                                                 for iMex, oMex in toAdjacentEnemyMexes do
                                                                     iCurDist = M28Utilities.GetDistanceBetweenPositions(oMex:GetPosition(), oUnit:GetPosition())
                                                                     if iCurDist < iDistToNearestEnemy then
@@ -11401,21 +11409,21 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                             end
 
                                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consider switching to a snigifcant enemy target if relevant, is closest enemy from last check valid='..tostring(M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]))..'; Mass cost of closest enemy='..(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiUnitMassCost] or 'nil')..'; oMexToConsiderTargetetingInstead='..(oMexToConsiderTargetetingInstead.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oMexToConsiderTargetetingInstead) or 'nil')) end
-                                                            if bIFAttackNearestSignificantEnemy and (not(M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) or oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiUnitMassCost] <= 45 or not(EntityCategoryContains((_m28Cat and _m28Cat[60] or _m28InitCat and _m28InitCat()[60] or (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryIndirect + M28UnitInfo.refCategoryStructure)), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId)) or iDistToNearestEnemy > oUnit[M28UnitInfo.refiIndirectRange] + 3) then
+                                                            if bIFAttackNearestSignificantEnemy and (not(M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) or (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) <= 45 or not(EntityCategoryContains((_m28Cat and _m28Cat[60] or _m28InitCat and _m28InitCat()[60] or (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryIndirect + M28UnitInfo.refCategoryStructure)), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId)) or iDistToNearestEnemy > (oUnit[M28UnitInfo.refiIndirectRange] or 0) + 3) then
                                                                 --If enemy has a building then focus on this
-                                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to attack nearest significant enemy, oNearestEnemyStructureToMidpoint='..(oNearestEnemyStructureToMidpoint.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyStructureToMidpoint) or 'nil')) end
+                                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to attack nearest significant enemy, oNearestEnemyStructureToMidpoint='..(oNearestEnemyStructureToMidpoint and oNearestEnemyStructureToMidpoint.UnitId or 'nil')..(oNearestEnemyStructureToMidpoint and M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyStructureToMidpoint) or '')) end
                                                                 if oNearestEnemyStructureToMidpoint and M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oNearestEnemyStructureToMidpoint) then
                                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will target closest enemy structure') end
                                                                     M28Orders.IssueTrackedAttack(oUnit, oNearestEnemyStructureToMidpoint, false, 'ISNglSA'..iLandZone, false)
                                                                 else
                                                                     local oEnemyToConsiderAttacking
                                                                     local iClosestEnemyToIndirect = 1000
-                                                                    if M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiUnitMassCost] >= 45 and EntityCategoryContains((_m28Cat and _m28Cat[60] or _m28InitCat and _m28InitCat()[60] or (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryIndirect + M28UnitInfo.refCategoryStructure)), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) then
+                                                                    if M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) >= 45 and EntityCategoryContains((_m28Cat and _m28Cat[60] or _m28InitCat and _m28InitCat()[60] or (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryIndirect + M28UnitInfo.refCategoryStructure)), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) then
                                                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will target closest enemy from last close to enemy check') end
                                                                         oEnemyToConsiderAttacking = oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]
                                                                     else
                                                                         for iEnemy, oEnemy in tLZTeamData[M28Map.subrefTEnemyUnits] do
-                                                                            if oEnemy[M28UnitInfo.refiUnitMassCost] >= 45 and not(EntityCategoryContains(M28UnitInfo.refCategoryEngineer, oEnemy.UnitId)) then
+                                                                            if (oEnemy[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oEnemy)) >= 45 and not(EntityCategoryContains(M28UnitInfo.refCategoryEngineer, oEnemy.UnitId)) then
                                                                                 iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oEnemy[M28UnitInfo.reftLastKnownPositionByTeam][iTeam])
                                                                                 if iCurDist < iClosestEnemyToIndirect then
                                                                                     oEnemyToConsiderAttacking = oEnemy
@@ -11448,7 +11456,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                                     if not(M28UnitInfo.IsUnitValid(oEnemyToConsiderAttacking)) then --redundancy
                                                                         M28Orders.IssueSmartMove(oUnit, tLZTeamData[M28Map.reftClosestEnemyBase], 5, false, 'IKADead'..iLandZone)
                                                                         --AOE ground attack option similar to below logic for hidden attackers we know are there and which arent moving
-                                                                    elseif iClosestEnemyToIndirect <= oUnit[M28UnitInfo.refiIndirectRange] and (oUnit[M28UnitInfo.refiIndirectAOE] or 0) > 0 and oUnit[M28UnitInfo.refiTimeBetweenIFShots] and not(oEnemyToConsiderAttacking:IsUnitState('Moving')) and not(M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oEnemyToConsiderAttacking)) and GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or -1) > 1 + oUnit[M28UnitInfo.refiTimeBetweenIFShots] * 1.2 and M28Utilities.GetDistanceBetweenPositions(oEnemyToConsiderAttacking:GetPosition(), oUnit:GetPosition()) <= (oUnit[M28UnitInfo.refiIndirectRange] or 0) then
+                                                                    elseif iClosestEnemyToIndirect <= (oUnit[M28UnitInfo.refiIndirectRange] or 0) and (oUnit[M28UnitInfo.refiIndirectAOE] or 0) > 0 and (oUnit[M28UnitInfo.refiTimeBetweenIFShots] or 0) and not(oEnemyToConsiderAttacking:IsUnitState('Moving')) and not(M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oEnemyToConsiderAttacking)) and GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or -1) > 1 + (oUnit[M28UnitInfo.refiTimeBetweenIFShots] or 0) * 1.2 and M28Utilities.GetDistanceBetweenPositions(oEnemyToConsiderAttacking:GetPosition(), oUnit:GetPosition()) <= (oUnit[M28UnitInfo.refiIndirectRange] or 0) then
                                                                         M28Orders.IssueTrackedGroundAttack(oUnit, oEnemyToConsiderAttacking:GetPosition(), math.min(1, oUnit[M28UnitInfo.refiIndirectAOE] * 0.5), false, 'INglHidA', false)
                                                                     elseif not(M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oEnemyToConsiderAttacking)) then
                                                                         --Just attack move as normal since we dont know enemy unit is there
@@ -11464,7 +11472,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                                 M28Orders.IssueTrackedGroundAttack(oUnit, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), math.min(1, oUnit[M28UnitInfo.refiIndirectAOE] * 0.5), false, 'IHidAtc', false)
                                                             elseif oMexToConsiderTargetetingInstead then
                                                                 if not(IgnoreOrderDueToStuckUnit(oUnit)) then
-                                                                    if iDistToNearestEnemy <= oUnit[M28UnitInfo.refiCombatRange] + 3 then
+                                                                    if iDistToNearestEnemy <= (oUnit[M28UnitInfo.refiCombatRange] or 0) + 3 then
                                                                         M28Orders.IssueTrackedAttack(oUnit, oMexToConsiderTargetetingInstead, false, 'IAtMx'..iLandZone, false)
                                                                     else
                                                                         M28Orders.IssueSmartMove(oUnit, oMexToConsiderTargetetingInstead:GetPosition(), 5, false, 'IAmMx'..iLandZone)
@@ -11487,11 +11495,11 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
 
                                                         if (oUnit[M28UnitInfo.refiIndirectAOE] or 0) > 0 and oUnit[M28UnitInfo.refiTimeBetweenIFShots] and M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) and GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or -1) > 1 + oUnit[M28UnitInfo.refiTimeBetweenIFShots] * 1.2 and iCurDistToDFEnemy > (oUnit[M28UnitInfo.refiIndirectRange] or 0)
                                                                 --exception - if up against a DF unit that outranges us, or almost outranges us and is moving
-                                                                and (not(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) or (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] or 0) + 4 < oUnit[M28UnitInfo.refiCombatRange] or (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] < oUnit[M28UnitInfo.refiCombatRange] and M28UnitInfo.GetUnitSpeed(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) < 0.2)) then
+                                                                and (not(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) or (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] or 0) + 4 < (oUnit[M28UnitInfo.refiCombatRange] or 0) or ((oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiDFRange] or 0) < (oUnit[M28UnitInfo.refiCombatRange] or 0) and M28UnitInfo.GetUnitSpeed(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) < 0.2)) then
 
                                                             --Ground fire near the enemy unit
                                                             --MoveInDirection(tStart, iAngle, iDistance, bKeepInMapBounds, bTravelUnderwater, bKeepInCampaignPlayableArea)
-                                                            local tGroundFireLocation = M28Utilities.MoveInDirection(oUnit:GetPosition(), M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition()), oUnit[M28UnitInfo.refiIndirectRange] - 2, true, false, M28Map.bIsCampaignMap)
+                                                            local tGroundFireLocation = M28Utilities.MoveInDirection(oUnit:GetPosition(), M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition()), (oUnit[M28UnitInfo.refiIndirectRange] or 0) - 2, true, false, M28Map.bIsCampaignMap)
                                                             M28Orders.IssueTrackedGroundAttack(oUnit, tGroundFireLocation, 2, false, 'IFKiAG'..iLandZone, false, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])
                                                         elseif EntityCategoryContains(M28UnitInfo.refCategoryAllAmphibiousAndNavy, oUnit.UnitId) then
                                                             oUnit[M28UnitInfo.refiTimeLastTriedRetreating] = iCurTime
@@ -11538,7 +11546,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                     if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                                                         local toEnemiesThatOutrangeUs = {}
                                                         for iRecordedEnemy, oRecordedEnemy in tLZTeamData[M28Map.reftoNearestDFEnemies] do
-                                                            if oRecordedEnemy[M28UnitInfo.refiCombatRange] >= oUnit[M28UnitInfo.refiIndirectRange] then
+                                                            if (oRecordedEnemy[M28UnitInfo.refiCombatRange] or 0) >= (oUnit[M28UnitInfo.refiIndirectRange] or 0) then
                                                                 table.insert(toEnemiesThatOutrangeUs, oRecordedEnemy)
                                                             end
                                                         end
@@ -11546,7 +11554,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                             local tAdjLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ]
                                                             local tAdjLZTeamData = tAdjLZData[M28Map.subrefLZTeamData][iTeam]
                                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iAdjLZ='..iAdjLZ..'; subrefLZThreatEnemyBestMobileDFRange='..tLZTeamData[M28Map.subrefLZThreatEnemyBestMobileDFRange]..'; subrefLZThreatEnemyBestStructureDFRange (which factors in nearest adj zone)='..tLZTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange]..'; Is table of enemy units empty='..tostring(((tAdjLZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) == nil))) end
-                                                            if tLZTeamData[M28Map.subrefLZThreatEnemyBestMobileDFRange] < oUnit[M28UnitInfo.refiIndirectRange] and ((tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
+                                                            if tLZTeamData[M28Map.subrefLZThreatEnemyBestMobileDFRange] < (oUnit[M28UnitInfo.refiIndirectRange] or 0) and ((tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tAdjLZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                                                                 --Get closest enemy unit in this zone
                                                                 local oClosestAdjacentPotentialEnemy
                                                                 local iClosestAdjacentPotentialEnemy = 200
@@ -11566,7 +11574,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oClosestAdjacentPotentialEnemy='..oClosestAdjacentPotentialEnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestAdjacentPotentialEnemy)..'; iAngleToPotentialEnemy='..iAngleToPotentialEnemy) end
                                                                         for iEnemyToAvoid, oEnemyToAvoid in toEnemiesThatOutrangeUs do
                                                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oEnemyToAvoid='..oEnemyToAvoid.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEnemyToAvoid)..'; Dist to oClosestAdjacentPotentialEnemy='..M28Utilities.GetDistanceBetweenPositions(oEnemyToAvoid:GetPosition(), oClosestAdjacentPotentialEnemy:GetPosition())..' Combat range='..oEnemyToAvoid[M28UnitInfo.refiCombatRange]..'; Angle from oUnit to oEnemyToAvoid='..M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), oEnemyToAvoid:GetPosition())..'; Angle Dif='..M28Utilities.GetAngleDifference(iAngleToPotentialEnemy, M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), oEnemyToAvoid:GetPosition()))) end
-                                                                            if M28Utilities.GetDistanceBetweenPositions(oEnemyToAvoid:GetPosition(), oClosestAdjacentPotentialEnemy:GetPosition()) <= 35 + oEnemyToAvoid[M28UnitInfo.refiCombatRange] then
+                                                                            if M28Utilities.GetDistanceBetweenPositions(oEnemyToAvoid:GetPosition(), oClosestAdjacentPotentialEnemy:GetPosition()) <= 35 + (oEnemyToAvoid[M28UnitInfo.refiCombatRange] or 0) then
                                                                                 bNearToLongerRangedEnemies = true
                                                                                 break
                                                                             elseif M28Utilities.GetAngleDifference(iAngleToPotentialEnemy, M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), oEnemyToAvoid:GetPosition())) <= 20 then
@@ -11624,6 +11632,8 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                         bAttackWithOutrangedDFUnits = true
                                     else
                                         CalculateNearbyEnemyCombatThreatFriendlyDFAndIfFriendlyACUInCombat(tOutrangedCombatUnits)
+                                        iEnemyCombatThreat = iEnemyCombatThreat or 0
+                                        iOurDFAndT1ArtiCombatThreat = iOurDFAndT1ArtiCombatThreat or 0
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Deciding if want to attack with outranged units, iOurDFAndT1ArtiCombatThreat using only SR units='..(iOurDFAndT1ArtiCombatThreat or 'nil')..'; iAvailableCombatUnitThreat='..iAvailableCombatUnitThreat..'; Enemy combat in adj zones='..GetEnemyCombatThreatInAdjacentZones()..'; iOutrangedThreat='..M28UnitInfo.GetCombatThreatRating(tOutrangedCombatUnits, false, false)..'; iEnemyCombatThreat='..(iEnemyCombatThreat or 'nil')) end
                                         if iOurDFAndT1ArtiCombatThreat > iEnemyCombatThreat then
                                             if iOurDFAndT1ArtiCombatThreat > iEnemyCombatThreat * 5 or (iOurDFAndT1ArtiCombatThreat >= 16000 and iOurDFAndT1ArtiCombatThreat > iEnemyCombatThreat * 1.5) then
@@ -11631,44 +11641,47 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering only enemy units nearby, we have enough to attack, iEnemyCombatThreat='..iEnemyCombatThreat..'; iOurDFAndT1ArtiCombatThreat='..iOurDFAndT1ArtiCombatThreat) end
                                             else
                                                 local iOutrangedThreat = M28UnitInfo.GetCombatThreatRating(tOutrangedCombatUnits, false, false)
+                                                local iSafeAvailableCombat = math.max(1, iAvailableCombatUnitThreat)
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Our iOutrangedThreat='..iOutrangedThreat..'; iAvailableCombatUnitThreat='..iAvailableCombatUnitThreat..'; iEnemyBestDFRange='..iEnemyBestDFRange..'; iFriendlyBestMobileDFRange='..iFriendlyBestMobileDFRange..'; iEnemyBestStructureDFRange='..(iEnemyBestStructureDFRange or 'nil')..'; iFirebaseThreatAdjust='..iFirebaseThreatAdjust..'; oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange]='..(oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 'nil')) end
-                                                if iOutrangedThreat / iAvailableCombatUnitThreat >= 0.55 then
+                                                if iOutrangedThreat / iSafeAvailableCombat >= 0.55 then
                                                     bAttackWithOutrangedDFUnits = true
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Our long ranged threat is only a small proportion of our total combat threat so we will attack with everything') end
-                                                elseif iEnemyBestDFRange <= 26 and iFriendlyBestMobileDFRange <= 33 and iOutrangedThreat / iAvailableCombatUnitThreat >= 0.25 and (iEnemyBestStructureDFRange or 0) == 0 and iFirebaseThreatAdjust == 0 and (oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 0) <= 26 then
+                                                elseif iEnemyBestDFRange <= 26 and iFriendlyBestMobileDFRange <= 33 and iOutrangedThreat / iSafeAvailableCombat >= 0.25 and (iEnemyBestStructureDFRange or 0) == 0 and iFirebaseThreatAdjust == 0 and (oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 0) <= 26 then
                                                     bAttackWithOutrangedDFUnits = true
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': our and enemy ranges suggest may still be at the t1 stage so will attack as a significant part of our force is SR units, and overall we think we have enough threat to handle enemy') end
-                                                elseif iFirebaseThreatAdjust == 0 and (iEnemyBestStructureDFRange or 0) == 0 and iOutrangedThreat / iAvailableCombatUnitThreat >= 0.40 and iOutrangedThreat >= iEnemyCombatThreat * 1.05 and iOurDFAndT1ArtiCombatThreat >= iEnemyCombatThreat * 1.15 then
+                                                elseif iFirebaseThreatAdjust == 0 and (iEnemyBestStructureDFRange or 0) == 0 and iOutrangedThreat / iSafeAvailableCombat >= 0.40 and iOutrangedThreat >= iEnemyCombatThreat * 1.05 and iOurDFAndT1ArtiCombatThreat >= iEnemyCombatThreat * 1.15 then
                                                     bAttackWithOutrangedDFUnits = true
                                                 elseif iOutrangedThreat > iEnemyCombatThreat * 1.3 then
-                                                    if iOutrangedThreat > iEnemyCombatThreat * 3 or (iOutrangedThreat > iEnemyCombatThreat * 2.5 and iOutrangedThreat / iAvailableCombatUnitThreat >= 0.5) then
+                                                    if iOutrangedThreat > iEnemyCombatThreat * 3 or (iOutrangedThreat > iEnemyCombatThreat * 2.5 and iOutrangedThreat / iSafeAvailableCombat >= 0.5) then
                                                         bAttackWithOutrangedDFUnits = true
                                                     else
                                                         --Get threat of SR units near the nearest enemy unit - if we have enough of a force with SR units alone then press attack
                                                         local oClosestSRUnitToEnemy
                                                         local iClosestSRUnitToEnemy = 100000
                                                         for iSRUnit, oSRUnit in tOutrangedCombatUnits do
-                                                            iCurDist = M28Utilities.GetDistanceBetweenPositions(oSRUnit:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) - oSRUnit[M28UnitInfo.refiCombatRange]
+                                                            iCurDist = M28Utilities.GetDistanceBetweenPositions(oSRUnit:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) - (oSRUnit[M28UnitInfo.refiCombatRange] or 0)
                                                             if iCurDist < iClosestSRUnitToEnemy then
                                                                 iClosestSRUnitToEnemy =  iCurDist
                                                                 oClosestSRUnitToEnemy = oSRUnit
                                                             end
                                                         end
                                                         local iSRThreatNearFront = 0
-                                                        for iCurSRUnit = table.getn(tOutrangedCombatUnits), 1, -1 do
-                                                            local oSRUnit = tOutrangedCombatUnits[iCurSRUnit]
-                                                            iCurDist = M28Utilities.GetDistanceBetweenPositions(oSRUnit:GetPosition(), oClosestSRUnitToEnemy:GetPosition()) + oClosestSRUnitToEnemy[M28UnitInfo.refiCombatRange] - oSRUnit[M28UnitInfo.refiCombatRange]
-                                                            if iCurDist <= 40 then
-                                                                iSRThreatNearFront = iSRThreatNearFront + (oSRUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oSRUnit))
-                                                            else
-                                                                --Consolidate further away SR Units
-                                                                M28Orders.IssueSmartMove(oSRUnit, oClosestSRUnitToEnemy:GetPosition(), 5, false, 'SRConsol', false)
-                                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consoliate further away SRUnit='..oSRUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oSRUnit)) end
-                                                                table.remove(tOutrangedCombatUnits, iCurSRUnit)
+                                                        if oClosestSRUnitToEnemy then
+                                                            for iCurSRUnit = table.getn(tOutrangedCombatUnits), 1, -1 do
+                                                                local oSRUnit = tOutrangedCombatUnits[iCurSRUnit]
+                                                                iCurDist = M28Utilities.GetDistanceBetweenPositions(oSRUnit:GetPosition(), oClosestSRUnitToEnemy:GetPosition()) + (oClosestSRUnitToEnemy[M28UnitInfo.refiCombatRange] or 0) - (oSRUnit[M28UnitInfo.refiCombatRange] or 0)
+                                                                if iCurDist <= 40 then
+                                                                    iSRThreatNearFront = iSRThreatNearFront + (oSRUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oSRUnit))
+                                                                else
+                                                                    --Consolidate further away SR Units
+                                                                    M28Orders.IssueSmartMove(oSRUnit, oClosestSRUnitToEnemy:GetPosition(), 5, false, 'SRConsol', false)
+                                                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consoliate further away SRUnit='..oSRUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oSRUnit)) end
+                                                                    table.remove(tOutrangedCombatUnits, iCurSRUnit)
+                                                                end
                                                             end
                                                         end
-                                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iSRThreatNearFront='..iSRThreatNearFront..'; iEnemyCombatThreat='..iEnemyCombatThreat..'; iOutrangedThreat / iAvailableCombatUnitThreat='..iOutrangedThreat / iAvailableCombatUnitThreat) end
-                                                        if iSRThreatNearFront > iEnemyCombatThreat and (iSRThreatNearFront > iEnemyCombatThreat * 1.25 or (iSRThreatNearFront > iEnemyCombatThreat * 1.15 and iOutrangedThreat / iAvailableCombatUnitThreat >= 0.5)) then
+                                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iSRThreatNearFront='..iSRThreatNearFront..'; iEnemyCombatThreat='..iEnemyCombatThreat..'; iOutrangedThreat / iAvailableCombatUnitThreat='..iOutrangedThreat / iSafeAvailableCombat) end
+                                                        if iSRThreatNearFront > iEnemyCombatThreat and (iSRThreatNearFront > iEnemyCombatThreat * 1.25 or (iSRThreatNearFront > iEnemyCombatThreat * 1.15 and iOutrangedThreat / iSafeAvailableCombat >= 0.5)) then
                                                             bAttackWithOutrangedDFUnits = true
                                                         end
                                                     end
@@ -11714,7 +11727,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                     M28Orders.IssueSmartMove(oUnit, oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], 6, false, 'EsySR'..iLandZone)
                                                 end
                                             else
-                                                if oUnit[M28Air.refiTimeLastDropped] and oUnit[M28UnitInfo.refiIndirectRange] > 0 and GetGameTimeSeconds() - oUnit[M28Air.refiTimeLastDropped] <= 60 and oNearestEnemyStructureToMidpoint then
+                                                if oUnit[M28Air.refiTimeLastDropped] and (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 and GetGameTimeSeconds() - oUnit[M28Air.refiTimeLastDropped] <= 60 and oNearestEnemyStructureToMidpoint then
                                                     SuicideUnitIntoEnemyStructure(oUnit)
                                                 else
                                                     local oTargetToManuallyAttack, bMoveNotManualAttack = GetManualAttackTargetIfWantManualAttack(oUnit)
@@ -11734,7 +11747,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                         end
                                                     else
                                                         if not(IgnoreOrderDueToStuckUnit(oUnit)) then
-                                                            if oUnit[M28UnitInfo.refiWeaponScanRange] and oUnit[M28UnitInfo.refiWeaponScanRange] + 5 < oUnit[M28UnitInfo.refiCombatRange] then
+                                                            if (oUnit[M28UnitInfo.refiWeaponScanRange] or 0) and (oUnit[M28UnitInfo.refiWeaponScanRange] or 0) + 5 < (oUnit[M28UnitInfo.refiCombatRange] or 0) then
                                                                 ConsiderManualAttackInsteadOfAttackMove(oUnit, oUnit[refoSREnemyTarget], oUnit[refoSREnemyTarget][M28UnitInfo.reftLastKnownPositionByTeam][iTeam], (oUnit[M28UnitInfo.refiDFRange] or oUnit[M28UnitInfo.refiIndirectRange]) * 0.5, 'SRDFA')
                                                             else
                                                                 IssueLandTacticalMove(oUnit, oUnit[refoSREnemyTarget][M28UnitInfo.reftLastKnownPositionByTeam][iTeam], (oUnit[M28UnitInfo.refiDFRange] or oUnit[M28UnitInfo.refiIndirectRange]) * 0.5, 'SRDFA'..iLandZone, false, tFixedDFSpreadAvoidanceAreaTables, oUnit[refoSREnemyTarget])
@@ -11844,6 +11857,8 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     local iAttackThreatRatioRequired
                     if GetGameTimeSeconds() <= 360 then iAttackThreatRatioRequired = 1.10 end
                     CalculateNearbyEnemyCombatThreatFriendlyDFAndIfFriendlyACUInCombat()
+                    iEnemyCombatThreat = iEnemyCombatThreat or 0
+                    iOurDFAndT1ArtiCombatThreat = iOurDFAndT1ArtiCombatThreat or 0
                     if iOurDFAndT1ArtiCombatThreat > 0 and M28Utilities.IsTableEmpty(tOurDFAndT1ArtiUnits) == false then
                         local iOurDFAndT1ArtiUnits = table.getn(tOurDFAndT1ArtiUnits)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Deciding whether to attack with everything - pre firebase and beachhead adjust bAttackWithEverything='..tostring(bAttackWithEverything)..'; iOurDFAndT1ArtiCombatThreat='..iOurDFAndT1ArtiCombatThreat..'; iEnemyCombatThreat='..iEnemyCombatThreat..'; iFirebaseThreatAdjust='..iFirebaseThreatAdjust..'; bHaveSignificantCombatCloserToFirebase='..tostring(bHaveSignificantCombatCloserToFirebase)..'; tLZTeamData[M28Map.subrefLZTValue]='..tLZTeamData[M28Map.subrefLZTValue]..'; Have enough threat to attack (ignoring lower modifier for if nearby ACU or if this zone has PD)='..tostring(M28Conditions.HaveEnoughThreatToAttack(iPlateau, iLandZone, tLZData, tLZTeamData, iOurDFAndT1ArtiCombatThreat, iEnemyCombatThreat, iFirebaseThreatAdjust, bHaveSignificantCombatCloserToFirebase, iTeam, iAttackThreatRatioRequired))..'; oNearestEnemyToFriendlyBase='..oNearestEnemyToFriendlyBase.UnitId..M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyToFriendlyBase)..'; Is brain civilian='..tostring(M28Conditions.IsCivilianBrain(oNearestEnemyToFriendlyBase:GetAIBrain()))..'; iClosestFriendlyUnitToAnEnemyFirebase='..(iClosestFriendlyUnitToAnEnemyFirebase or 'nil')..'; iFirebaseThreatAdjust='..(iFirebaseThreatAdjust or 'nil')) end
@@ -11940,7 +11955,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                     local iAngleFromFriendlyToNearestEnemy = M28Utilities.GetAngleFromAToB(oClosestFriendlyCombat:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition())
                                     local iAngleDif = M28Utilities.GetAngleDifference(iAngleFromFriendlyToDFEnemy, iAngleFromFriendlyToNearestEnemy)
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..':iAngleFromFriendlyToDFEnemy='..iAngleFromFriendlyToDFEnemy..'; iAngleFromFriendlyToNearestEnemy='..iAngleFromFriendlyToNearestEnemy..'; Dist from friendly unit to closest df enemy='..M28Utilities.GetDistanceBetweenPositions(oClosestFriendlyCombat:GetPosition(), oClosestDFEnemy:GetPosition())..'; Dist from closest DF enemy to nearest enemy='..M28Utilities.GetDistanceBetweenPositions(oNearestEnemyToFriendlyBase:GetPosition(), oClosestDFEnemy:GetPosition())..'; oClosestDFEnemy DF range='..oClosestDFEnemy[M28UnitInfo.refiDFRange]..'; oClosestFriendlyCombat='..oClosestFriendlyCombat.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestFriendlyCombat)..'; Dist from DF enemy to nearest enemy, less DF range='..M28Utilities.GetDistanceBetweenPositions(oClosestDFEnemy:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition())) end
-                                    if M28Utilities.GetDistanceBetweenPositions(oClosestDFEnemy:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) - oClosestDFEnemy[M28UnitInfo.refiDFRange] + oClosestDFEnemy[M28UnitInfo.refiDFRange] >= 20 and M28Utilities.GetDistanceBetweenPositions(oClosestFriendlyCombat:GetPosition(), oClosestDFEnemy:GetPosition()) - oClosestDFEnemy[M28UnitInfo.refiDFRange] >= 10 then
+                                    if M28Utilities.GetDistanceBetweenPositions(oClosestDFEnemy:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) - (oClosestDFEnemy[M28UnitInfo.refiDFRange] or 0) + (oClosestDFEnemy[M28UnitInfo.refiDFRange] or 0) >= 20 and M28Utilities.GetDistanceBetweenPositions(oClosestFriendlyCombat:GetPosition(), oClosestDFEnemy:GetPosition()) - (oClosestDFEnemy[M28UnitInfo.refiDFRange] or 0) >= 10 then
                                         if iAngleDif >= 70 or iAngleDif <= 30 then --if angle dif <=20 then enemy DF unit is likely behind the nearest enemy unit (so we are ok to attack); if angle is >=45 then hopefully it is at too far of an angle to be able to easily assist if we advance?
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Closest DF seems too far out of position to help so will attack') end
                                             bAttackWithEverything = true
@@ -12036,7 +12051,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                 local oClosestSRExpToEnemy
                                 local iClosestSRExpToEnemy = 1000
                                 for iExp, oExp in toFriendlySRExperimentals do
-                                    if M28UnitInfo.GetUnitLifetimeCount(oExp) == 1 and (oExp[M28UnitInfo.refiDFRange] or 0) <= 60 and ((oExp[M28UnitInfo.refiDFRange] or 0) > 0 or oExp[M28UnitInfo.refiCombatRange] <= 60) then
+                                    if M28UnitInfo.GetUnitLifetimeCount(oExp) == 1 and (oExp[M28UnitInfo.refiDFRange] or 0) <= 60 and ((oExp[M28UnitInfo.refiDFRange] or 0) > 0 or (oExp[M28UnitInfo.refiCombatRange] or 0) <= 60) then
                                         iCurDist = M28Utilities.GetDistanceBetweenPositions(oExp:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition())
                                         if iCurDist <= iClosestSRExpToEnemy then
                                             oClosestSRExpToEnemy = oExp
@@ -12044,15 +12059,15 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                         end
                                     end
                                 end
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oClosestSRExpToEnemy='..oClosestSRExpToEnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestSRExpToEnemy)..'; iClosestSRExpToEnemy='..iClosestSRExpToEnemy..'; oClosestSRExpToEnemy[M28UnitInfo.refiDFRange]='..oClosestSRExpToEnemy[M28UnitInfo.refiDFRange]) end
-                                if oClosestSRExpToEnemy and iClosestSRExpToEnemy - (oClosestSRExpToEnemy[M28UnitInfo.refiDFRange] or oClosestSRExpToEnemy[M28UnitInfo.refiCombatRange]) <= 40 then --we are within 40 of being in range of an enemy
+                                if bDebugMessages == true and oClosestSRExpToEnemy then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oClosestSRExpToEnemy='..oClosestSRExpToEnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestSRExpToEnemy)..'; iClosestSRExpToEnemy='..iClosestSRExpToEnemy..'; oClosestSRExpToEnemy[M28UnitInfo.refiDFRange]='..(oClosestSRExpToEnemy[M28UnitInfo.refiDFRange] or 'nil')) end
+                                if oClosestSRExpToEnemy and iClosestSRExpToEnemy - (oClosestSRExpToEnemy[M28UnitInfo.refiDFRange] or oClosestSRExpToEnemy[M28UnitInfo.refiCombatRange] or 0) <= 40 then --we are within 40 of being in range of an enemy
                                     --Get precise threat calc - assume we get into range of the closest enemy, and then consider all DF enemies around the closest enemy who are within 10 of being in range of that position - do we expect to win the fight with this unit alone?
                                     local tInRangeOfEnemyPosition
-                                    if iClosestSRExpToEnemy - oClosestSRExpToEnemy[M28UnitInfo.refiDFRange] <= 1 then
+                                    if iClosestSRExpToEnemy - (oClosestSRExpToEnemy[M28UnitInfo.refiDFRange] or 0) <= 1 then
                                         tInRangeOfEnemyPosition = oClosestSRExpToEnemy:GetPosition()
                                     else
                                         local iAngleToEnemy = M28Utilities.GetAngleFromAToB(oClosestSRExpToEnemy:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition())
-                                        tInRangeOfEnemyPosition = M28Utilities.MoveInDirection(oClosestSRExpToEnemy:GetPosition(), iAngleToEnemy, iClosestSRExpToEnemy - oClosestSRExpToEnemy[M28UnitInfo.refiDFRange], true, true, M28Map.bIsCampaignMap)
+                                        tInRangeOfEnemyPosition = M28Utilities.MoveInDirection(oClosestSRExpToEnemy:GetPosition(), iAngleToEnemy, iClosestSRExpToEnemy - (oClosestSRExpToEnemy[M28UnitInfo.refiDFRange] or 0), true, true, M28Map.bIsCampaignMap)
                                         if tInRangeOfEnemyPosition and not(NavUtils.GetLabel(M28Map.refPathingTypeLand, tInRangeOfEnemyPosition) == tLZData[M28Map.subrefLZIslandRef]) then tInRangeOfEnemyPosition= nil end
                                     end
                                     if tInRangeOfEnemyPosition then
@@ -12085,7 +12100,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oClosestSRExpToEnemy='..oClosestSRExpToEnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestSRExpToEnemy)..'; iEnemyThreatWithinRange='..iEnemyThreatWithinRange..'; iOurExpThreat='..iOurExpThreat..'; iAvailableCombatUnitThreat='..iAvailableCombatUnitThreat..'; Mod dist of this zone='..tLZTeamData[M28Map.refiModDistancePercent]..'; Mod dist of target zone='..tTargetPositionLZTeamData[M28Map.refiModDistancePercent]..'; iClosestSRExpToEnemy='..iClosestSRExpToEnemy..'; oClosestSRExpToEnemy[M28UnitInfo.refiDFRange]='..oClosestSRExpToEnemy[M28UnitInfo.refiDFRange]) end
                                             if (iOurExpThreat > iEnemyThreatWithinRange or iOurExpThreat + (iAvailableCombatUnitThreat - iOurExpThreat) * 0.4 > iEnemyThreatWithinRange * 1.1
                                                     --Monkeylord further exception as we might be able to close in distance on enemy without being seen; and similarly ythotha who deathball might damage enemy; but only consider if mod dist low enough that we are desparate
-                                                    or (tTargetPositionLZTeamData[M28Map.refiModDistancePercent] <= 0.2 and EntityCategoryContains((_m28Cat and _m28Cat[64] or _m28InitCat and _m28InitCat()[64] or (M28UnitInfo.refCategoryMonkeylord + M28UnitInfo.refCategoryYthotha)), oClosestSRExpToEnemy.UnitId) and iOurExpThreat > iEnemyThreatWithinRange * 0.8 and (iOurExpThreat > iEnemyThreatWithinRange * (0.8 + (0.95 - 0.8) * math.max(0, (iClosestSRExpToEnemy - oClosestSRExpToEnemy[M28UnitInfo.refiDFRange])) / 40))))
+                                                    or (tTargetPositionLZTeamData[M28Map.refiModDistancePercent] <= 0.2 and EntityCategoryContains((_m28Cat and _m28Cat[64] or _m28InitCat and _m28InitCat()[64] or (M28UnitInfo.refCategoryMonkeylord + M28UnitInfo.refCategoryYthotha)), oClosestSRExpToEnemy.UnitId) and iOurExpThreat > iEnemyThreatWithinRange * 0.8 and (iOurExpThreat > iEnemyThreatWithinRange * (0.8 + (0.95 - 0.8) * math.max(0, (iClosestSRExpToEnemy - (oClosestSRExpToEnemy[M28UnitInfo.refiDFRange] or 0))) / 40))))
                                                     and (iEnemyThreatWithinRange <= 2000 or M28Utilities.IsTableEmpty((_m28Cat and _m28Cat[65] or _m28InitCat and _m28InitCat()[65] or (M28UnitInfo.refCategoryLandExperimental - M28UnitInfo.refCategoryFatboy)), tEnemyDFUnitsNearTarget))
 
                                             then
@@ -12166,7 +12181,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                             for iUnit, oUnit in toPotentialUnits do
                                                                 if not(oUnit.Dead) then
                                                                     --Are we within 50 of being in range? then include
-                                                                    if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestFriendlyToOtherZone:GetPosition()) - oUnit[M28UnitInfo.refiCombatRange] <= 30 then
+                                                                    if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestFriendlyToOtherZone:GetPosition()) - (oUnit[M28UnitInfo.refiCombatRange] or 0) <= 30 then
                                                                         table.insert(toUnitsToInclude, oUnit)
                                                                     end
                                                                 end
@@ -12217,8 +12232,8 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                         if oClosestFriendlyToOtherZone then
                                                             for iUnit, oUnit in toPotentialUnits do
                                                                 if not(oUnit.Dead) then
-                                                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dist between WZ unit='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestFriendlyToOtherZone:GetPosition())..'; CombatRange='..oUnit[M28UnitInfo.refiCombatRange]..'; Dist until in range='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestFriendlyToOtherZone:GetPosition()) - oUnit[M28UnitInfo.refiCombatRange]) end
-                                                                    if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestFriendlyToOtherZone:GetPosition()) - oUnit[M28UnitInfo.refiCombatRange] <= 30 then
+                                                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dist between WZ unit='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestFriendlyToOtherZone:GetPosition())..'; CombatRange='..(oUnit[M28UnitInfo.refiCombatRange] or 0)..'; Dist until in range='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestFriendlyToOtherZone:GetPosition()) - (oUnit[M28UnitInfo.refiCombatRange] or 0)) end
+                                                                    if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestFriendlyToOtherZone:GetPosition()) - (oUnit[M28UnitInfo.refiCombatRange] or 0) <= 30 then
                                                                         table.insert(toUnitsToInclude, oUnit)
                                                                     end
                                                                 end
@@ -12324,7 +12339,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                             if iCurCombatUnits >= 10 then iDistThreshold = iDistThreshold + iCurCombatUnits / 10 end
 
                             for iUnit, oUnit in tSkirmisherDFEnemies do
-                                if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) - oUnit[M28UnitInfo.refiCombatRange] <= iDistThreshold then
+                                if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) - (oUnit[M28UnitInfo.refiCombatRange] or 0) <= iDistThreshold then
                                     table.insert(toEnemiesNearNearestEnemy, oUnit)
                                 end
                             end
@@ -12337,7 +12352,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                 local iCurDist
                                 for iUnit, oUnit in tAvailableCombatUnits do
                                     if (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 then
-                                        iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) - oUnit[M28UnitInfo.refiCombatRange]
+                                        iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyToFriendlyBase:GetPosition()) - (oUnit[M28UnitInfo.refiCombatRange] or 0)
                                         if iCurDist < iClosestToEnemyDist then
                                             iClosestToEnemyDist = iCurDist
                                             oClosestFriendlyDFToEnemy = oUnit
@@ -12561,10 +12576,10 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                 else
                                     --if bCheckIfNearLocationToAvoid and EntityCategoryContains(categories.TECH1 + categories.TECH2 - categories.COMMAND, oUnit.UnitId) and not(oUnit[M28UnitInfo.refbSpecialMicroActive]) and M28Conditions.HaveSentOrderToRunAwayFromLocationToAvoid(oUnit, tLZTeamData[M28Map.reftiLocationsToAvoid], 4) then
                                     --if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit will run away from location to avoid') end
-                                    if oUnit[M28UnitInfo.refiIndirectRange] > 0 then
-                                        if oUnit[M28Air.refiTimeLastDropped] and oUnit[M28UnitInfo.refiIndirectRange] > 0 and GetGameTimeSeconds() - oUnit[M28Air.refiTimeLastDropped] <= 60 and oNearestEnemyStructureToMidpoint then
+                                    if (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 then
+                                        if oUnit[M28Air.refiTimeLastDropped] and (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 and GetGameTimeSeconds() - oUnit[M28Air.refiTimeLastDropped] <= 60 and oNearestEnemyStructureToMidpoint then
                                             SuicideUnitIntoEnemyStructure(oUnit)
-                                        elseif oUnit[M28UnitInfo.refiIndirectRange] >= iEnemyBestDFRange then
+                                        elseif (oUnit[M28UnitInfo.refiIndirectRange] or 0) >= iEnemyBestDFRange then
                                             if bConsiderSpecialMMLLogic and EntityCategoryContains(M28UnitInfo.refCategoryMML, oUnit.UnitId) then table.insert(tMMLForSynchronisation, oUnit)
                                             else
                                                 iIndirectDistanceInsideRangeThreshold = iIndirectRunFigureNormal
@@ -12573,10 +12588,10 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
 
                                                 local iDistThreshold
                                                 if bOnlyRetreatIndirectIfEnemyDFAlmostInRange then
-                                                    iDistThreshold = math.max(oUnit[M28UnitInfo.refiIndirectRange] - iIndirectDistanceInsideRangeThreshold, math.min(iEnemyBestDFRange + 5, oUnit[M28UnitInfo.refiIndirectRange] - 2))
+                                                    iDistThreshold = math.max((oUnit[M28UnitInfo.refiIndirectRange] or 0) - iIndirectDistanceInsideRangeThreshold, math.min(iEnemyBestDFRange + 5, (oUnit[M28UnitInfo.refiIndirectRange] or 0) - 2))
                                                     if M28UnitInfo.IsUnitValid(oUnit[refoAssignedMobileShield]) then iDistThreshold = iDistThreshold - 5 end
                                                 else
-                                                    iDistThreshold = math.max(oUnit[M28UnitInfo.refiIndirectRange] - iIndirectDistanceInsideRangeThreshold, math.min(iEnemyBestDFRange + 10, oUnit[M28UnitInfo.refiIndirectRange] - 2))
+                                                    iDistThreshold = math.max((oUnit[M28UnitInfo.refiIndirectRange] or 0) - iIndirectDistanceInsideRangeThreshold, math.min(iEnemyBestDFRange + 10, (oUnit[M28UnitInfo.refiIndirectRange] or 0) - 2))
                                                     if M28UnitInfo.IsUnitValid(oUnit[refoAssignedMobileShield]) then iDistThreshold = iDistThreshold - 5 end
                                                 end
 
@@ -12604,7 +12619,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                         end
                                     elseif EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId) or oUnit[M28UnitInfo.refbScoutCombatOverride] then
                                         --Still retreat if are in range of enemy, even if we dont outraneg them, as may e.g. be other units that we do outrange
-                                        if bEnemyHasNoDFUnits or not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], oUnit[M28UnitInfo.refiDFRange] - math.max(2, oUnit[M28UnitInfo.refiDFRange] * 0.06), iTeam, false)) then
+                                        if bEnemyHasNoDFUnits or not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], (oUnit[M28UnitInfo.refiDFRange] or 0) - math.max(2, (oUnit[M28UnitInfo.refiDFRange] or 0) * 0.06), iTeam, false)) then
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Not in range of enemy yet, and we outrange enemy; oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; DF range='..oUnit[M28UnitInfo.refiDFRange]..'; oNearestEnemyToFriendlyBase='..oNearestEnemyToFriendlyBase.UnitId..M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyToFriendlyBase)..'; oNearestEnemyToFriendlyBase DF range='..(oNearestEnemyToFriendlyBase[M28UnitInfo.refiDFRange] or 'nil')..'; Distance to the nearest enemy to midpoint='..M28Utilities.GetDistanceBetweenPositions(oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oUnit:GetPosition())..'; Enemy unit actual position='..repru(oNearestEnemyToFriendlyBase:GetPosition())..'; Enemy last recorded position='..repru(oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam])..'; Our unit position='..repru(oUnit:GetPosition())..'; LZ midpoint position='..repru(tLZData[M28Map.subrefMidpoint])) end
                                             --Not in range yet, so attack move to the nearest enemy
                                             M28Orders.IssueSmartMove(oUnit, oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], (oUnit[M28UnitInfo.refiDFRange] or oUnit[M28UnitInfo.refiIndirectRange]) * 0.5, false, 'SKAMve'..iLandZone)
@@ -12627,7 +12642,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                 M28Orders.IssueSmartMove(oUnit, oClosestFatboyOrACUInIslandToSuicideInto:GetPosition(), 6, false, 'SuicFBA'..iLandZone)
                                             else
                                                 --Special micro to close in the gap
-                                                if oUnit[M28UnitInfo.refiUnitMassCost] >= 10000 and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oClosestFatboyOrACUInIslandToSuicideInto.UnitId) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestFatboyOrACUInIslandToSuicideInto:GetPosition()) > math.max(50, oUnit[M28UnitInfo.refiDFRange] or 5) and NavUtils.GetLabel(M28Map.refPathingTypeLand, oClosestFatboyOrACUInIslandToSuicideInto:GetPosition()) == tLZData[M28Map.subrefLZIslandRef] then
+                                                if (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) >= 10000 and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oClosestFatboyOrACUInIslandToSuicideInto.UnitId) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestFatboyOrACUInIslandToSuicideInto:GetPosition()) > math.max(50, oUnit[M28UnitInfo.refiDFRange] or 5) and NavUtils.GetLabel(M28Map.refPathingTypeLand, oClosestFatboyOrACUInIslandToSuicideInto:GetPosition()) == tLZData[M28Map.subrefLZIslandRef] then
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will run special micro to suicide experimental into fatboy unless micro is already active') end
                                                     if not(oUnit[M28UnitInfo.refbSpecialMicroActive]) then
                                                         ForkThread(M28Micro.SuicideExperimentalIntoFatboy, oUnit, oClosestFatboyOrACUInIslandToSuicideInto, iTeam, iPlateau)
@@ -12709,26 +12724,26 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                 --Attackmove (unless we have far more threat in this zone)
                                             else
                                                 local bUseNormalLogic = true
-                                                if bMoveTowardsEngineers and oUnit[M28UnitInfo.refiDFRange] > 0 and not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]) then
+                                                if bMoveTowardsEngineers and (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 and not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]) then
                                                     local oNearestEngineerToUnit = M28Utilities.GetNearestUnit(tEnemyEngineers, oUnit:GetPosition())
                                                     if oNearestEngineerToUnit then
                                                         --Use normal logic if are almost in reclaim range of the engineer
                                                         local iDistToEngineer = M28Utilities.GetDistanceBetweenPositions(oNearestEngineerToUnit:GetPosition(), oUnit:GetPosition())
                                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oNearestEngineerToUnit='..oNearestEngineerToUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oNearestEngineerToUnit)..'; iDistToEngineer='..iDistToEngineer..'; oUnit[M28UnitInfo.refiDFRange]='..oUnit[M28UnitInfo.refiDFRange] ..'; Eng build range='..(oNearestEngineerToUnit:GetBlueprint().Economy.MaxBuildDistance or 0)) end
-                                                        if not(iDistToEngineer <= math.min(oUnit[M28UnitInfo.refiDFRange] - 3, (oNearestEngineerToUnit:GetBlueprint().Economy.MaxBuildDistance or 0) + 5)) then
+                                                        if not(iDistToEngineer <= math.min((oUnit[M28UnitInfo.refiDFRange] or 0) - 3, (oNearestEngineerToUnit:GetBlueprint().Economy.MaxBuildDistance or 0) + 5)) then
                                                             --Move towards the engineer, or attack move if are close
                                                             bUseNormalLogic = false
-                                                            if iDistToEngineer <= oUnit[M28UnitInfo.refiDFRange] - 2.5 then
-                                                                M28Orders.IssueSmartMove(oUnit, oNearestEngineerToUnit:GetPosition(), math.min(4, oUnit[M28UnitInfo.refiDFRange] * 0.5), false, 'EnS2AMve'..iLandZone, false)
+                                                            if iDistToEngineer <= (oUnit[M28UnitInfo.refiDFRange] or 0) - 2.5 then
+                                                                M28Orders.IssueSmartMove(oUnit, oNearestEngineerToUnit:GetPosition(), math.min(4, (oUnit[M28UnitInfo.refiDFRange] or 0) * 0.5), false, 'EnS2AMve'..iLandZone, false)
                                                             else
-                                                                M28Orders.IssueTrackedMove(oUnit, oNearestEngineerToUnit:GetPosition(), math.min(4, oUnit[M28UnitInfo.refiDFRange]  * 0.5), false, 'EnS2Mve'..iLandZone, false)
+                                                                M28Orders.IssueTrackedMove(oUnit, oNearestEngineerToUnit:GetPosition(), math.min(4, (oUnit[M28UnitInfo.refiDFRange] or 0)  * 0.5), false, 'EnS2Mve'..iLandZone, false)
                                                             end
                                                         end
                                                     end
                                                 end
                                                 if bUseNormalLogic then
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Deciding whether to move or attack move to target (or in some cases do manuyal attack), iAvailableCombatUnitThreat='..iAvailableCombatUnitThreat..'; GetEnemyCombatThreatInAdjacentZones='..GetEnemyCombatThreatInAdjacentZones()..'; Enemy indirect threat='..(tLZTeamData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 'nil')..'; oNearestEnemyToFriendlyBase='..(oNearestEnemyToFriendlyBase.UnitId..M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyToFriendlyBase))..'; tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat]='..(tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] or 'nil')..'; Unit DF threat='..(oUnit[M28UnitInfo.refiDFRange] or 0)..'; Can unit kite='..tostring(oUnit[M28UnitInfo.refbCanKite])..'; oNearestEnemyToFriendlyBase='..(oNearestEnemyToFriendlyBase.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyToFriendlyBase) or 'nil')..'; Dist from this unit to last known position for the enemy='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), (oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam] or {0,0,0}))..'; Can we see this unit='..tostring(M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), (oNearestEnemyToFriendlyBase or oUnit), false))) end
-                                                    if  ((bMoveToStopPDConstruction and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tEnemyEngineers, math.min(15, oUnit[M28UnitInfo.refiDFRange] - 4.5), iTeam, false, nil, nil))) or ((iAvailableCombatUnitThreat > 5000 or EntityCategoryContains((_m28Cat and _m28Cat[65] or _m28InitCat and _m28InitCat()[65] or (M28UnitInfo.refCategoryLandExperimental - M28UnitInfo.refCategoryFatboy)), oUnit.UnitId)) and not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]))) and
+                                                    if  ((bMoveToStopPDConstruction and not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tEnemyEngineers, math.min(15, (oUnit[M28UnitInfo.refiDFRange] or 0) - 4.5), iTeam, false, nil, nil))) or ((iAvailableCombatUnitThreat > 5000 or EntityCategoryContains((_m28Cat and _m28Cat[65] or _m28InitCat and _m28InitCat()[65] or (M28UnitInfo.refCategoryLandExperimental - M28UnitInfo.refCategoryFatboy)), oUnit.UnitId)) and not(EntityCategoryContains((_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryAbsolver)), oUnit.UnitId)) and not(oUnit[M28UnitInfo.refbScoutCombatOverride]))) and
                                                             ((iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 5) or
                                                                     --If lots of T1 arti want to keep moving with experimentals/other units or theyll get slaughtered; similarly if lots of low order spam and nothing significant in range then keep moving; also keep moving if we have more threat than all enemy nearby units
                                                                     (iAvailableCombatUnitThreat > math.max(800, GetEnemyCombatThreatInAdjacentZones() * 0.8) and tLZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] > 500 and (oUnit[M28UnitInfo.refiDFRange] or 0) > 0) or
@@ -12857,11 +12872,11 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                 for iArti, oArti in tT2Arti do
                                                     if M28UnitInfo.IsUnitValid(oArti) and (oArti[M28UnitInfo.refiCombatRange] or 0) >= iBestEnemyExpRange then
                                                         iCurDist = M28Utilities.GetDistanceBetweenPositions(oArti:GetPosition(), oClosestEnemyExpToBase:GetPosition())
-                                                        if not(oClosestEnemyExpToBase == oClosestEnemyExpToMidpoint) and oClosestEnemyExpToMidpoint and oClosestEnemyExpToMidpoint[M28UnitInfo.refiCombatRange] > 62 then iCurDist = math.min(iCurDist, M28Utilities.GetDistanceBetweenPositions(oArti:GetPosition(), oClosestEnemyExpToMidpoint:GetPosition())) end
+                                                        if not(oClosestEnemyExpToBase == oClosestEnemyExpToMidpoint) and oClosestEnemyExpToMidpoint and (oClosestEnemyExpToMidpoint[M28UnitInfo.refiCombatRange] or 0) > 62 then iCurDist = math.min(iCurDist, M28Utilities.GetDistanceBetweenPositions(oArti:GetPosition(), oClosestEnemyExpToMidpoint:GetPosition())) end
                                                         if iCurDist < iClosestT2ArtiToEnemyDist then
                                                             iClosestT2ArtiToEnemyDist = iCurDist
                                                             oClosestT2ArtiToEnemyExp = oArti
-                                                            iDistUntilInRangeOfArti = math.min(iDistUntilInRangeOfArti, iCurDist - oArti[M28UnitInfo.refiCombatRange])
+                                                            iDistUntilInRangeOfArti = math.min(iDistUntilInRangeOfArti, iCurDist - (oArti[M28UnitInfo.refiCombatRange] or 0))
                                                             if iDistUntilInRangeOfArti <= 3 then
                                                                 break
                                                             end
@@ -12947,8 +12962,8 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
 
                                 --Only retreat units from this LZ
                                 if bDebugMessages == true then
-                                    LOG(sFunctionRef..': Considering unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; will only retreat with unit if it is from this LZ, iLandZone='..iLandZone..'; Unit assigned zone='..(oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2] or 'nil')..'; Is special micro active='..tostring(oUnit[M28UnitInfo.refbSpecialMicroActive])..'; oClosestEnemyExpToBase='..(oClosestEnemyExpToBase.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oClosestEnemyExpToBase) or 'nil')..'; iThresholdDistUntilInRangeToAttackExp='..(iThresholdDistUntilInRangeToAttackExp or 'nil')..'; oClosestEnemyExpToMidpoint='..(oClosestEnemyExpToMidpoint.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oClosestEnemyExpToMidpoint) or 'nil'))
-                                    if oClosestEnemyExpToBase.UnitId and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oClosestEnemyExpToBase.UnitId) then
+                                    LOG(sFunctionRef..': Considering unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; will only retreat with unit if it is from this LZ, iLandZone='..iLandZone..'; Unit assigned zone='..(oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2] or 'nil')..'; Is special micro active='..tostring(oUnit[M28UnitInfo.refbSpecialMicroActive])..'; oClosestEnemyExpToBase='..(oClosestEnemyExpToBase and oClosestEnemyExpToBase.UnitId or 'nil')..(oClosestEnemyExpToBase and M28UnitInfo.GetUnitLifetimeCount(oClosestEnemyExpToBase) or '')..'; iThresholdDistUntilInRangeToAttackExp='..(iThresholdDistUntilInRangeToAttackExp or 'nil')..'; oClosestEnemyExpToMidpoint='..(oClosestEnemyExpToMidpoint and oClosestEnemyExpToMidpoint.UnitId or 'nil')..(oClosestEnemyExpToMidpoint and M28UnitInfo.GetUnitLifetimeCount(oClosestEnemyExpToMidpoint) or ''))
+                                    if oClosestEnemyExpToBase and oClosestEnemyExpToBase.UnitId and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oClosestEnemyExpToBase.UnitId) then
                                         LOG(sFunctionRef..': Dist until reach enemy fatboy='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestEnemyExpToBase:GetPosition())..'; our DF range='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; CloseToEnemy check re fatboy='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tNearbyEnemyExperimentals, 5, iTeam, true,                    nil,                    oUnit,                              oUnit))..'; Unit is assigned to this LZ and should proceed='..tostring(oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2] == iLandZone and ProceedWithUnitOrder(oUnit)))
                                     end
                                 end
@@ -12960,8 +12975,8 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
 
                                     --Shot not blocked - consider attackign ACU with experimentals
                                     if bConsiderAttackingExperimental and
-                                            (((oUnit[M28UnitInfo.refiDFRange] or 0) > 0 or ((oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oClosestEnemyExpToBase.UnitId))) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestEnemyExpToBase:GetPosition()) - oUnit[M28UnitInfo.refiCombatRange] <= iThresholdDistUntilInRangeToAttackExp and M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tNearbyEnemyExperimentals, 5, iTeam, true,                    nil,                    oUnit,                              oUnit) and (not(EntityCategoryContains((_m28Cat and _m28Cat[73] or _m28InitCat and _m28InitCat()[73] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryIndirect)), oUnit.UnitId)) or ((oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 and (oUnit[M28UnitInfo.refiIndirectRange] < oClosestEnemyExpToBase[M28UnitInfo.refiCombatRange] or M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestEnemyExpToBase:GetPosition()) - oUnit[M28UnitInfo.refiCombatRange] >= 10)) or (tLZTeamData[M28Map.refiTimeOurT2ArtiLastFired] and GetGameTimeSeconds() - tLZTeamData[M28Map.refiTimeOurT2ArtiLastFired] <= 10 and oClosestEnemyExpToBase[M28UnitInfo.refiCombatRange] >= math.max(60, oUnit[M28UnitInfo.refiCombatRange])))
-                                                    or (not(oClosestEnemyExpToMidpoint == oClosestEnemyExpToBase) and oClosestEnemyExpToMidpoint and ((oUnit[M28UnitInfo.refiDFRange] or 0) > 0 or ((oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oClosestEnemyExpToMidpoint.UnitId))) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestEnemyExpToMidpoint:GetPosition()) - oUnit[M28UnitInfo.refiCombatRange] <= iThresholdDistUntilInRangeToAttackExp and M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tNearbyEnemyExperimentals, 5, iTeam, true,                    nil,                    oUnit,                              oUnit) and (not(EntityCategoryContains((_m28Cat and _m28Cat[73] or _m28InitCat and _m28InitCat()[73] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryIndirect)), oUnit.UnitId)) or ((oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 and (oUnit[M28UnitInfo.refiIndirectRange] < oClosestEnemyExpToMidpoint[M28UnitInfo.refiCombatRange] or M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestEnemyExpToMidpoint:GetPosition()) - oUnit[M28UnitInfo.refiCombatRange] >= 10)) or (tLZTeamData[M28Map.refiTimeOurT2ArtiLastFired] and GetGameTimeSeconds() - tLZTeamData[M28Map.refiTimeOurT2ArtiLastFired] <= 10 and oClosestEnemyExpToMidpoint[M28UnitInfo.refiCombatRange] >= math.max(60, oUnit[M28UnitInfo.refiCombatRange]))))) then
+                                            ((oClosestEnemyExpToBase and ((oUnit[M28UnitInfo.refiDFRange] or 0) > 0 or ((oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oClosestEnemyExpToBase.UnitId))) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestEnemyExpToBase:GetPosition()) - (oUnit[M28UnitInfo.refiCombatRange] or 0) <= iThresholdDistUntilInRangeToAttackExp and M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tNearbyEnemyExperimentals, 5, iTeam, true,                    nil,                    oUnit,                              oUnit) and (not(EntityCategoryContains((_m28Cat and _m28Cat[73] or _m28InitCat and _m28InitCat()[73] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryIndirect)), oUnit.UnitId)) or ((oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 and ((oUnit[M28UnitInfo.refiIndirectRange] or 0) < (oClosestEnemyExpToBase[M28UnitInfo.refiCombatRange] or 0) or M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestEnemyExpToBase:GetPosition()) - (oUnit[M28UnitInfo.refiCombatRange] or 0) >= 10)) or (tLZTeamData[M28Map.refiTimeOurT2ArtiLastFired] and GetGameTimeSeconds() - tLZTeamData[M28Map.refiTimeOurT2ArtiLastFired] <= 10 and (oClosestEnemyExpToBase[M28UnitInfo.refiCombatRange] or 0) >= math.max(60, (oUnit[M28UnitInfo.refiCombatRange] or 0)))))
+                                                    or (not(oClosestEnemyExpToMidpoint == oClosestEnemyExpToBase) and oClosestEnemyExpToMidpoint and ((oUnit[M28UnitInfo.refiDFRange] or 0) > 0 or ((oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oClosestEnemyExpToMidpoint.UnitId))) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestEnemyExpToMidpoint:GetPosition()) - (oUnit[M28UnitInfo.refiCombatRange] or 0) <= iThresholdDistUntilInRangeToAttackExp and M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tNearbyEnemyExperimentals, 5, iTeam, true,                    nil,                    oUnit,                              oUnit) and (not(EntityCategoryContains((_m28Cat and _m28Cat[73] or _m28InitCat and _m28InitCat()[73] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryIndirect)), oUnit.UnitId)) or ((oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 and ((oUnit[M28UnitInfo.refiIndirectRange] or 0) < (oClosestEnemyExpToMidpoint[M28UnitInfo.refiCombatRange] or 0) or M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oClosestEnemyExpToMidpoint:GetPosition()) - (oUnit[M28UnitInfo.refiCombatRange] or 0) >= 10)) or (tLZTeamData[M28Map.refiTimeOurT2ArtiLastFired] and GetGameTimeSeconds() - tLZTeamData[M28Map.refiTimeOurT2ArtiLastFired] <= 10 and (oClosestEnemyExpToMidpoint[M28UnitInfo.refiCombatRange] or 0) >= math.max(60, (oUnit[M28UnitInfo.refiCombatRange] or 0)))))) then
                                         --move to nearest enemy experimental if we arent in range of it yet but a friendly unit is, and we are an experimental level unit or it is a fatboy
                                         local bMoveTowardsExperimental = false
                                         --Want to move instead of attackmove if we are an experimental (or up against a fatboy) and aren't already in range (by a reasonable margin if against a fatboy)
@@ -12973,7 +12988,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                 M28Orders.IssueTrackedMove(oUnit, oTargetToManuallyAttack:GetPosition(), 6, false, 'ExpMM'..iLandZone)
                                             else
                                                 local iDistToTarget = M28Utilities.GetDistanceBetweenPositions(oTargetToManuallyAttack:GetPosition(), oUnit:GetPosition())
-                                                if iDistToTarget > oUnit[M28UnitInfo.refiDFRange] - 3 or (iDistToTarget > oUnit[M28UnitInfo.refiDFRange] - 8 and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oUnit.UnitId)) then
+                                                if iDistToTarget > (oUnit[M28UnitInfo.refiDFRange] or 0) - 3 or (iDistToTarget > (oUnit[M28UnitInfo.refiDFRange] or 0) - 8 and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oUnit.UnitId)) then
                                                     M28Orders.IssueTrackedMove(oUnit, oTargetToManuallyAttack:GetPosition(), 6, false, 'ExpoM'..iLandZone)
                                                 else
                                                     DoManualAttack(oUnit, oTargetToManuallyAttack, 'ExpMA')
@@ -13003,7 +13018,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                             if not(tTargetToMoveTowards) then tTargetToMoveTowards = {oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam][1], oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam][2], oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam][3]} end
                                             --If shot is blocked then move instad of attack move
                                             if oUnit[M28UnitInfo.refbLastShotBlocked] and not(bMoveTowardsExperimental) then
-                                                if not(EntityCategoryContains((_m28Cat and _m28Cat[74] or _m28InitCat and _m28InitCat()[74] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryFatboy)), oUnit.UnitId)) or (iFriendlyBestMobileIndirectRange == 0 or tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] < tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] * 0.2 or iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 3) and (iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 1.75 or tLZTeamData[M28Map.refbIslandBeachhead] or (((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil or next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil) and iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 0.9)) then
+                                                if not(EntityCategoryContains((_m28Cat and _m28Cat[74] or _m28InitCat and _m28InitCat()[74] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryFatboy)), oUnit.UnitId)) or (iFriendlyBestMobileIndirectRange == 0 or tLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] < (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) * 0.2 or iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 3) and (iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 1.75 or tLZTeamData[M28Map.refbIslandBeachhead] or (((tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil or next(tLZTeamData[M28Map.subreftoAllNearbyEnemyT2ArtiUnits]) == nil) and iAvailableCombatUnitThreat > GetEnemyCombatThreatInAdjacentZones() * 0.9)) then
                                                     bMoveTowardsExperimental = true
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Shot is blocked so will mov towards the experimental') end
                                                 else
@@ -13018,7 +13033,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                 M28Orders.IssueTrackedAggressiveMove(oUnit, tTargetToMoveTowards, 6, false, 'ExpA'..iLandZone)
                                             end
                                         end
-                                    elseif oUnit[M28Air.refiTimeLastDropped] and oUnit[M28UnitInfo.refiIndirectRange] > 0 and GetGameTimeSeconds() - oUnit[M28Air.refiTimeLastDropped] <= 60 and oNearestEnemyStructureToMidpoint then
+                                    elseif oUnit[M28Air.refiTimeLastDropped] and (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 and GetGameTimeSeconds() - oUnit[M28Air.refiTimeLastDropped] <= 60 and oNearestEnemyStructureToMidpoint then
                                         SuicideUnitIntoEnemyStructure(oUnit)
                                     else
                                         if bSuicideUnitsNearAMex and M28Utilities.IsTableEmpty(tNearbyMexes) == false then
@@ -13037,7 +13052,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                 end
                                                 if oClosestMex then
                                                     --Have a mex that is close; if the closest distance is almost in our range then attack it; but dont attack if we arent in range of enemy units yet and narest enemy unit is further from our rally than we are
-                                                    if iClosestMex <= (oUnit[M28UnitInfo.refiCombatRange] + 3) then
+                                                    if iClosestMex <= ((oUnit[M28UnitInfo.refiCombatRange] or 0) + 3) then
                                                         bUnitIsSuicidingIntoMex = true
                                                     else
                                                         local bInRangeOfEnemy = M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], 4, iTeam, true, nil, nil, oUnit)
@@ -13063,7 +13078,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                                     end
                                                     if bUnitIsSuicidingIntoMex then
                                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will suicide unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' into oClosestMex='..oClosestMex.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestMex)) end
-                                                        if iClosestMex <= oUnit[M28UnitInfo.refiCombatRange] + 2 then
+                                                        if iClosestMex <= (oUnit[M28UnitInfo.refiCombatRange] or 0) + 2 then
                                                             bUnitIsSuicidingIntoMex = IssueLandTacticalMove(oUnit,oUnit:GetPosition(),2,'SuicMxAt',false,tFixedDFSpreadAvoidanceAreaTables,oClosestMex)
                                                         else
                                                             if not(IgnoreOrderDueToStuckUnit(oUnit)) then
@@ -13335,12 +13350,12 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     local tPriorityEnemyScoutTargets = {}
                     for iUnit, oUnit in tMMLForSynchronisation do
                         iDistThresholdFurtherAdjust = 0
-                        if oUnit[M28UnitInfo.refiIndirectRange] - iEnemyBestDFRange >= 40 and oUnit[M28UnitInfo.refiIndirectRange] >= 55 then iDistThresholdFurtherAdjust = math.max(8, 20 - iIndirectRunFigureSynchronisation)
-                        elseif iEnemyBestDFRange > 30 and oUnit[M28UnitInfo.refiIndirectRange] >= 55 then iDistThresholdFurtherAdjust = math.min(4, 20 - iIndirectRunFigureSynchronisation)
+                        if (oUnit[M28UnitInfo.refiIndirectRange] or 0) - iEnemyBestDFRange >= 40 and (oUnit[M28UnitInfo.refiIndirectRange] or 0) >= 55 then iDistThresholdFurtherAdjust = math.max(8, 20 - iIndirectRunFigureSynchronisation)
+                        elseif iEnemyBestDFRange > 30 and (oUnit[M28UnitInfo.refiIndirectRange] or 0) >= 55 then iDistThresholdFurtherAdjust = math.min(4, 20 - iIndirectRunFigureSynchronisation)
                         end
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is MML '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' at position '..repru(oUnit:GetPosition())..' close to enemy DF units='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], iIndirectRunFigureSynchronisation + iDistThresholdFurtherAdjust, iTeam, true, math.min(30, oUnit[M28UnitInfo.refiIndirectRange] - iIndirectRunFigureSynchronisation * 2, math.max(25, iEnemyBestDFRange + 5)), nil,                        oUnit))..'; iDistThresholdFurtherAdjust='..iDistThresholdFurtherAdjust..'; CloseToEnemy based on tSkirmisherDFENemies='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tSkirmisherDFEnemies, iIndirectRunFigureSynchronisation + iDistThresholdFurtherAdjust, iTeam, true, math.min(30, oUnit[M28UnitInfo.refiIndirectRange] - iIndirectRunFigureSynchronisation * 2, math.max(25, iEnemyBestDFRange + 5)), nil,                        oUnit))) end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is MML '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' at position '..repru(oUnit:GetPosition())..' close to enemy DF units='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tLZTeamData[M28Map.reftoNearestDFEnemies], iIndirectRunFigureSynchronisation + iDistThresholdFurtherAdjust, iTeam, true, math.min(30, (oUnit[M28UnitInfo.refiIndirectRange] or 0) - iIndirectRunFigureSynchronisation * 2, math.max(25, iEnemyBestDFRange + 5)), nil,                        oUnit))..'; iDistThresholdFurtherAdjust='..iDistThresholdFurtherAdjust..'; CloseToEnemy based on tSkirmisherDFENemies='..tostring(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tSkirmisherDFEnemies, iIndirectRunFigureSynchronisation + iDistThresholdFurtherAdjust, iTeam, true, math.min(30, (oUnit[M28UnitInfo.refiIndirectRange] or 0) - iIndirectRunFigureSynchronisation * 2, math.max(25, iEnemyBestDFRange + 5)), nil,                        oUnit))) end
                         --CloseToEnemyUnit(tStartPosition, tUnitsToCheck, iDistThreshold, iTeam, bIncludeEnemyDFRange, iAltThresholdToDFRange, oUnitIfConsideringAngleAndLastShot, oOptionalFriendlyUnitToRecordClosestEnemy, iOptionalDistThresholdForStructure, bIncludeEnemyAntiNavyRange)
-                        if not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tSkirmisherDFEnemies, iIndirectRunFigureSynchronisation + iDistThresholdFurtherAdjust, iTeam, true, math.min(30, oUnit[M28UnitInfo.refiIndirectRange] - iIndirectRunFigureSynchronisation * 2, math.max(25, iEnemyBestDFRange + 5)), nil, oUnit)) then
+                        if not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tSkirmisherDFEnemies, iIndirectRunFigureSynchronisation + iDistThresholdFurtherAdjust, iTeam, true, math.min(30, (oUnit[M28UnitInfo.refiIndirectRange] or 0) - iIndirectRunFigureSynchronisation * 2, math.max(25, iEnemyBestDFRange + 5)), nil, oUnit)) then
                             if M28Utilities.IsTableEmpty(tPriorityMMLTargets) then --redundancy - hopefully only scenario we get here is if there is 1 part-complete TMD/shield that is <30% complete
                                 M28Orders.IssueTrackedAggressiveMove(oUnit, (oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam] or oNearestEnemyToFriendlyBase:GetPosition()), math.max(15, (iIndirectDistanceInsideRangeThreshold or 15)), false, 'I2KAMve'..iLandZone)
                             else
@@ -13351,7 +13366,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                     if iCurTargetDist < iClosestPotentialTarget then
                                         iClosestPotentialTarget = iCurTargetDist
                                         oClosestPotentialTarget = oTarget
-                                        if iClosestPotentialTarget < oUnit[M28UnitInfo.refiIndirectRange] then break end
+                                        if iClosestPotentialTarget < (oUnit[M28UnitInfo.refiIndirectRange] or 0) then break end
                                     end
                                 end
                                 if not(oClosestPotentialTarget) and M28Utilities.IsTableEmpty(toAlreadyCoveredTargets) == false then
@@ -13360,7 +13375,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                         if iCurTargetDist < iClosestPotentialTarget then
                                             iClosestPotentialTarget = iCurTargetDist
                                             oClosestPotentialTarget = oTarget
-                                            if iClosestPotentialTarget < oUnit[M28UnitInfo.refiIndirectRange] then break end
+                                            if iClosestPotentialTarget < (oUnit[M28UnitInfo.refiIndirectRange] or 0) then break end
                                         end
                                     end
                                 end
@@ -13368,13 +13383,13 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                     M28Utilities.ErrorHandler('Somehow dont have a target for MML')
                                     M28Orders.IssueTrackedAggressiveMove(oUnit, oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], math.max(15, iIndirectDistanceInsideRangeThreshold), false, 'I2KAMve'..iLandZone)
                                 else
-                                    if iClosestPotentialTarget - iDistThresholdForInRange > oUnit[M28UnitInfo.refiIndirectRange] then
+                                    if iClosestPotentialTarget - iDistThresholdForInRange > (oUnit[M28UnitInfo.refiIndirectRange] or 0) then
                                         --Still a bit of distance until we are in range; attack move if we are far away, but do a normal move if we are almost in range
                                         --First check if another target (e.g. upgrading ACU) we should focus fire on first though, if it's significnatly closer than the nearest shield or TMD
                                         local oInRangeUpgradingACU
-                                        if M28Utilities.IsTableEmpty(toEnemyACUsNearZone) == false and iClosestPotentialTarget - 10 > oUnit[M28UnitInfo.refiIndirectRange] then
+                                        if M28Utilities.IsTableEmpty(toEnemyACUsNearZone) == false and iClosestPotentialTarget - 10 > (oUnit[M28UnitInfo.refiIndirectRange] or 0) then
                                             for iACU, oACU in toEnemyACUsNearZone do
-                                                if oACU:IsUnitState('Upgrading') and M28Utilities.GetDistanceBetweenPositions(oACU:GetPosition(), oUnit:GetPosition()) <= oUnit[M28UnitInfo.refiIndirectRange] then
+                                                if oACU:IsUnitState('Upgrading') and M28Utilities.GetDistanceBetweenPositions(oACU:GetPosition(), oUnit:GetPosition()) <= (oUnit[M28UnitInfo.refiIndirectRange] or 0) then
                                                     oInRangeUpgradingACU = oACU
                                                     break
                                                 end
@@ -13384,13 +13399,13 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                         if oInRangeUpgradingACU then
                                             M28Orders.IssueTrackedGroundAttack(oUnit, oInRangeUpgradingACU:GetPosition(), (oUnit[M28UnitInfo.refiIndirectAOE] or 0), false, 'MMLSchACU', false)
                                             table.insert(tMMLWithNearbyTargets, oUnit)
-                                        elseif iClosestPotentialTarget - 35 > oUnit[M28UnitInfo.refiIndirectRange] then
+                                        elseif iClosestPotentialTarget - 35 > (oUnit[M28UnitInfo.refiIndirectRange] or 0) then
                                             M28Orders.IssueTrackedAggressiveMove(oUnit, oClosestPotentialTarget:GetPosition(), (oUnit[M28UnitInfo.refiIndirectAOE] or 0), false, 'MMLSchAM'..iLandZone)
                                         else
                                             M28Orders.IssueTrackedMove(oUnit, oClosestPotentialTarget:GetPosition(), (oUnit[M28UnitInfo.refiIndirectAOE] or 0), false, 'MMLSchM'..iLandZone)
                                         end
                                     else
-                                        if oClosestPotentialTarget[M28UnitInfo.refbHaveSeenUnitByTeam][iTeam] or not(EntityCategoryContains((_m28Cat and _m28Cat[78] or _m28InitCat and _m28InitCat()[78] or (M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategoryStealthGenerator)), oClosestPotentialTarget.UnitId)) then
+                                        if (oClosestPotentialTarget[M28UnitInfo.refbHaveSeenUnitByTeam] and oClosestPotentialTarget[M28UnitInfo.refbHaveSeenUnitByTeam][iTeam]) or not(EntityCategoryContains((_m28Cat and _m28Cat[78] or _m28InitCat and _m28InitCat()[78] or (M28UnitInfo.refCategoryTMD + M28UnitInfo.refCategoryStealthGenerator)), oClosestPotentialTarget.UnitId)) then
                                             --Can attack the unit itself as either in range or almost in range
                                             M28Orders.IssueTrackedGroundAttack(oUnit, oClosestPotentialTarget:GetPosition(), (oUnit[M28UnitInfo.refiIndirectAOE] or 0), false, 'MMLSchGA', false)
                                         else
@@ -13421,7 +13436,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                             M28Orders.IssueTrackedAttack(oUnit, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck], false, 'MMLAtckNtR', false)
                         else
                             local bTemporaryKiting = false
-                            if oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] and M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), oUnit:GetPosition()) <= math.max(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] + 8, oUnit[M28UnitInfo.refiCombatRange] - 10) then
+                            if oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] and M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), oUnit:GetPosition()) <= math.max((oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] or 0) + 8, (oUnit[M28UnitInfo.refiCombatRange] or 0) - 10) then
                                 local tTemporaryRetreatLocation = M28Utilities.MoveInDirection(oUnit:GetPosition(), M28Utilities.GetAngleFromAToB(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), oUnit:GetPosition()), 8, true, false, M28Map.bIsCampaignMap)
                                 if tTemporaryRetreatLocation and NavUtils.GetLabel(M28Map.refPathingTypeLand, tTemporaryRetreatLocation) == tLZData[M28Map.subrefLZIslandRef] then
                                     bTemporaryKiting = true
@@ -13469,8 +13484,8 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                             local iMaxTimeUntilReady = -100000
                             local tiTimeUntilReadyToFire = {}
                             for iUnit, oUnit in tMMLWithNearbyTargetsLocal do
-                                iTimeUntilReadyToFire = oUnit[M28UnitInfo.refiTimeBetweenIFShots] - (GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or -100))
-                                if iTimeUntilReadyToFire <= math.min(-7, -oUnit[M28UnitInfo.refiTimeBetweenIFShots] - 1.5) then
+                                iTimeUntilReadyToFire = (oUnit[M28UnitInfo.refiTimeBetweenIFShots] or 0) - (GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or -100))
+                                if iTimeUntilReadyToFire <= math.min(-7, -(oUnit[M28UnitInfo.refiTimeBetweenIFShots] or 0) - 1.5) then
                                     iMMLNotFiredForAges = iMMLNotFiredForAges + 1
                                 elseif iTimeUntilReadyToFire >= 1.01 then
                                     iMMLReloading = iMMLReloading + 1
@@ -13573,8 +13588,8 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     if oEnemyToFocusOn then
                         local iCurAssignedThreat = 0
                         for iCurUnit = table.getn(tAvailableCombatUnits), 1, -1 do
-                            if tAvailableCombatUnits[iCurUnit][M28UnitInfo.refiUnitMassCost] <= iMaxThreatToAssign or ((tAvailableCombatUnits[iCurUnit][M28UnitInfo.refiDFRange] or 0) > 0 and (EntityCategoryContains((_m28Cat and _m28Cat[79] or _m28InitCat and _m28InitCat()[79] or (M28UnitInfo.refCategoryLandCombat - categories.EXPERIMENTAL)), tAvailableCombatUnits[iCurUnit].UnitId) and M28UnitInfo.GetUnitLifetimeCount(tAvailableCombatUnits[iCurUnit]) > 3)) then
-                                iCurAssignedThreat = iCurAssignedThreat + tAvailableCombatUnits[iCurUnit][M28UnitInfo.refiUnitMassCost]
+                            if (tAvailableCombatUnits[iCurUnit][M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(tAvailableCombatUnits[iCurUnit])) <= iMaxThreatToAssign or ((tAvailableCombatUnits[iCurUnit][M28UnitInfo.refiDFRange] or 0) > 0 and (EntityCategoryContains((_m28Cat and _m28Cat[79] or _m28InitCat and _m28InitCat()[79] or (M28UnitInfo.refCategoryLandCombat - categories.EXPERIMENTAL)), tAvailableCombatUnits[iCurUnit].UnitId) and M28UnitInfo.GetUnitLifetimeCount(tAvailableCombatUnits[iCurUnit]) > 3)) then
+                                iCurAssignedThreat = iCurAssignedThreat + (tAvailableCombatUnits[iCurUnit][M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(tAvailableCombatUnits[iCurUnit]))
                                 --Issue where ythotha stuck not firing at mex, dist away was 4, so do a dist of 8 to be safe
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': dist to oEnemyToFocusOn='..M28Utilities.GetDistanceBetweenPositions(tAvailableCombatUnits[iCurUnit]:GetPosition(),oEnemyToFocusOn:GetPosition())) end
                                 if M28Utilities.GetDistanceBetweenPositions(tAvailableCombatUnits[iCurUnit]:GetPosition(),oEnemyToFocusOn:GetPosition()) <= 8 and (not(tAvailableCombatUnits[iCurUnit][M28UnitInfo.refbLastShotBlocked]) or GetGameTimeSeconds() - (tAvailableCombatUnits[iCurUnit][M28UnitInfo.refiLastWeaponEvent] or 0) > math.max(2, (tAvailableCombatUnits[iCurUnit][M28UnitInfo.refiTimeBetweenDFShots] or 2))) then
@@ -13634,7 +13649,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     if bUpdateShorterRangeEnemies or tCurLZTeamData[M28Map.subrefLZThreatEnemyBestMobileDFRange] > iNearbyEnemyRangeThreshold or tCurLZTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange] > iNearbyEnemyRangeThreshold or tCurLZTeamData[M28Map.subrefLZThreatEnemyBestMobileIndirectRange] > iNearbyEnemyRangeThreshold then
                         for iUnit, oUnit in tCurLZTeamData[M28Map.subrefTEnemyUnits] do
                             if not(oUnit.Dead) then
-                                if oUnit[M28UnitInfo.refiCombatRange] >= iNearbyEnemyRangeThreshold then
+                                if (oUnit[M28UnitInfo.refiCombatRange] or 0) >= iNearbyEnemyRangeThreshold then
                                     table.insert(toEnemiesWithSimilarCombatRange, oUnit)
                                 elseif bUpdateShorterRangeEnemies and (oUnit[M28UnitInfo.refiCombatRange] or 0) >= 6 then
                                     table.insert(toShorterRangeEnemies, oUnit)
@@ -13668,13 +13683,13 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     --Experimental units who are in range of an enemy experimental unit - dont retreat
                     bContinue = true
                     if (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) >= 10000 then
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to check for manual attack target, oNearestEnemyToFriendlyBase='..(oNearestEnemyToFriendlyBase.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyToFriendlyBase) or 'nil')) end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to check for manual attack target, oNearestEnemyToFriendlyBase='..(oNearestEnemyToFriendlyBase and oNearestEnemyToFriendlyBase.UnitId or 'nil')..(oNearestEnemyToFriendlyBase and M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyToFriendlyBase) or '')) end
                         if not(oNearestEnemyToFriendlyBase) and ((tLZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil and next(tLZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil) then
                             oNearestEnemyToFriendlyBase = M28Utilities.GetNearestUnit(tLZTeamData[M28Map.reftoNearestDFEnemies], oUnit:GetPosition(), false, nil)
                         end
                         if oNearestEnemyToFriendlyBase then
                             local oTargetToManuallyAttack, bMoveNotManualAttack = GetManualAttackTargetIfWantManualAttack(oUnit)
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dealing with an experimental unit, will see if we want to do manual attack isntead of retreating, oTargetToManuallyAttack='..(oTargetToManuallyAttack.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oTargetToManuallyAttack) or 'nil')..'; Target combaty range='..(oTargetToManuallyAttack[M28UnitInfo.refiCombatRange] or 'nil')..'; Our combat range='..(oUnit[M28UnitInfo.refiCombatRange] or 'nil')) end
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dealing with an experimental unit, will see if we want to do manual attack isntead of retreating, oTargetToManuallyAttack='..(oTargetToManuallyAttack and oTargetToManuallyAttack.UnitId or 'nil')..(oTargetToManuallyAttack and M28UnitInfo.GetUnitLifetimeCount(oTargetToManuallyAttack) or '')..'; Target combaty range='..(oTargetToManuallyAttack and oTargetToManuallyAttack[M28UnitInfo.refiCombatRange] or 'nil')..'; Our combat range='..(oUnit[M28UnitInfo.refiCombatRange] or 'nil')) end
                             local bExperimentalRetreatOverrideAllowed = not(EntityCategoryContains(M28UnitInfo.refCategoryLandExperimental, oUnit.UnitId)) or M28UnitInfo.GetUnitHealthPercent(oUnit) >= 0.55
                             if bExperimentalRetreatOverrideAllowed and oTargetToManuallyAttack and (not(oUnit[M28UnitInfo.refbCanKite]) or (oTargetToManuallyAttack[M28UnitInfo.refiCombatRange] or 0) >= (oUnit[M28UnitInfo.refiCombatRange] or 0)) then
                                 bContinue = false
@@ -13687,7 +13702,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                         end
                     end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering relevance of longer ranged logic to attack nearest enemy instead of treating, unit combat range='..oUnit[M28UnitInfo.refiCombatRange]..'; Is oNearestEnemyToFriendlyBase nil='..tostring(oNearestEnemyToFriendlyBase == nil)..'; Time since last weapon event='..GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or 0)..'; Time between DF shots='..( oUnit[M28UnitInfo.refiTimeBetweenDFShots] or 'nil')..'; Time between IF shots='..(oUnit[M28UnitInfo.refiTimeBetweenIFShots] or 'nil')) end
-                    if oUnit[M28UnitInfo.refiCombatRange] > iLongRangeAlliedThreshold and bContinue and (not(oUnit[M28UnitInfo.refiLastWeaponEvent]) or ((oUnit[M28UnitInfo.refiDFRange] or 0) > iLongRangeAlliedThreshold and GetGameTimeSeconds() - oUnit[M28UnitInfo.refiLastWeaponEvent] >= oUnit[M28UnitInfo.refiTimeBetweenDFShots] * 0.7) or ((oUnit[M28UnitInfo.refiIndirectRange] or 0) > iLongRangeAlliedThreshold and GetGameTimeSeconds() - oUnit[M28UnitInfo.refiLastWeaponEvent] >= oUnit[M28UnitInfo.refiTimeBetweenIFShots] * 0.7)) then
+                    if (oUnit[M28UnitInfo.refiCombatRange] or 0) > iLongRangeAlliedThreshold and bContinue and (not(oUnit[M28UnitInfo.refiLastWeaponEvent]) or ((oUnit[M28UnitInfo.refiDFRange] or 0) > iLongRangeAlliedThreshold and GetGameTimeSeconds() - oUnit[M28UnitInfo.refiLastWeaponEvent] >= (oUnit[M28UnitInfo.refiTimeBetweenDFShots] or 0) * 0.7) or ((oUnit[M28UnitInfo.refiIndirectRange] or 0) > iLongRangeAlliedThreshold and GetGameTimeSeconds() - oUnit[M28UnitInfo.refiLastWeaponEvent] >= (oUnit[M28UnitInfo.refiTimeBetweenIFShots] or 0) * 0.7)) then
                         --Determine nearest enemy to friendly base if havent already
                         if not(oNearestEnemyToFriendlyBase) then
                             local iClosestDistToFriendlyBase = 1000
@@ -13721,7 +13736,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                             iDistUntilInRangeOfEnemyToConsiderAttacking = M28Utilities.GetDistanceBetweenPositions(oNearestEnemyToFriendlyBase:GetPosition(), oUnit:GetPosition())
 
                             if not(bHaveVisibilityOfEnemy) and M28Utilities.IsTableEmpty(toAdjacentEnemyMexes) == false then
-                                local iAdjustForMexDist = oUnit[M28UnitInfo.refiCombatRange] - oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] - 5
+                                local iAdjustForMexDist = (oUnit[M28UnitInfo.refiCombatRange] or 0) - (oNearestEnemyToFriendlyBase[M28UnitInfo.refiCombatRange] or 0) - 5
                                 for iMex, oMex in toAdjacentEnemyMexes do
                                     if M28Utilities.GetDistanceBetweenPositions(oMex:GetPosition(), oUnit:GetPosition()) + iAdjustForMexDist <= iDistUntilInRangeOfEnemyToConsiderAttacking then
                                         iAdjustForMexDist = 0
@@ -13733,14 +13748,14 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                             end
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bHaveVisibilityOfEnemy='..tostring(bHaveVisibilityOfEnemy or false)..'; oEnemyToConsiderOverride='..(oEnemyToConsiderOverride.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oEnemyToConsiderOverride) or 'nil')) end
                             if bHaveVisibilityOfEnemy then
-                                iDistUntilInRangeOfEnemyToConsiderAttacking = iDistUntilInRangeOfEnemyToConsiderAttacking - oUnit[M28UnitInfo.refiCombatRange]
+                                iDistUntilInRangeOfEnemyToConsiderAttacking = iDistUntilInRangeOfEnemyToConsiderAttacking - (oUnit[M28UnitInfo.refiCombatRange] or 0)
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iDistUntilInRangeOfEnemyToConsiderAttacking='..iDistUntilInRangeOfEnemyToConsiderAttacking) end
                                 if iDistUntilInRangeOfEnemyToConsiderAttacking > -3 then
                                     --We arent in range of an enemy that we outrange yet, so check who the closest enemy is, and if htey will get in range of us before we get in range of the enemy to consider attacking
                                     local iDistUntilInRangeOfGoodRangedEnemyWithMobileAdjustment = 1000
                                     if M28Utilities.IsTableEmpty(toEnemiesWithSimilarCombatRange) == false then
                                         for iEnemy, oEnemy in toEnemiesWithSimilarCombatRange do
-                                            iCurDistUntilEnemyInRange = M28Utilities.GetDistanceBetweenPositions(oEnemy:GetPosition(), oUnit:GetPosition()) - oEnemy[M28UnitInfo.refiCombatRange]
+                                            iCurDistUntilEnemyInRange = M28Utilities.GetDistanceBetweenPositions(oEnemy:GetPosition(), oUnit:GetPosition()) - (oEnemy[M28UnitInfo.refiCombatRange] or 0)
                                             if EntityCategoryContains(categories.MOBILE, oUnit.UnitId) then iCurDistUntilEnemyInRange = iCurDistUntilEnemyInRange - iMobileAdjust end
                                             if iCurDistUntilEnemyInRange < iDistUntilInRangeOfGoodRangedEnemyWithMobileAdjustment then
                                                 iDistUntilInRangeOfGoodRangedEnemyWithMobileAdjustment = iCurDistUntilEnemyInRange
@@ -13755,14 +13770,14 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                         if M28Utilities.IsTableEmpty(toShorterRangeEnemies) == false then
                                             for iEnemy, oEnemy in toShorterRangeEnemies do
                                                 iCurDist = M28Utilities.GetDistanceBetweenPositions(oEnemy:GetPosition(), oUnit:GetPosition())
-                                                iCurDistUntilEnemyInRange = iCurDist - oEnemy[M28UnitInfo.refiCombatRange]
+                                                iCurDistUntilEnemyInRange = iCurDist - (oEnemy[M28UnitInfo.refiCombatRange] or 0)
                                                 if iCurDistUntilEnemyInRange <= 12 then
                                                     bInRangeOfShorterRangedEnemy = true
                                                     break
-                                                elseif iCurDist - oUnit[M28UnitInfo.refiCombatRange] < iDistUntilInRangeOfEnemyToConsiderAttacking then
-                                                    if EntityCategoryContains(M28UnitInfo.refCategoryStructure, oEnemy.UnitId) or iCurDist - oUnit[M28UnitInfo.refiCombatRange] < iDistUntilInRangeOfEnemyToConsiderAttacking - 5 then
+                                                elseif iCurDist - (oUnit[M28UnitInfo.refiCombatRange] or 0) < iDistUntilInRangeOfEnemyToConsiderAttacking then
+                                                    if EntityCategoryContains(M28UnitInfo.refCategoryStructure, oEnemy.UnitId) or iCurDist - (oUnit[M28UnitInfo.refiCombatRange] or 0) < iDistUntilInRangeOfEnemyToConsiderAttacking - 5 then
                                                         oEnemyToConsiderOverride = oEnemy
-                                                        iDistUntilInRangeOfEnemyToConsiderAttacking = iCurDist - oUnit[M28UnitInfo.refiCombatRange]
+                                                        iDistUntilInRangeOfEnemyToConsiderAttacking = iCurDist - (oUnit[M28UnitInfo.refiCombatRange] or 0)
                                                     end
                                                 end
                                             end
@@ -13818,9 +13833,9 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
             local tDFUnits = {}
             local tIndirectUnits = {}
             for iUnit, oUnit in tAvailableCombatUnits do
-                if oUnit[M28UnitInfo.refiDFRange] > 0 then
+                if (oUnit[M28UnitInfo.refiDFRange] or 0) > 0 then
                     table.insert(tDFUnits, oUnit)
-                elseif oUnit[M28UnitInfo.refiIndirectRange] > 0 then
+                elseif (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 then
                     table.insert(tIndirectUnits, oUnit)
                 else
                     M28Utilities.ErrorHandler('Combat unit with no DF or indirect range')
@@ -13847,7 +13862,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                     local tOrderPosition = tLZTeamData[M28Map.refoNearestStructureInOtherPlateauIfNoEnemiesHere]:GetPosition()
                     for iUnit, oUnit in tIndirectUnits do
                         --Note - issue on maps like air wars - the range factors in height so if the target plateau is very far away it can lead to strange results
-                        if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tOrderPosition) > oUnit[M28UnitInfo.refiIndirectRange] - 1 then
+                        if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tOrderPosition) > (oUnit[M28UnitInfo.refiIndirectRange] or 0) - 1 then
                             M28Orders.IssueTrackedAggressiveMove(oUnit, tOrderPosition, 3, false, 'InPlBom', false)
                         else
                             M28Orders.IssueTrackedGroundAttack(oUnit, tOrderPosition, 3, false, 'InPlAGBm', false, tLZTeamData[M28Map.refoNearestStructureInOtherPlateauIfNoEnemiesHere])
@@ -14014,7 +14029,7 @@ function RetreatOtherUnits(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, tOt
         local iDefaultDistOverride
         if oNearestEnemyCombat then
             local iCurDist = M28Utilities.GetDistanceBetweenPositions(oNearestEnemyCombat:GetPosition(), oUnit:GetPosition())
-            if iCurDist <= oUnit[M28UnitInfo.refiCombatRange] and iCurDist >= math.max(10, (oUnit[M28UnitInfo.refiCombatRange] or 0) - 5) then
+            if iCurDist <= (oUnit[M28UnitInfo.refiCombatRange] or 0) and iCurDist >= math.max(10, (oUnit[M28UnitInfo.refiCombatRange] or 0) - 5) then
                 local iBackupDist = (oUnit:GetBlueprint().Physics.BackUpDistance or 0)
                 if iBackupDist > 3 then
                     local iAngleToNearestEnemy = M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), oNearestEnemyCombat:GetPosition())
@@ -14088,12 +14103,13 @@ function ShouldWaitForExperimentalAssault(aiBrain, tAttackers, oTarget, tEnemies
         end
     end
     for _, oUnit in tAttackers do IncludeAttacker(oUnit) end
-    if not(oLead) then return true, 0, iEnemyThreat end
+    if not(oLead) or not(iFirstArrival) then return true, 0, iEnemyThreat end
     -- Nearby reinforcements count only if they can join the first firing line.
     for _, oUnit in aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[81] or _m28InitCat and _m28InitCat()[81] or (categories.LAND * categories.MOBILE * categories.DIRECTFIRE
             - categories.ENGINEER - categories.COMMAND - categories.SCOUT)), oLead:GetPosition(), 100, 'Ally') do
         IncludeAttacker(oUnit)
     end
+    if not(iFirstArrival) then return true, 0, iEnemyThreat end
     local tReady = {}
     for _, tArrival in tArrivals do
         if tArrival.time <= iFirstArrival + 4 then table.insert(tReady, tArrival.unit) end
@@ -14731,7 +14747,7 @@ function ManageSpecificLandZone(aiBrain, iTeam, iPlateau, iLandZone)
 
         local iMobileShieldMassThreshold = 150 --When assigning mobile shields will also restrict further so e.g. seraphim mobile shields will have a higher threshold
         --QUIET has no shield overflow mechanic, so consider shielding weaker units.
-        if tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] >= 300 then iMobileShieldMassThreshold = 40 end --want to consider shielding t1 units in the zone if we potentially have a decent t1 force
+        if (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) >= 300 then iMobileShieldMassThreshold = 40 end --want to consider shielding t1 units in the zone if we potentially have a decent t1 force
         local iMobileShieldHigherMAAMassThreshold = 400 --for if we have MAA and enemy doesnt have much air threat
         local iMobileStealthMassThreshold = 200 --will get adjusted further
         local iMobileStealthHigherMassThreshold = 500 --i.e. wont stealth loyalists and titans
@@ -14830,7 +14846,7 @@ function ManageSpecificLandZone(aiBrain, iTeam, iPlateau, iLandZone)
                                 if oUnit[M28UnitInfo.refbScoutCombatOverride] then
                                     bIncludeUnit = true
                                     table.insert(tAvailableCombatUnits, oUnit)
-                                    if oUnit[M28UnitInfo.refiDFRange] > iOurBestDFRange then
+                                    if (oUnit[M28UnitInfo.refiDFRange] or 0) > iOurBestDFRange then
                                         iOurBestDFRange = oUnit[M28UnitInfo.refiDFRange]
                                     end
                                 else
@@ -14852,7 +14868,7 @@ function ManageSpecificLandZone(aiBrain, iTeam, iPlateau, iLandZone)
                                     table.insert(tSACUs, oUnit)
                                 end
                             end
-                        elseif EntityCategoryContains((_m28Cat and _m28Cat[92] or _m28InitCat and _m28InitCat()[92] or (M28UnitInfo.refCategoryMAA + M28UnitInfo.refCategoryMobileLand - categories.COMMAND)), oUnit.UnitId) or (oUnit[M28UnitInfo.refiCombatRange] > 0 and EntityCategoryContains((_m28Cat and _m28Cat[90] or _m28InitCat and _m28InitCat()[90] or (M28UnitInfo.refCategoryAmphibious * categories.MOBILE - categories.AIR)), oUnit.UnitId)) then
+                        elseif EntityCategoryContains((_m28Cat and _m28Cat[92] or _m28InitCat and _m28InitCat()[92] or (M28UnitInfo.refCategoryMAA + M28UnitInfo.refCategoryMobileLand - categories.COMMAND)), oUnit.UnitId) or ((oUnit[M28UnitInfo.refiCombatRange] or 0) > 0 and EntityCategoryContains((_m28Cat and _m28Cat[90] or _m28InitCat and _m28InitCat()[90] or (M28UnitInfo.refCategoryAmphibious * categories.MOBILE - categories.AIR)), oUnit.UnitId)) then
                             --Tanks, skirmishers, and indirect fire units - handled by main combat unit manager
                             bIncludeUnit = false
                             bLandZoneOrAdjHasUnitsWantingScout = true
@@ -14928,7 +14944,7 @@ function ManageSpecificLandZone(aiBrain, iTeam, iPlateau, iLandZone)
                                                     LOG(sFunctionRef..': refoClosestEnemyFromLastCloseToEnemyUnitCheck is not valid, oUnit[refoAssignedUnitToGuard]='..oUnit[refoAssignedUnitToGuard].UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit[refoAssignedUnitToGuard]))
                                                 end
                                             end
-                                            if (not(M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) or M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), oUnit:GetPosition()) - oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] >= 15) and EntityCategoryContains((_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (M28UnitInfo.refCategoryLandExperimental + categories.COMMAND)), oUnit[refoAssignedUnitToGuard].UnitId) then
+                                            if (not(M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) or M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), oUnit:GetPosition()) - (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] or 0) >= 15) and EntityCategoryContains((_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (M28UnitInfo.refCategoryLandExperimental + categories.COMMAND)), oUnit[refoAssignedUnitToGuard].UnitId) then
                                                 if not(tPreferredPositionToProtectFromBomber) then
                                                     --Move between fatboy/ACU and closest bomber
                                                     local iAngleToBomber = M28Utilities.GetAngleFromAToB(oUnit[refoAssignedUnitToGuard]:GetPosition(), oClosestEnemyT1ToT3Bomber:GetPosition())
@@ -14962,7 +14978,7 @@ function ManageSpecificLandZone(aiBrain, iTeam, iPlateau, iLandZone)
                                     --M28Orders.IssueTrackedGuard(oUnit, oUnit[refoAssignedUnitToGuard], false, 'SpecG', false)
                                 else
                                     --NOTE: If making changes to below line condition, then update simialr line in M28Team
-                                    if oUnit[M28UnitInfo.refiCombatRange] > 0 and not(EntityCategoryContains(M28UnitInfo.refCategoryMAA, oUnit.UnitId)) then table.insert(tLZTeamData[M28Map.subrefLZTAlliedCombatUnits], oUnit) end
+                                    if (oUnit[M28UnitInfo.refiCombatRange] or 0) > 0 and not(EntityCategoryContains(M28UnitInfo.refCategoryMAA, oUnit.UnitId)) then table.insert(tLZTeamData[M28Map.subrefLZTAlliedCombatUnits], oUnit) end
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering physical-zone combat unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; previous owner='..repru(oUnit[refiCurrentAssignmentPlateauAndLZ])..'; Unit mass cost='..(oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit))..'; iMobileShieldMassThreshold='..iMobileShieldMassThreshold) end
                                     local bExperimentalAirWithdrawal = EntityCategoryContains(M28UnitInfo.refCategoryLandExperimental, oUnit.UnitId) and ShouldWithdrawLandExperimentalFromAir(oUnit)
                                     local bPreservationRetreat = ShouldPreserveLandExperimental(oUnit) or bExperimentalAirWithdrawal
@@ -15016,8 +15032,8 @@ function ManageSpecificLandZone(aiBrain, iTeam, iPlateau, iLandZone)
                                             elseif ((oUnit[M28UnitInfo.refiDFRange] or 0) > 0 or (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0) then
                                                 table.insert(tAvailableCombatUnits, oUnit)
                                                 iAvailableCombatCount = iAvailableCombatCount + 1
-                                                if oUnit[M28UnitInfo.refiDFRange] > iOurBestDFRange and not(EntityCategoryContains(M28UnitInfo.refCategoryAbsolver, oUnit.UnitId)) then iOurBestDFRange = oUnit[M28UnitInfo.refiDFRange] end
-                                                if oUnit[M28UnitInfo.refiIndirectRange] > iOurBestIndirectRange then iOurBestIndirectRange = oUnit[M28UnitInfo.refiIndirectRange] end
+                                                if (oUnit[M28UnitInfo.refiDFRange] or 0) > iOurBestDFRange and not(EntityCategoryContains(M28UnitInfo.refCategoryAbsolver, oUnit.UnitId)) then iOurBestDFRange = (oUnit[M28UnitInfo.refiDFRange] or 0) end
+                                                if (oUnit[M28UnitInfo.refiIndirectRange] or 0) > iOurBestIndirectRange then iOurBestIndirectRange = (oUnit[M28UnitInfo.refiIndirectRange] or 0) end
                                                 bIncludeUnit = true
                                             end
                                             if bIncludeUnit then
@@ -15773,7 +15789,7 @@ function ManageAllLandZones(aiBrain, iTeam, bIgnoreMinorPlateaus, iCurMinorPlate
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelLand, sFunctionRef)
     local iLastRefreshCount = (tLZRefreshCountByTeam[iTeam] or 1)
     local iCurRefreshCount = 0
-    local iTicksToSpreadOver = iTicksPerLandCycle --Default is 10, i.e. 1 second
+    local iTicksToSpreadOver = math.max(1, iTicksPerLandCycle or 1) --Default is 10, i.e. 1 second
     local iRefreshThreshold = math.max(2, math.ceil(iLastRefreshCount * 0.95 / iTicksToSpreadOver))
     local iCurCycleRefreshCount = 0
     local iCurTicksWaited = 0
@@ -16200,7 +16216,7 @@ function RecordEnemyFirebase(iTeam, iPlateau, iLandZone)
                 tAltLZOrWZData = M28Map.tAllPlateaus[tPathingData[M28Map.subrefiPlateauOrPond]][M28Map.subrefPlateauLandZones][tPathingData[M28Map.subrefiLandOrWaterZoneRef]]
                 tAltLZOrWZTeamData = tAltLZOrWZData[M28Map.subrefLZTeamData][iTeam]
             end
-            if tAltLZOrWZData then
+            if tAltLZOrWZData and tAltLZOrWZTeamData then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iAltLZ='..tPathingData[M28Map.subrefiLandOrWaterZoneRef]..'; Dist from that LZ midpoint to the firebase LZ midpoint='..M28Utilities.GetDistanceBetweenPositions(tLZData[M28Map.subrefMidpoint], tAltLZOrWZData[M28Map.subrefMidpoint])..'; tPathingData[M28Map.subrefiDistance]='..tPathingData[M28Map.subrefiDistance]) end
                 --The LZ is potentially within range of this firebase so record against that LZ
                 if not(tAltLZOrWZTeamData[M28Map.subreftEnemyFirebasesInRange]) then tAltLZOrWZTeamData[M28Map.subreftEnemyFirebasesInRange] = {} end
@@ -16712,9 +16728,9 @@ function HaveScoutLurkAtZone(oScout, iPlateau, iZone, iTeam)
     local tEnemiesToRunFrom
     local tEnemiesToAttack
     local iCurDist, iClosestEnemyDist, oClosestEnemy, bGivenOrder
-    local iAttackThresholdDist = oScout[M28UnitInfo.refiCombatRange] + 5
+    local iAttackThresholdDist = (oScout[M28UnitInfo.refiCombatRange] or 0) + 5
     local iCheckForAirThresholdDist = iAttackThresholdDist + 10 --if enemy to attack further away than this then will consider cloaking instead of attacking
-    local iMinAttackDist = oScout[M28UnitInfo.refiCombatRange] - 10
+    local iMinAttackDist = (oScout[M28UnitInfo.refiCombatRange] or 0) - 10
     local aiBrain = oScout:GetAIBrain()
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to start main lurker loop, oScout='..oScout.UnitId..M28UnitInfo.GetUnitLifetimeCount(oScout)..' for P'..iPlateau..'Z'..iZone..' on taem '..iTeam) end
 
@@ -16771,7 +16787,7 @@ function HaveScoutLurkAtZone(oScout, iPlateau, iZone, iTeam)
                                         if M28Utilities.IsTableEmpty(tPotentiallyNearbyDFEnemies) == false then
                                             for iDFEnemy, oDFEnemy in tPotentiallyNearbyDFEnemies do
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dist between potential target enemy to attack and oDFEnemy '..oDFEnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oDFEnemy)..'='..M28Utilities.GetDistanceBetweenPositions(oDFEnemy:GetPosition(), oEnemy:GetPosition())..'; Enemy DF range='..oDFEnemy[M28UnitInfo.refiDFRange]) end
-                                                if M28Utilities.GetDistanceBetweenPositions(oDFEnemy:GetPosition(), oEnemy:GetPosition()) - oDFEnemy[M28UnitInfo.refiDFRange] <= 6 then
+                                                if M28Utilities.GetDistanceBetweenPositions(oDFEnemy:GetPosition(), oEnemy:GetPosition()) - (oDFEnemy[M28UnitInfo.refiDFRange] or 0) <= 6 then
                                                     bTargetNearDFEnemies = true
                                                     break
                                                 end
@@ -16806,7 +16822,7 @@ function HaveScoutLurkAtZone(oScout, iPlateau, iZone, iTeam)
                     local iDistUntilEnemyACUInRangeOfUs = 10000
                     if M28Conditions.IsTableOfUnitsStillValid(tEnemiesToRunFrom) then
                         for iUnit, oUnit in tEnemiesToRunFrom do
-                            iDistUntilEnemyACUInRangeOfUs = math.min(iDistUntilEnemyACUInRangeOfUs, M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oScout:GetPosition()) - oUnit[M28UnitInfo.refiCombatRange])
+                            iDistUntilEnemyACUInRangeOfUs = math.min(iDistUntilEnemyACUInRangeOfUs, M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oScout:GetPosition()) - (oUnit[M28UnitInfo.refiCombatRange] or 0))
                         end
                         --Want to run
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ACU in target zone or near it so want to run if we will be in range of it soon, iDistUntilEnemyACUInRangeOfUs='..iDistUntilEnemyACUInRangeOfUs) end
