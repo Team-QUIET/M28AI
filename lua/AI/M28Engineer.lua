@@ -2317,7 +2317,13 @@ function DrawBuildableLocations(tLZOrWZData, iSize)
     end
 end
 
+local _tStaticAARangeCache = {}
+
 function GetStaticAARange(sBlueprintToBuild)
+    if sBlueprintToBuild then
+        local iCached = _tStaticAARangeCache[sBlueprintToBuild]
+        if iCached then return iCached end
+    end
     local oBP = sBlueprintToBuild and __blueprints[string.lower(sBlueprintToBuild)]
     local iBestRange = 0
     if oBP and oBP.Weapon then
@@ -2327,10 +2333,12 @@ function GetStaticAARange(sBlueprintToBuild)
             end
         end
     end
-    if iBestRange > 0 then return iBestRange end
-    local iTech = sBlueprintToBuild and M28UnitInfo.GetBlueprintTechLevel(sBlueprintToBuild) or 1
-    if iTech >= 3 then return 60 elseif iTech == 2 then return 50 end
-    return 44
+    if iBestRange <= 0 then
+        local iTech = sBlueprintToBuild and M28UnitInfo.GetBlueprintTechLevel(sBlueprintToBuild) or 1
+        if iTech >= 3 then iBestRange = 60 elseif iTech == 2 then iBestRange = 50 else iBestRange = 44 end
+    end
+    if sBlueprintToBuild then _tStaticAARangeCache[sBlueprintToBuild] = iBestRange end
+    return iBestRange
 end
 
 function CollectFriendlyStaticAAPositions(iTeam, iPlateau, tLZData, tLZTeamData)
@@ -2429,33 +2437,36 @@ function GetStaticAABuildTargetLocation(oEngineer, sBlueprintToBuild, tLZData, t
     end
 
     local function NearestAADistAndPos(x, z)
-        local iBest = 100000
+        local iBestSq = 1e10
         local tNearest = nil
         for _, tAA in tExistingAA do
             local dx, dz = x - tAA[1], z - tAA[3]
-            local d = math.sqrt(dx * dx + dz * dz)
-            if d < iBest then iBest = d; tNearest = tAA end
+            local dSq = dx * dx + dz * dz
+            if dSq < iBestSq then iBestSq = dSq; tNearest = tAA end
         end
-        return iBest, tNearest
+        return math.sqrt(iBestSq), tNearest
     end
 
     -- Step 1: Cover the highest-value structure in this zone that lacks static AA coverage.
     local tBestUncovered
     local iBestScore = -100000
     for _, tAsset in tAssets do
-        local iCoverCount = 0
-        local iMinDist = 100000
+        local bCovered = false
+        local iMinDistSq = 1e10
+        local ax, az = tAsset.x, tAsset.z
         for _, tAA in tExistingAA do
-            local dx, dz = tAsset.x - tAA[1], tAsset.z - tAA[3]
-            local d = math.sqrt(dx * dx + dz * dz)
-            if d < iMinDist then iMinDist = d end
-            if d <= (tAA[4] or iAARange) * 0.9 then
-                iCoverCount = iCoverCount + 1
+            local dx, dz = ax - tAA[1], az - tAA[3]
+            local dSq = dx * dx + dz * dz
+            local iCoverR = (tAA[4] or iAARange) * 0.9
+            if dSq <= iCoverR * iCoverR then
+                bCovered = true
+                break
             end
+            if dSq < iMinDistSq then iMinDistSq = dSq end
         end
-        if iCoverCount == 0 then
-            local iScore = tAsset.w * 100 + math.min(iMinDist, 80)
-            if iScore > iBestScore or (iScore == iBestScore and tBestUncovered and (tAsset.x < tBestUncovered.x or (tAsset.x == tBestUncovered.x and tAsset.z < tBestUncovered.z))) then
+        if not(bCovered) then
+            local iScore = tAsset.w * 100 + math.min(math.sqrt(iMinDistSq), 80)
+            if iScore > iBestScore or (iScore == iBestScore and tBestUncovered and (ax < tBestUncovered.x or (ax == tBestUncovered.x and az < tBestUncovered.z))) then
                 iBestScore = iScore
                 tBestUncovered = tAsset
             end
@@ -15235,7 +15246,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
             if M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] >= 3 then iAACategory = (_m28Cat and _m28Cat[138] or _m28InitCat and _m28InitCat()[138] or (M28UnitInfo.refCategoryStructureAA - categories.TECH1)) end
             local tExistingFixedAA = EntityCategoryFilterDown(iAACategory, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             local bHaveFixedAA = false
-            if M28Utilities.IsTableEmpty(tExistingFixedAA) == false then
+            if tExistingFixedAA and tExistingFixedAA[1] then
                 for iUnit, oUnit in tExistingFixedAA do
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if we have fixed AA, considering unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Fraction complete='..oUnit:GetFractionComplete()..'; Is unit valid='..tostring(M28UnitInfo.IsUnitValid(oUnit))) end
                     if oUnit:GetFractionComplete() then bHaveFixedAA = true break end
@@ -17991,7 +18002,7 @@ function ConsiderCoreBaseLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau
                 if M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] >= 3 then iAACategory = (_m28Cat and _m28Cat[138] or _m28InitCat and _m28InitCat()[138] or (M28UnitInfo.refCategoryStructureAA - categories.TECH1)) end
                 local tExistingFixedAA = EntityCategoryFilterDown(iAACategory, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of fixed AA empty='..tostring(M28Utilities.IsTableEmpty(tExistingFixedAA))..'; Ally groundAA threat='..tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA]..'; Highest enemy air tech='..M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech]..'; Enemy air to ground threat='..tLZTeamData[M28Map.refiEnemyAirToGroundThreat]..'; Enemy AirAA threat='..tLZTeamData[M28Map.refiEnemyAirAAThreat]..'; iGroundAAThreatWanted='..iGroundAAThreatWanted..'; M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech]='..M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech]) end
-                if M28Utilities.IsTableEmpty(tExistingFixedAA) or tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] < iGroundAAThreatWanted then
+                if not(tExistingFixedAA and tExistingFixedAA[1]) or tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] < iGroundAAThreatWanted then
                     --Cap amount of SAMs if we dont have all T3 mexes in the zone and have low mass
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bHaveLowMass='..tostring(bHaveLowMass)..'; Is table of enemy air units empty='..tostring(((tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil))..'; Ally groundAA threat='..tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA]..'; Mex count by tech='..repru(tLZTeamData[M28Map.subrefMexCountByTech])..'; Team gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..'; Active brain count='..M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) end
                     if not(bHaveLowMass and ((tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil) and tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] >= 2000 and (tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][1]) > 0) then
@@ -19765,7 +19776,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
             if M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] >= 3 then iAACategory = (_m28Cat and _m28Cat[138] or _m28InitCat and _m28InitCat()[138] or (M28UnitInfo.refCategoryStructureAA - categories.TECH1)) end
             local tExistingFixedAA = EntityCategoryFilterDown(iAACategory, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
             local bHaveFixedAA = false
-            if M28Utilities.IsTableEmpty(tExistingFixedAA) == false then
+            if tExistingFixedAA and tExistingFixedAA[1] then
                 for iUnit, oUnit in tExistingFixedAA do
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if we have fixed AA, considering unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Fraction complete='..oUnit:GetFractionComplete()..'; Is unit valid='..tostring(M28UnitInfo.IsUnitValid(oUnit))) end
                     if oUnit:GetFractionComplete() then bHaveFixedAA = true break end
@@ -20533,7 +20544,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
         if iMinorSAMCoverage < iGroundAAWanted then
             local iAACategory = (_m28Cat and _m28Cat[138] or _m28InitCat and _m28InitCat()[138] or (M28UnitInfo.refCategoryStructureAA - categories.TECH1))
             local tExistingFixedAA = EntityCategoryFilterDown(iAACategory, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
-            if M28Utilities.IsTableEmpty(tExistingFixedAA) or iMinorSAMCoverage < iGroundAAWanted then
+            if not(tExistingFixedAA and tExistingFixedAA[1]) or iMinorSAMCoverage < iGroundAAWanted then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Coverage=' .. iMinorSAMCoverage .. '; iNearbyEnemyAirToGroundThreat=' .. iNearbyEnemyAirToGroundThreat .. '; iGroundAAWanted=' .. iGroundAAWanted) end
                 if not (bHaveLowMass and ((tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil) and iMinorSAMCoverage >= 1600 and (tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][1]) > 0) then
                     iBPWanted = tiBPByTech[M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech]]
