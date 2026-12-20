@@ -1496,7 +1496,7 @@ function RecordPriorityShields(iTeam, tLZTeamData)
                     local iCurShieldHealth, iMaxShieldHealth = M28UnitInfo.GetCurrentAndMaximumShield(oShield, true)
                     local bCoveringGameEnder = false
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Shield health='..iCurShieldHealth..'; Max health='..iMaxShieldHealth) end
-                    if iCurShieldHealth > 0 and (iMaxShieldHealth >= 13000 or (iCurShieldHealth / iMaxShieldHealth <= 0.8 or (bConsiderRecentlyDamagedShields and oShield[M28UnitInfo.refiTimeLastDamaged] and GetGameTimeSeconds() - (oShield[M28UnitInfo.refiTimeLastDamaged] or -100) <= 30))) then
+                    if iCurShieldHealth > 0 and iMaxShieldHealth > 0 and (iMaxShieldHealth >= 13000 or (iCurShieldHealth / iMaxShieldHealth <= 0.8 or (bConsiderRecentlyDamagedShields and oShield[M28UnitInfo.refiTimeLastDamaged] and GetGameTimeSeconds() - (oShield[M28UnitInfo.refiTimeLastDamaged] or -100) <= 30))) then
                         for iUnit, oUnit in oShield[reftoUnitsCoveredByShield] do
                             if not(oUnit == oShield) then
                                 if EntityCategoryContains(M28UnitInfo.refCategorySMD, oUnit.UnitId) and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyNukeLaunchers]) == false then
@@ -1518,7 +1518,7 @@ function RecordPriorityShields(iTeam, tLZTeamData)
                             end
                         end
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iTotalUnitMassCoverage='..iTotalUnitMassCoverage..'; bCoveringGameEnder='..tostring(bCoveringGameEnder)) end
-                        if iTotalUnitMassCoverage >= 25000 and (bCoveringGameEnder or (iCurShieldHealth / iMaxShieldHealth <= 0.8 or (bConsiderRecentlyDamagedShields and oShield[M28UnitInfo.refiTimeLastDamaged] and GetGameTimeSeconds() - (oShield[M28UnitInfo.refiTimeLastDamaged] or -100) <= 30))) then
+                        if iTotalUnitMassCoverage >= 25000 and (bCoveringGameEnder or (iMaxShieldHealth > 0 and iCurShieldHealth / iMaxShieldHealth <= 0.8) or (bConsiderRecentlyDamagedShields and oShield[M28UnitInfo.refiTimeLastDamaged] and GetGameTimeSeconds() - (oShield[M28UnitInfo.refiTimeLastDamaged] or -100) <= 30)) then
                             --Add as a priority shield
                             table.insert(tLZTeamData[M28Map.reftPriorityShieldsToAssist], oShield)
                             oShield[refbPriorityShield] = true
@@ -2089,6 +2089,8 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consider missile target. iMinRange='..(iMinRange or 'nil')..'; iAOE='..(iAOE or 'nil')..'; iDamage='..(iDamage or 'nil')..'; bSML='..tostring((bSML or false))..'; bTML='..tostring(bTML or false)..'; Is laucher valid='..tostring(M28UnitInfo.IsUnitValid(oLauncher))..'; Time='..GetGameTimeSeconds()) end
                     if M28UnitInfo.IsUnitValid(oLauncher) then
                         local bHaveBlockingSMD = false
+                        local iTimeSMDNeedsToHaveBeenBuiltFor
+                        local HaventRecentlyNukedLocation
                         if bTML then
                             --DEALING WITH TML---------------------------------------------------
                             --local tHighHealthTargets = {}
@@ -2309,7 +2311,7 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                             iBestTargetValue = 0
                             --Shortlist of locations we have recently nuked
                             local tRecentlyNuked = {}
-                            local iTimeSMDNeedsToHaveBeenBuiltFor = 200 + iTimeForSMDToBeConstructed --default, will adjust
+                            iTimeSMDNeedsToHaveBeenBuiltFor = 200 + iTimeForSMDToBeConstructed --default, will adjust
                             local iMissileSpeed
                             if oOptionalWeapon then iMissileSpeed = (__blueprints[oOptionalWeapon.Blueprint.ProjectileId].Physics.MaxSpeed or 40)
                             else iMissileSpeed = 40
@@ -2367,7 +2369,7 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
 
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tRecentlyNuked='..repru((tRecentlyNuked or {'nil'}))) end
 
-                            local function HaventRecentlyNukedLocation(tLocation )--, bIgnoreIfCoveredBySMD) --bIgnoreIfCoveredBySMD - removed from v46 (previously would set to true if want to ignore the fact that we have recenlty nuked the target if it is covered by SMD (i.e. if there is SMD then we likely want to overwhelm the target hence want to fire multiple nukes at the same location)
+                            HaventRecentlyNukedLocation = function(tLocation )--, bIgnoreIfCoveredBySMD) --bIgnoreIfCoveredBySMD - removed from v46 (previously would set to true if want to ignore the fact that we have recenlty nuked the target if it is covered by SMD (i.e. if there is SMD then we likely want to overwhelm the target hence want to fire multiple nukes at the same location)
 
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of recently nuked locations empty='..tostring(M28Utilities.IsTableEmpty(tRecentlyNuked))..'; tLocation='..repru(tLocation)) end
                                 if M28Utilities.IsTableEmpty(tRecentlyNuked) then return true
@@ -5311,9 +5313,11 @@ function MonitorSACUShieldsForCycling(tTableRef, iTeam, iLandZone, iTemplateRef)
                     end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will disable or discharge oShieldToDisable='..(oShieldToDisable.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oShieldToDisable) or 'nil')..'; Time since last discharge='..GetGameTimeSeconds() - (iTimeOfLastDischarge or 0)) end
                     if oShieldToDisable then
-                        local iShieldToDisableHealthPercent = oShieldToDisable.MyShield:GetHealth() / oShieldToDisable.MyShield:GetMaxHealth()
-                        local iMinTimeBetweenDischargesWanted = iLongestRechargeTime / (iCompletedShieldCount - 1)
-                        if oShieldToDisable.MyShield.GetHealth and iShieldToDisableHealthPercent < math.min(0.85, 0.65 + iCompletedShieldCount * 0.02) and (iShieldToDisableHealthPercent < 0.25 or not(iTimeOfLastDischarge) or GetGameTimeSeconds() - iTimeOfLastDischarge >= iMinTimeBetweenDischargesWanted or (iShieldToDisableHealthPercent < 0.5 and iCompletedShieldCount >= 0.4 and GetGameTimeSeconds() - iTimeOfLastDischarge >= iMinTimeBetweenDischargesWanted * 0.6)) then
+                        local bHasShieldHealth = oShieldToDisable.MyShield and oShieldToDisable.MyShield.GetHealth
+                        local iShieldMaxHealth = bHasShieldHealth and (oShieldToDisable.MyShield:GetMaxHealth() or 0) or 0
+                        local iShieldToDisableHealthPercent = (bHasShieldHealth and iShieldMaxHealth > 0) and (oShieldToDisable.MyShield:GetHealth() / iShieldMaxHealth) or 1
+                        local iMinTimeBetweenDischargesWanted = iLongestRechargeTime / math.max(1, iCompletedShieldCount - 1)
+                        if bHasShieldHealth and iShieldToDisableHealthPercent < math.min(0.85, 0.65 + iCompletedShieldCount * 0.02) and (iShieldToDisableHealthPercent < 0.25 or not(iTimeOfLastDischarge) or GetGameTimeSeconds() - (iTimeOfLastDischarge or 0) >= iMinTimeBetweenDischargesWanted or (iShieldToDisableHealthPercent < 0.5 and iCompletedShieldCount >= 0.4 and GetGameTimeSeconds() - (iTimeOfLastDischarge or 0) >= iMinTimeBetweenDischargesWanted * 0.6)) then
                             --Discharge instead of disabling
                             M28UnitInfo.DischargeShield(oShieldToDisable)
                             iTimeOfLastDischarge = GetGameTimeSeconds()

@@ -3674,7 +3674,7 @@ function GetLocationToMoveForConstruction(oUnit, tTargetLocation, sBlueprintID, 
             if M28Utilities.IsTableEmpty(tBlockingUnits) == false then
                 local tBlockingBuildings = EntityCategoryFilterDown(categories.STRUCTURE, tBlockingUnits)
                 for iBuilding, oBuilding in tBlockingBuildings do
-                    iBlockingSize = M28UnitInfo.GetBuildingSize(oBuilding.UnitId or oBuilding:GetBlueprint().BlueprintId) * 0.5
+                    local iBlockingSize = M28UnitInfo.GetBuildingSize(oBuilding.UnitId or oBuilding:GetBlueprint().BlueprintId) * 0.5
                     local tBuildingPosition = oBuilding:GetPosition()
                     if math.abs(tBuildingPosition[1] - tPotentialMoveLocation[1]) <= iBlockingSize and math.abs(tBuildingPosition[3] - tPotentialMoveLocation[3]) <= iBlockingSize then
                         if bDebugMessages == true then
@@ -8620,7 +8620,7 @@ function ActiveShieldMonitor(oUnitToProtect, tLZTeamData, iTeam)
                                     oLowestConstructedShieldHealth = oShield
                                     iLowestConstructedShieldHealth = iCurShield
                                 end
-                                if (iCurShield / iMaxShield) > iHighestConstructedShieldHealthPercent then
+                                if iMaxShield > 0 and (iCurShield / iMaxShield) > iHighestConstructedShieldHealthPercent then
                                     iHighestConstructedShieldHealthPercent = (iCurShield / iMaxShield)
                                     oHighestConstructedShieldHealth = oShield
                                 end
@@ -19246,6 +19246,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
 
     local iFactoriesWanted = 0
     local iExistingFactory
+    local bExistingFactoryIsComplete = false
     local function GetExistingFactoryNumber()
         if not(iExistingFactory) then
             iExistingFactory = 0
@@ -19266,7 +19267,6 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
             return iExistingFactory
         end
     end
-    local bExistingFactoryIsComplete = false
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to determine factories wanted, tLZTeamData[M28Map.subrefLZCoreExpansion]='..tostring(tLZTeamData[M28Map.subrefLZCoreExpansion] or false)..'; bAdjacentToCoreZone='..tostring(bAdjacentToCoreZone or false)..'; bHaveLowMass='..tostring(bHaveLowMass or false)..'; M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]) end
     if tLZTeamData[M28Map.subrefLZCoreExpansion] or tLZTeamData[M28Map.subrefLZFortify] then

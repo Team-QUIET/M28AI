@@ -3899,7 +3899,7 @@ function DoesACUWantToRun(iPlateau, iLandZone, tLZData, tLZTeamData, oACU)
 
                                             --Increase ACU factor in teamgame if have shield
                                             if not(M28Team.tTeamData[iTeam][M28Team.refbAssassinationOrSimilar]) and oACU[refiUpgradeCount] >= 3 and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] == 0 and M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] >= 2 and ((oACU.MyShield.GetHealth and iHealthPercent >= 0.98 and M28UnitInfo.GetUnitHealthAndShieldPercent(oACU) >= 0.9) or (oACU:GetMaxHealth() >= 26000 and iHealthPercent >= 0.9)) then
-                                                iACUFactor = iACUFactor + iACUFactor * 0.4 / iACUFactor
+                                                iACUFactor = iACUFactor + 0.4
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will be very aggressive due to ACU having shield or very high health') end
                                             end
 
@@ -6331,21 +6331,23 @@ function ConsiderRunningToNearestShield(oACU, tLZOrWZData, tLZOrWZTeamData, iTea
                         else
                             --Do we want to assist the shield if it isnt at full health?
                             local iShieldCurHealth, iShieldMaxHealth = M28UnitInfo.GetCurrentAndMaximumShield(oNearestShieldWithHealth, true)
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if we want ACU to assist the shield it is currently assigned to, shield health%='..iShieldCurHealth / iShieldMaxHealth) end
-                            if iShieldCurHealth / iShieldMaxHealth <= 0.85 then
-                                M28Orders.IssueTrackedGuard(oACU, oNearestShieldWithHealth, false, 'RetrAsSh', false)
-                                if not(oNearestShieldWithHealth[M28Building.reftArtiTemplateRefs]) and iShieldCurHealth / iShieldMaxHealth <= 0.8 then
-                                    --Add shield to table of priority shields to assist for engineers
-                                    local bAlreadyRecorded = false
-                                    if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.reftPriorityShieldsToAssist]) == false then
-                                        for iRecorded, oRecorded in tLZOrWZTeamData[M28Map.reftPriorityShieldsToAssist] do
-                                            if oRecorded == oNearestShieldWithHealth then bAlreadyRecorded = true break end
+                            if iShieldMaxHealth and iShieldMaxHealth > 0 then
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if we want ACU to assist the shield it is currently assigned to, shield health%='..iShieldCurHealth / iShieldMaxHealth) end
+                                if iShieldCurHealth / iShieldMaxHealth <= 0.85 then
+                                    M28Orders.IssueTrackedGuard(oACU, oNearestShieldWithHealth, false, 'RetrAsSh', false)
+                                    if not(oNearestShieldWithHealth[M28Building.reftArtiTemplateRefs]) and iShieldCurHealth / iShieldMaxHealth <= 0.8 then
+                                        --Add shield to table of priority shields to assist for engineers
+                                        local bAlreadyRecorded = false
+                                        if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.reftPriorityShieldsToAssist]) == false then
+                                            for iRecorded, oRecorded in tLZOrWZTeamData[M28Map.reftPriorityShieldsToAssist] do
+                                                if oRecorded == oNearestShieldWithHealth then bAlreadyRecorded = true break end
+                                            end
                                         end
-                                    end
-                                    if not(bAlreadyRecorded) then
-                                        if not(tLZOrWZTeamData[M28Map.reftPriorityShieldsToAssist]) then tLZOrWZTeamData[M28Map.reftPriorityShieldsToAssist] = {} end
-                                        table.insert(tLZOrWZTeamData[M28Map.reftPriorityShieldsToAssist], oNearestShieldWithHealth)
-                                        oNearestShieldWithHealth[M28Building.refbRemoveShieldFromPriorityTableWhenFullHealth] = true
+                                        if not(bAlreadyRecorded) then
+                                            if not(tLZOrWZTeamData[M28Map.reftPriorityShieldsToAssist]) then tLZOrWZTeamData[M28Map.reftPriorityShieldsToAssist] = {} end
+                                            table.insert(tLZOrWZTeamData[M28Map.reftPriorityShieldsToAssist], oNearestShieldWithHealth)
+                                            oNearestShieldWithHealth[M28Building.refbRemoveShieldFromPriorityTableWhenFullHealth] = true
+                                        end
                                     end
                                 end
                             end

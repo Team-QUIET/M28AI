@@ -4438,7 +4438,12 @@ function HaveEcoToSupportUpgrades(iM28Team)
                 else iNormalBrains = iNormalBrains + 1
                 end
             end
-            iBrainEcoModifier = (iTechBrains * 0.75 + iNormalBrains + iRushBrains * 2) / (iTechBrains + iRushBrains + iNormalBrains)
+            local iTotalEcoBrains = iTechBrains + iRushBrains + iNormalBrains
+            if iTotalEcoBrains > 0 then
+                iBrainEcoModifier = (iTechBrains * 0.75 + iNormalBrains + iRushBrains * 2) / iTotalEcoBrains
+            else
+                iBrainEcoModifier = 1
+            end
             iNetEnergyIncomeWanted = iNetEnergyIncomeWanted * iBrainEcoModifier
 
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have enough gross energy, iNetEnergyIncomeWanted='..iNetEnergyIncomeWanted..'; iBrainEcoModifier='..iBrainEcoModifier) end
@@ -4595,7 +4600,8 @@ function ConsiderNormalUpgrades(iM28Team)
             while HaveEcoToSupportUpgrades(iM28Team) do
                 iCycleCount = iCycleCount + 1
                 iMassUpgradesAtLoopStart = tTeamData[iM28Team][subrefiMassUpgradesStartedThisCycle] --so we can check we actually upgraded something
-                local bHitMexUpgradeStartCap = false
+                local _, bHitMexUpgradeStartCap = nil, false
+                local bFailedEcoToTryAlternatives = false
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We think we have enough eco to support another upgrade, will decide if we want a mex or a factory, iCycleCount='..iCycleCount) end
 
                 bLookForMexNotHQ = not(tTeamData[iM28Team][refbFocusOnT1Spam])
@@ -5985,8 +5991,9 @@ function ConsiderAddingUnitAsSnipeTarget(oUnit, iTeam)
     --Low health%:
     if M28UnitInfo.IsUnitValid(oUnit) then
         bIsUnderwater = M28UnitInfo.IsUnitUnderwater(oUnit)
-        local iCurHealth = oUnit:GetHealth() oUnit:GetMaxHealth()
+        local iCurHealth = oUnit:GetHealth()
         local iMaxHealth = oUnit:GetMaxHealth()
+        if not(iMaxHealth) or iMaxHealth <= 0 then return end
         local iHealthPercent = iCurHealth / iMaxHealth
         local iBaseHealthThreshold = 0.5
         if bIsUnderwater then iBaseHealthThreshold = 0.3 end
@@ -6150,7 +6157,7 @@ function ConsiderAddingUnitAsSnipeTarget(oUnit, iTeam)
                                         if M28UnitInfo.IsUnitValid(oShield) then
                                             iCurShield, iMaxShield = M28UnitInfo.GetCurrentAndMaximumShield(oShield, false)
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering shield '..oShield.UnitId..M28UnitInfo.GetUnitLifetimeCount(oShield)..'; iCurShield='..iCurShield..'; Dist to ACU='..M28Utilities.GetDistanceBetweenPositions(oShield:GetPosition(), oUnit:GetPosition())..'; Shield radius='..(oShield:GetBlueprint().Defense.Shield.ShieldSize or 10) * 0.5) end
-                                            if iCurShield >= 4000 or (iCurShield >= 2000 and iCurShield / iMaxShield >= 0.4) then
+                                            if iCurShield >= 4000 or (iCurShield >= 2000 and iMaxShield > 0 and iCurShield / iMaxShield >= 0.4) then
                                                 iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oShield:GetPosition())
                                                 if iCurDist <= iMaxDistanceToShield then
                                                     bAddAsSnipeTarget = false
@@ -6354,7 +6361,7 @@ function MonitorLeavingT1SpamMode(iTeam)
         while tTeamData[iTeam][refbFocusOnT1Spam] do --(allows us turning this off elsewhere, e.g. when we build enough T2 power that we can start reclaiming t1 power)
             WaitSeconds(1)
             --Various cases where we want to stop t1 spam:
-            if GetGameTimeSeconds() >= 480 or (tTeamData[iTeam][subrefiHighestEnemyAirTech] or 0) >= 3 or (tTeamData[iTeam][subrefiHighestEnemyGroundTech] or 0) >= 3 or (tTeamData[iTeam][subrefiHighestEnemyGroundTech] or 0) >= 3
+            if GetGameTimeSeconds() >= 480 or (tTeamData[iTeam][subrefiHighestEnemyAirTech] or 0) >= 3 or (tTeamData[iTeam][subrefiHighestEnemyGroundTech] or 0) >= 3
                     or (tTeamData[iTeam][refiEnemyAirToGroundThreat] or 0) >= 1000 or tTeamData[iTeam][subrefiTeamGrossMass] >= 20 or M28Utilities.IsTableEmpty(tTeamData[iTeam][reftoEnemyT2Arti]) == false
                     or tTeamData[iTeam][subrefiHighestFriendlyFactoryTech] >= 3 or tTeamData[iTeam][subrefiHighestFriendlyNavalFactoryTech] >= 2
                     or M28Utilities.IsTableEmpty(tTeamData[iTeam][reftoLongRangeEnemyDFUnits]) == false
@@ -6405,7 +6412,7 @@ function MonitorVulnerableFatboys(iTeam)
             for iCurFatboy = table.getn(tTeamData[iTeam][reftoVulnerableFatboys]), 1, -1 do
                 local oFatboy = tTeamData[iTeam][reftoVulnerableFatboys][iCurFatboy]
                 iCurShield, iMaxShield = M28UnitInfo.GetCurrentAndMaximumShield(oFatboy, true)
-                if (iCurShield >= 1500 and iCurShield / iMaxShield >= 0.6) or M28UnitInfo.IsUnitUnderwater(oFatboy) then
+                if (iCurShield >= 1500 and iMaxShield > 0 and iCurShield / iMaxShield >= 0.6) or M28UnitInfo.IsUnitUnderwater(oFatboy) then
                     table.remove(tTeamData[iTeam][reftoVulnerableFatboys], iCurFatboy)
                     if M28Utilities.IsTableEmpty(tTeamData[iTeam][reftoVulnerableFatboys]) then break end
                 end

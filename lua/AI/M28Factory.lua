@@ -2109,7 +2109,7 @@ function AdjustBlueprintForOverrides(aiBrain, oFactory, sBPIDToBuild, tLZTeamDat
                 elseif sBPIDToBuild == 'uel0303' and not(ScenarioInfo.Options.M28PrioritiseBPs == 2) then --Titan
                     if M28Team.tTeamData[aiBrain.M28Team][M28Team.refbEnemyHasPerciesOrBricks] or M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[21] or _m28InitCat and _m28InitCat()[21] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3))) >= 15 then
                         if oFactory:CanBuild('xel0305') then
-                            aiBrain[reftBlueprintPriorityOverride]['url0303'] = nil --Titan
+                            aiBrain[reftBlueprintPriorityOverride]['uel0303'] = nil --Titan
                             aiBrain[reftBlueprintPriorityOverride]['xel0305'] = 1 --Percival
                             sBPIDToBuild = 'xel0305'
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': want to build percival instead of titan') end
@@ -3171,10 +3171,14 @@ local function GetSupportLandFactoryMAAIntent(oFactory, iTeam, tContext)
             end
             if bNoAdjAirThreat and (iAdjMAAThreat >= 100 or iFactoryTechLevel >= 2) then
                 local iMaxMAARatioWanted = 0.3
-                local iAirAAThreatWanted = M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] * 1.3
-                local iAirAAThreatHave = M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat]
+                local iAirAAThreatWanted = (M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] or 0) * 1.3
+                local iAirAAThreatHave = M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] or 0
                 if iAirAAThreatHave < iAirAAThreatWanted then
-                    iMaxMAARatioWanted = math.min(1, iMaxMAARatioWanted * 3 * iAirAAThreatWanted / iAirAAThreatHave)
+                    if iAirAAThreatHave <= 0 then
+                        iMaxMAARatioWanted = 1
+                    else
+                        iMaxMAARatioWanted = math.min(1, iMaxMAARatioWanted * 3 * iAirAAThreatWanted / iAirAAThreatHave)
+                    end
                 end
                 if M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] >= 1000 then iMaxMAARatioWanted = iMaxMAARatioWanted * 1.5 end
                 if iAdjMAAThreat * iMaxMAARatioWanted > iAdjDFAndIFThreat then
