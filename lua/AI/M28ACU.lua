@@ -5379,7 +5379,29 @@ local function CanACUAdvanceToZone(oACU, iPlateau, tZoneData, tZoneTeamData)
     local bUnsupported, iScreen, iLocalEnemy = GetACUAdvanceSupport(oACU, nil, iPlateau, tZoneData, tZoneTeamData, tDestination)
     local iKnownEnemy = math.max(iLocalEnemy, tZoneTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)
     local iACUThreat = oACU[M28UnitInfo.refiDFMassThreatOverride] or M28UnitInfo.GetCombatThreatRating({oACU}, false, false)
-    return not(bUnsupported) and not(IsACUAdvanceUnsupported(iScreen, iKnownEnemy, iACUThreat, M28UnitInfo.GetUnitHealthPercent(oACU)))
+    local iHealth = M28UnitInfo.GetUnitHealthPercent(oACU)
+    if bUnsupported or IsACUAdvanceUnsupported(iScreen, iKnownEnemy, iACUThreat, iHealth) then return false end
+    local aiBrain = oACU:GetAIBrain()
+    local iTeam = aiBrain and aiBrain.M28Team
+    local tTeamData = iTeam and M28Team.tTeamData[iTeam]
+    local iModDist = tZoneTeamData[M28Map.refiModDistancePercent] or 0
+    if tTeamData and iModDist > 0.55 then
+        local iEnemyAirToGround = tTeamData[M28Team.refiEnemyAirToGroundThreat] or 0
+        local tAirData = aiBrain.M28AirSubteam and M28Team.tAirSubteamData[aiBrain.M28AirSubteam]
+        local iOurAirAA = (tAirData and tAirData[M28Team.subrefiOurAirAAThreat]) or 0
+        local iZoneAllyAA = tZoneTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0
+        if iEnemyAirToGround >= math.max(350, iOurAirAA * 1.5) and iZoneAllyAA < 150 then
+            return false
+        end
+        if iModDist > 0.62 and (oACU[refiUpgradeCount] or 0) == 0 then
+            local bPostT1 = (tTeamData[M28Team.subrefiHighestEnemyGroundTech] or 1) >= 2
+                or iEnemyAirToGround >= 200 or GetGameTimeSeconds() >= 480
+            if bPostT1 and (iHealth < 0.9 or iScreen < math.max(1200, iKnownEnemy * 2)) then
+                return false
+            end
+        end
+    end
+    return true
 end
 
 function MoveToOtherLandZone(iPlateau, tLZData, iLandZone, oACU)
