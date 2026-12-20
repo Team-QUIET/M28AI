@@ -4315,8 +4315,24 @@ function OnMissileImpactTerrain(self, target, position)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dist between target and unit target position='..M28Utilities.GetDistanceBetweenPositions(target, tLastOrder[M28Orders.subrefoOrderUnitTarget]:GetPosition())) end
                         if M28Utilities.GetDistanceBetweenPositions(target, tLastOrder[M28Orders.subrefoOrderUnitTarget]:GetPosition()) <= 5 then
                             tLastOrder[M28Orders.subrefoOrderUnitTarget][M28UnitInfo.refiMissileShotBlockedCount] = (tLastOrder[M28Orders.subrefoOrderUnitTarget][M28UnitInfo.refiMissileShotBlockedCount] or 0) + 1
-                            if not(self[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId]) then self[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId] = {} end
-                            self[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId][tLastOrder[M28Orders.subrefoOrderUnitTarget].EntityId] = (self[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId][tLastOrder[M28Orders.subrefoOrderUnitTarget].EntityId] or 0) + 1
+                            local tBlockedById = self[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId]
+                            if not(tBlockedById) then
+                                tBlockedById = {}
+                                self[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId] = tBlockedById
+                            end
+                            local sBlockedId = tLastOrder[M28Orders.subrefoOrderUnitTarget].EntityId
+                            if not(tBlockedById[sBlockedId]) then
+                                local iBlockedKeys = 0
+                                for _ in tBlockedById do
+                                    iBlockedKeys = iBlockedKeys + 1
+                                    if iBlockedKeys >= 64 then
+                                        tBlockedById = {}
+                                        self[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId] = tBlockedById
+                                        break
+                                    end
+                                end
+                            end
+                            tBlockedById[sBlockedId] = (tBlockedById[sBlockedId] or 0) + 1
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Increasing missile shot blocked count by 1, tLastOrder[M28Orders.subrefoOrderUnitTarget][M28UnitInfo.refiMissileShotBlockedCount]='..tLastOrder[M28Orders.subrefoOrderUnitTarget][M28UnitInfo.refiMissileShotBlockedCount]) end
                         end
                     end
@@ -4327,11 +4343,30 @@ function OnMissileImpactTerrain(self, target, position)
                 if (self[M28Building.refiLastTMLMassKills] or 0) == (self.VetExperience or self.Sync.totalMassKilled or 0) then
                     --Have we dealt damage via the ondamaged callback recently?
                     if not(self[M28UnitInfo.refiTimeOfLastUnblockedShot]) or GetGameTimeSeconds() - self[M28UnitInfo.refiTimeOfLastUnblockedShot] >= 1.5 then
-                        if not(self[M28Building.reftTerrainBlockedTargets]) then self[M28Building.reftTerrainBlockedTargets] = {} end
+                        local tBlockedTargets = self[M28Building.reftTerrainBlockedTargets]
+                        if not(tBlockedTargets) then
+                            tBlockedTargets = {}
+                            self[M28Building.reftTerrainBlockedTargets] = tBlockedTargets
+                        end
                         local tLastTarget = tLastOrder[M28Orders.subreftOrderPosition]
+                        local function AddBlockedPos(tPos)
+                            local iCount = table.getn(tBlockedTargets)
+                            for i = 1, iCount do
+                                local tExisting = tBlockedTargets[i]
+                                local dx = tExisting[1] - tPos[1]
+                                local dz = tExisting[3] - tPos[3]
+                                if dx * dx + dz * dz < 1 then
+                                    return
+                                end
+                            end
+                            if iCount >= 64 then
+                                table.remove(tBlockedTargets, 1)
+                            end
+                            table.insert(tBlockedTargets, {tPos[1], tPos[2], tPos[3]})
+                        end
 
-                        if M28Utilities.IsTableEmpty(tLastTarget) == false then table.insert(self[M28Building.reftTerrainBlockedTargets], {tLastTarget[1], tLastTarget[2], tLastTarget[3]}) end
-                        if M28Utilities.IsTableEmpty(tLastTarget) or M28Utilities.GetDistanceBetweenPositions(tLastTarget, target) >= 1 then table.insert(self[M28Building.reftTerrainBlockedTargets], {target[1], target[2], target[3]}) end
+                        if M28Utilities.IsTableEmpty(tLastTarget) == false then AddBlockedPos(tLastTarget) end
+                        if M28Utilities.IsTableEmpty(tLastTarget) or M28Utilities.GetDistanceBetweenPositions(tLastTarget, target) >= 1 then AddBlockedPos(target) end
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Added locations to blackist, repru of blacklist='..repru(self[M28Building.reftTerrainBlockedTargets])) end
                     end
                 end

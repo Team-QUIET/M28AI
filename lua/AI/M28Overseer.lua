@@ -1328,7 +1328,7 @@ function CheckForAlliedCampaignUnitsToShareAtGameStart(aiBrain)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code at time '..GetGameTimeSeconds()..'; M28Team.tTeamData[iTeam][M28Team.refbAlreadyCheckedForUnitsToShare]='..tostring(M28Team.tTeamData[iTeam][M28Team.refbAlreadyCheckedForUnitsToShare] or false)) end
     if not(M28Team.tTeamData[iTeam][M28Team.refbAlreadyCheckedForUnitsToShare]) then
         M28Team.tTeamData[iTeam][M28Team.refbAlreadyCheckedForUnitsToShare] = true
-        while ScenarioInfo.OpEnded do
+        while ScenarioInfo.OpEnded and M28Utilities.bM28AIInGame and not(aiBrain.M28IsDefeated) and not(aiBrain:IsDefeated()) do
             WaitSeconds(1)
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished waiting for ScenarioInfo.OpEnded to finish, time='..GetGameTimeSeconds()) end
@@ -2070,7 +2070,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
             tbSpecialCodeForMission[41] = true
             --Have had a change in factions, update all unit tables
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ScenarioInfo.OrderAlly='..tostring(ScenarioInfo.OrderAlly or false)..'; Time='..GetGameTimeSeconds()) end
-            ForkThread(UpdateAllRecordedUnitsFollowingTeamChange, ScenarioInfo.OrderAlly)
+            ForkThread(UpdateAllRecordedUnitsFollowingTeamChange, 'OrderAlly')
             --FA M6 - Fletcher changing sides
         elseif ScenarioInfo.M2P1.Active and ScenarioInfo.FletcherACU and not(tbSpecialCodeForMission[21]) then
             tbSpecialCodeForMission[21] = true
@@ -2142,7 +2142,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
         end
         --UEF M1 - Air fac upgrading breaks the mission
         if ScenarioInfo.AirFactory.UnitId and not(ScenarioInfo.AirFactory[M28UnitInfo.refbObjectiveUnit]) and ScenarioInfo.AirFactory:GetBlueprint().General.UpgradesTo and ScenarioInfo.AirFactory:GetAIBrain().M28AI then
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Flagging not to upgrade unit '..ScenarioInfo.AirFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(ScenarioInfo.AirFactory.UnitId)..' as it may be an objective unit') end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Flagging not to upgrade unit '..ScenarioInfo.AirFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(ScenarioInfo.AirFactory)..' as it may be an objective unit') end
             ScenarioInfo.AirFactory[M28UnitInfo.refbObjectiveUnit] = true
         end
     else
@@ -2155,9 +2155,18 @@ function UpdateAllRecordedUnitsFollowingTeamChange(tbOptionalVariableToBeTrue)
     local sFunctionRef = 'UpdateAllRecordedUnitsFollowingTeamChange'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
 
-    if not(tbOptionalVariableToBeTrue == nil) then
-        while not(tbOptionalVariableToBeTrue) do
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tbOptionalVariableToBeTrue is not nil but not true so will wait 1 tyick') end
+    if type(tbOptionalVariableToBeTrue) == 'string' then
+        local iWaitTicks = 0
+        while not(ScenarioInfo[tbOptionalVariableToBeTrue]) and M28Utilities.bM28AIInGame and iWaitTicks < 6000 do
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ScenarioInfo['..tbOptionalVariableToBeTrue..'] is not true so will wait 1 tick') end
+            iWaitTicks = iWaitTicks + 1
+            WaitTicks(1)
+        end
+    elseif type(tbOptionalVariableToBeTrue) == 'function' then
+        local iWaitTicks = 0
+        while not(tbOptionalVariableToBeTrue()) and M28Utilities.bM28AIInGame and iWaitTicks < 6000 do
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': optional wait predicate is not true so will wait 1 tick') end
+            iWaitTicks = iWaitTicks + 1
             WaitTicks(1)
         end
     end

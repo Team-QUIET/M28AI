@@ -1733,11 +1733,11 @@ function TurnAirUnitAndAttackTarget(oBomber, oTarget, bDontAdjustMicroFlag, bCon
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Turning off special micro3a') end
                     oBomber[M28UnitInfo.refiGameTimeToResetMicroActive] = GetGameTimeSeconds()
                 end
-                TurnAirUnitAndAttackTarget(oBomber, oTarget, bDontAdjustMicroFlag, bContinueAttackingUntilTargetDead)
+                return TurnAirUnitAndAttackTarget(oBomber, oTarget, bDontAdjustMicroFlag, bContinueAttackingUntilTargetDead)
                 --Hover-bomber - wait to see if we fire a bomb as soemtimes we fail to fire which can lead to us not firing for a long time
             elseif bContinueAttackUntilFiredBomb then
                 local iTimeOfOrder = GetGameTimeSeconds()
-                while M28UnitInfo.IsUnitValid(oBomber) and M28UnitInfo.IsUnitValid(oTarget) do
+                while M28UnitInfo.IsUnitValid(oBomber) and M28UnitInfo.IsUnitValid(oTarget) and (GetGameTimeSeconds() - iTimeOfOrder) < 15 do
                     if not(oBomber[M28UnitInfo.refiLastBombFired]) or oBomber[M28UnitInfo.refiLastBombFired] < iTimeOfOrder then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Not fired bomb yet so will wait for bomber to fire, unless we think we have gone passed the target, facing direction='..M28UnitInfo.GetUnitFacingAngle(oBomber)..'; Angle to target='..M28Utilities.GetAngleFromAToB(oBomber:GetPosition(), tGroundTarget)..'; Special micro flag='..tostring(oBomber[M28UnitInfo.refbSpecialMicroActive] or false)) end
                         if M28Utilities.GetAngleDifference(M28UnitInfo.GetUnitFacingAngle(oBomber), M28Utilities.GetAngleFromAToB(oBomber:GetPosition(), tGroundTarget)) >= 90 then
@@ -2191,7 +2191,7 @@ function MonitorEnemyNukeForIntel(oProjectile, iTeam)
             local iTickDelayBetweenChecks = 1
             if M28Land.iTicksPerLandCycle > 11 then iTickDelayBetweenChecks = math.max(1, math.floor(M28Land.iTicksPerLandCycle / 10)) end
             local bHaveIntel = false
-            while not(oProjectile:BeenDestroyed()) do
+            while not(oProjectile:BeenDestroyed()) and not(aiBrain.M28IsDefeated) and not(aiBrain:IsDefeated()) do
                 --Check if we have intel of this position (i.e. visual)
                 local tCurLZData, tCurLZTeamData = M28Map.GetLandOrWaterZoneData(oProjectile:GetPosition(), true, iTeam)
                 if bDebugMessages == true then
