@@ -797,15 +797,15 @@ GetLandObjectiveThreatSnapshot = function(aiBrain, iPlateau, iTeam)
     return tSnapshot
 end
 
-function GetLandObjectiveAvoidance(tUnits, iPlateau, iTeam, iOptionalForce)
+function GetLandObjectiveAvoidance(tUnits, iPlateau, iTeam, iOptionalForce, bKeepFixedDefenses)
     local iForce = iOptionalForce or M28UnitInfo.GetCombatThreatRating(tUnits)
     local tSnapshot = GetLandObjectiveThreatSnapshot(tUnits[1]:GetAIBrain(),iPlateau,iTeam)
     local iRatio = 1.35-GetLandStrategicAttackAdjustment(iTeam)
     -- Forces with the same per-zone admission get identical risks this tick; share
     -- the list, admitted set and spatial index (all read-only for callers).
-    local tAssault, tMobile, tKey = {}, {}, {iForce > 0 and 'f' or 'z'}
+    local tAssault, tMobile, tKey = {}, {}, {bKeepFixedDefenses and (iForce > 0 and 'k' or 'z') or (iForce > 0 and 'f' or 'z')}
     for iEntry, tZone in tSnapshot.zones do
-        tAssault[iEntry] = iForce > 0 and tZone.pd and iForce >= math.max(200,tZone.response*iRatio)
+        tAssault[iEntry] = not(bKeepFixedDefenses) and iForce > 0 and tZone.pd and iForce >= math.max(200,tZone.response*iRatio)
         -- Reinforcements must be able to reach a raided core base; the local fight takes over on contact.
         tMobile[iEntry] = not(tZone.home) and (iForce == 0 or tZone.mobile * iRatio > iForce)
         tKey[iEntry+1] = (tAssault[iEntry] and 'a' or '-')..(tMobile[iEntry] and 'm' or '-')
@@ -864,9 +864,67 @@ function GetLandObjectiveWaypoint(tGroup, oUnit)
     return tGroup.path[iPoint], iPoint
 end
 
+local function GetCombinedAlliedWaveForce(tUnits, iTeam, iTargetZone)
+    if not(tUnits) or table.getn(tUnits) == 0 then return 0, 0 end
+    local iOwnForce = M28UnitInfo.GetCombatThreatRating(tUnits)
+    local aiBrain = tUnits[1].GetAIBrain and tUnits[1]:GetAIBrain()
+    if not(aiBrain and aiBrain.GetUnitsAroundPoint) then return iOwnForce, 0 end
+    local iUnitCount = table.getn(tUnits)
+    local tSearchOrigin = tUnits[1]:GetPosition()
+    if iUnitCount > 1 then
+        local iSumX, iSumZ = 0, 0
+        for iIdx = 1, iUnitCount do
+            local p = tUnits[iIdx]:GetPosition()
+            iSumX = iSumX + p[1]
+            iSumZ = iSumZ + p[3]
+        end
+        tSearchOrigin = {iSumX / iUnitCount, tSearchOrigin[2], iSumZ / iUnitCount}
+    end
+    local iCategory = (_m28Cat and _m28Cat[1] or _m28InitCat and _m28InitCat()[1] or (categories.LAND*categories.MOBILE*(categories.DIRECTFIRE+categories.INDIRECTFIRE)
+        - categories.COMMAND - categories.EXPERIMENTAL - categories.ENGINEER - categories.SCOUT))
+    local fnUnitThreat = type(M28UnitInfo.GetUnitCombatThreat) == 'function' and M28UnitInfo.GetUnitCombatThreat
+    local iAllyForce = 0
+    local tAlliedTargetForce
+    for _, oAlly in aiBrain:GetUnitsAroundPoint(iCategory, tSearchOrigin, 85, 'Ally') or {} do
+        local oAllyBrain = oAlly.GetAIBrain and oAlly:GetAIBrain()
+        if oAllyBrain and oAllyBrain ~= aiBrain and oAllyBrain.M28Team == iTeam and M28UnitInfo.IsUnitValid(oAlly) then
+            local bCountAlly = false
+            local tAllyObj = oAlly.M28LandObjective
+            if tAllyObj then
+                if not(tAllyObj.cancelled) and tAllyObj.target then
+                    if iTargetZone then
+                        if tAllyObj.target == iTargetZone then bCountAlly = true end
+                    else
+                        local iAllyThreat = fnUnitThreat and fnUnitThreat(oAlly) or M28UnitInfo.GetCombatThreatRating({oAlly})
+                        tAlliedTargetForce = tAlliedTargetForce or {}
+                        tAlliedTargetForce[tAllyObj.target] = (tAlliedTargetForce[tAllyObj.target] or 0) + iAllyThreat
+                    end
+                end
+            else
+                if oAlly.M28LandAssemblyComplete ~= nil then
+                    bCountAlly = true
+                elseif oAlly.M28LandAssemblyRoute and not(oAlly.M28LandAssemblyRoute.cancelled)
+                        and oAlly.M28LandAssemblyRoute.path then
+                    local tMateEnd = oAlly.M28LandAssemblyRoute.path[table.getn(oAlly.M28LandAssemblyRoute.path)]
+                    if tMateEnd and M28Utilities.GetDistanceBetweenPositions(oAlly:GetPosition(), tMateEnd) <= 45 then
+                        bCountAlly = true
+                    end
+                elseif M28Utilities.GetDistanceBetweenPositions(oAlly:GetPosition(), tSearchOrigin) <= 55 then
+                    bCountAlly = true
+                end
+            end
+            if bCountAlly then
+                iAllyForce = iAllyForce + (fnUnitThreat and fnUnitThreat(oAlly) or M28UnitInfo.GetCombatThreatRating({oAlly}))
+            end
+        end
+    end
+    return iOwnForce + iAllyForce, iAllyForce, tAlliedTargetForce
+end
+
 function IsLandObjectiveRouteSafe(tGroup, tMembers)
     if table.getn(tMembers) == 0 then return false end
-    local tDefenses, _, tAdmitted, tAvoidanceCache = GetLandObjectiveAvoidance(tMembers,tGroup.plateau,tGroup.team)
+    local iCombinedForce = GetCombinedAlliedWaveForce(tMembers, tGroup.team, tGroup.target)
+    local tDefenses, _, tAdmitted, tAvoidanceCache = GetLandObjectiveAvoidance(tMembers, tGroup.plateau, tGroup.team, iCombinedForce)
     tGroup.admitted = tAdmitted
     local tDefenseIndex = GetLandObjectiveAvoidanceIndex(tAvoidanceCache)
     local tZones = M28Map.tAllPlateaus[tGroup.plateau][M28Map.subrefPlateauLandZones]
@@ -1058,45 +1116,15 @@ function GetLandZoneSideFactor(tZone, tData, tOwnBase)
     return iFactor * iFactor
 end
 
-function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious, tExcluded, tFailureCache, bNearbyOnly)
+function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious, tExcluded, tFailureCache, bNearbyOnly, iRequiredTarget)
     if table.getn(tUnits) == 0 then return nil end
     local tZones = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones]
     local tLayers = {}
     for _, oUnit in tUnits do tLayers[M28UnitInfo.GetUnitPathingType(oUnit)] = true end
-    -- Teammates' units that finished gathering beside this wave attack with it, so armies too small alone can
+    -- Teammates' units gathered beside this wave attack with it, so armies too small alone can
     -- still commit together; their own planner counts this wave the same way.
-    local iForce = M28UnitInfo.GetCombatThreatRating(tUnits)
     local aiBrain = tUnits[1]:GetAIBrain()
-    local iUnitCount = table.getn(tUnits)
-    local tSearchOrigin = tUnits[1]:GetPosition()
-    if iUnitCount > 1 then
-        local iSumX, iSumZ = 0, 0
-        for iIdx = 1, iUnitCount do
-            local p = tUnits[iIdx]:GetPosition()
-            iSumX = iSumX + p[1]
-            iSumZ = iSumZ + p[3]
-        end
-        tSearchOrigin = {iSumX / iUnitCount, tSearchOrigin[2], iSumZ / iUnitCount}
-    end
-    local iCategory = (_m28Cat and _m28Cat[1] or _m28InitCat and _m28InitCat()[1] or (categories.LAND*categories.MOBILE*(categories.DIRECTFIRE+categories.INDIRECTFIRE)
-        - categories.COMMAND - categories.EXPERIMENTAL - categories.ENGINEER - categories.SCOUT))
-    local fnUnitThreat = type(M28UnitInfo.GetUnitCombatThreat) == 'function' and M28UnitInfo.GetUnitCombatThreat
-    for _, oAlly in aiBrain:GetUnitsAroundPoint(iCategory, tSearchOrigin, 60, 'Ally') do
-        if not(oAlly.M28LandObjective) and oAlly:GetAIBrain() ~= aiBrain
-                and oAlly:GetAIBrain().M28Team == iTeam and M28UnitInfo.IsUnitValid(oAlly) then
-            local bMateReady = oAlly.M28LandAssemblyComplete ~= nil
-            if not(bMateReady) and oAlly.M28LandAssemblyRoute and not(oAlly.M28LandAssemblyRoute.cancelled)
-                    and oAlly.M28LandAssemblyRoute.path then
-                local tMateEnd = oAlly.M28LandAssemblyRoute.path[table.getn(oAlly.M28LandAssemblyRoute.path)]
-                if tMateEnd and M28Utilities.GetDistanceBetweenPositions(oAlly:GetPosition(), tMateEnd) <= 32 then
-                    bMateReady = true
-                end
-            end
-            if bMateReady then
-                iForce = iForce + (fnUnitThreat and fnUnitThreat(oAlly) or M28UnitInfo.GetCombatThreatRating({oAlly}))
-            end
-        end
-    end
+    local iForce, _, tAlliedTargetForce = GetCombinedAlliedWaveForce(tUnits, iTeam, iRequiredTarget or (tPrevious and tPrevious.target) or nil)
     local tDefenses, _, tAdmitted, tAvoidanceCache = GetLandObjectiveAvoidance(tUnits,iPlateau,iTeam,iForce)
     local tCommanderPlan,tCommanderZones = GetLandCommanderSupportPlan(tUnits,iPlateau,iSource,iTeam,tLayers,tDefenses,iForce,tPrevious,tExcluded)
     if tCommanderPlan then return tCommanderPlan end
@@ -1112,10 +1140,10 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
             bUrgentDefense = true
             -- Invading armies are usually avoided by the route search below, so record the invasion here. A larger
             -- invasion further toward a teammate's side also counts, so both armies gather against it.
-            -- Do not treat enemies standing on their own half of the map (mod > 0.55) with no friendly structures
-            -- in that zone as an invasion of our side, or armies cancel forward marches while both sides sit home.
-            local bThreatOnOurSide = (tData[M28Map.refiModDistancePercent] or 1) <= 0.55
-                or (tData[M28Map.subrefLZSValue] or 0) >= 120
+            -- Do not treat enemies standing on their own half of the map (mod > 0.50) without a substantial
+            -- friendly expansion in that zone as an invasion of our side, or armies cancel forward marches across open flanks.
+            local bThreatOnOurSide = (tData[M28Map.refiModDistancePercent] or 1) <= 0.50
+                or (tData[M28Map.subrefLZSValue] or 0) >= 500
                 or tData[M28Map.subrefLZbCoreBase]
                 or tData[M28Map.refbACUInTrouble]
             if bThreatOnOurSide and iPriority > 500 * GetLandZoneSideFactor(tZone,tData,tOwnBase) then
@@ -1154,7 +1182,7 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
         end
     end
     if bNearbyOnly then return nil end
-    if tFailureCache then
+    if tFailureCache and not(tAlliedTargetForce) then
         if ReuseLandObjectiveFailure(tFailureCache,tUnits,tLayers,tDefenses,iForce,iPlateau,iTeam) then return nil end
         tFailureCache.failed = false
     end
@@ -1249,7 +1277,11 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
         -- The same commander cap as the defence priority, or a raided base with its ACU never needs support.
         local iShortfall = math.max(0, iNeeded - M28Map.GetLandZoneDefendingThreat(tData, iPresent, iResponse) - iIncoming)
         local iRequired = math.max(iMinRequiredForce, iShortfall)
-        if iCurrent ~= iSource and not(tExcluded and tExcluded[iCurrent]) and iShortfall > 0
+        local iLocalEnemyMobile = (tData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
+        -- An approaching enemy on our half gives the core base defence priority for awareness,
+        -- but an empty core base must not pull frontline groups home while enemies are still far away.
+        local bEmptyApproachCore = tData[M28Map.subrefLZbCoreBase] and iBenefit == 0 and iLocalEnemyMobile == 0 and not(tData[M28Map.refbACUInTrouble])
+        if iCurrent ~= iSource and not(bEmptyApproachCore) and (not(iRequiredTarget) or iCurrent == iRequiredTarget) and not(tExcluded and tExcluded[iCurrent]) and iShortfall > 0
                 and not(tCommanderZones and tCommanderZones[iCurrent])
                 and (iBenefit > 0 or iDefense > 0)
                 -- While our side is invaded, only our side's objectives or defence anywhere.
@@ -1257,8 +1289,7 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
                 -- Army groups are planned a few units at a time; any of them may reinforce a raided core base,
                 -- and incoming reinforcements lower its defence value until the raid is covered. An army still
                 -- approaching is met by the gathered wave instead, not by groups waiting at home.
-                and (iForce >= iRequired or iDefense > 0 and tData[M28Map.subrefLZbCoreBase]
-                    and (tData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0) > 0) then
+                and (iForce >= iRequired or iDefense > 0 and tData[M28Map.subrefLZbCoreBase] and iLocalEnemyMobile > 0) then
             local iScore = (iBenefit / (1 + iResponse / math.max(1,iForce)) / iSide + iDefense * 3) / (1 + iCost / 300)
             if tPrevious and tPrevious.target == iCurrent then iScore = iScore * 1.25 end
             if not(tBest) or iScore > tBest.score or iScore == tBest.score and iCurrent < tBest.target then
@@ -1270,7 +1301,7 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
         -- Keep a coherent forward march as the fallback to specific objectives.
         -- Progress stops at the enemy base line, or marches head for the corners behind enemy bases.
         local iProgress = math.min(1, tData[M28Map.refiModDistancePercent] or 0)-iSourceForward
-        if iProgress > 0.01 and not(tExcluded and tExcluded[iCurrent]) and not(tCommanderZones and tCommanderZones[iCurrent]) then
+        if iProgress > 0.01 and (not(iRequiredTarget) or iCurrent == iRequiredTarget) and not(tExcluded and tExcluded[iCurrent]) and not(tCommanderZones and tCommanderZones[iCurrent]) then
             -- Friendly units along the route or on their way lower the score, so marching groups spread over
             -- the map instead of every group taking the same best route.
             local iScore = iProgress/(1+iCost/300)/(1+tRouteFriendly[iCurrent]/math.max(1,iForce))/iSide
@@ -1335,6 +1366,20 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
                 table.insert(tBest.path,tPoint)
                 table.insert(tBest.pathZones,tReverse[iEdge].zone)
             end
+        end
+    end
+    if not(tBest) and not(iRequiredTarget) and tAlliedTargetForce then
+        -- If nearby teammates already launched a wave onto a specific target zone, test joining that
+        -- exact target with combined force so teammates do not deadlock out of phase in DFGather.
+        local iBestJoinTarget, iBestJoinForce
+        for iJoinZone, iJoinForce in tAlliedTargetForce do
+            if tZones[iJoinZone] and not(tExcluded and tExcluded[iJoinZone])
+                    and (not(iBestJoinForce) or iJoinForce > iBestJoinForce or (iJoinForce == iBestJoinForce and iJoinZone < iBestJoinTarget)) then
+                iBestJoinTarget, iBestJoinForce = iJoinZone, iJoinForce
+            end
+        end
+        if iBestJoinTarget then
+            tBest = SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious, tExcluded, nil, bNearbyOnly, iBestJoinTarget)
         end
     end
     if tFailureCache then
@@ -1782,7 +1827,8 @@ function GetLandObjectiveAssignments(tUnits, iPlateau, iSource, iTeam)
                 tTried[oAlly] = true
             end
         end
-        local _, _, tAdmission = GetLandObjectiveAvoidance(tCoherent,iPlateau,iTeam)
+        local iCoherentCombinedForce = GetCombinedAlliedWaveForce(tCoherent, iTeam, nil)
+        local _, _, tAdmission = GetLandObjectiveAvoidance(tCoherent, iPlateau, iTeam, iCoherentCombinedForce)
         for i=table.getn(tCoherent),1,-1 do
             local oMember = tCoherent[i]
             local tZone = (oMember[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam] or {})[iTeam]
@@ -1823,9 +1869,10 @@ function GetLandObjectiveAssignments(tUnits, iPlateau, iSource, iTeam)
                 else table.insert(tRemaining,oUnit) end
             end
         end
-        -- Admission and issued movement use the selected wave, not troops
-        -- assigned elsewhere or a stronger cohort before splitting.
-        local tDefenses, _, tAdmitted = GetLandObjectiveAvoidance(tSelected,iPlateau,iTeam)
+        -- Admission and issued movement use the selected wave plus nearby ready/co-targeted
+        -- teammates, matching SelectLandSupportObjective so team waves do not self-cancel.
+        local iSelectedCombinedForce = GetCombinedAlliedWaveForce(tSelected, iTeam, tPlan.target)
+        local tDefenses, _, tAdmitted = GetLandObjectiveAvoidance(tSelected, iPlateau, iTeam, iSelectedCombinedForce)
         tPlan.defenses, tPlan.admitted = tDefenses, tAdmitted
         for _,oEnemy in tZones[tPlan.target][M28Map.subrefLZTeamData][iTeam][M28Map.subrefTEnemyUnits] or {} do
             if tAdmitted and tAdmitted[oEnemy] then tPlan.assault=true break end
@@ -2055,28 +2102,39 @@ function GetLandForwardAssembly(tUnits, iPlateau, iSource, iTeam, tDefenses, tDe
                 and (not(tPrevious) or tPrevious.target~=iSource or tSource[M28Map.refbACUInTrouble]) then return nil end
     local tLayers = {}
     for _,oUnit in tUnits do tLayers[M28UnitInfo.GetUnitPathingType(oUnit)] = true end
-    -- Gathering does not count a dispersed army as already fighting together.
+    local iForce = M28UnitInfo.GetCombatThreatRating(tUnits)
+    -- Keep fixed defenses strictly avoided while gathering, but ignore trivial stray mobile raiders
+    -- far weaker than this physical cohort so one scout/tank cannot push a large rally 80u back.
     if not(tDefenses) then
-        local tFreshDefenses, _, _, tAvoidanceCache = GetLandObjectiveAvoidance(tUnits,iPlateau,iTeam,0)
+        local tFreshDefenses, _, _, tAvoidanceCache = GetLandObjectiveAvoidance(tUnits,iPlateau,iTeam,math.floor(iForce*0.5),true)
         tDefenses, tDefenseIndex = tFreshDefenses, GetLandObjectiveAvoidanceIndex(tAvoidanceCache)
     end
+    local aiBrain = tUnits[1]:GetAIBrain()
     if tPrevious and tPrevious.plateau==iPlateau and UpdateLandObjectiveProgress(tPrevious) then
         local bSafe, iFirst = true, table.getn(tPrevious.path)+1
-        for sLayer,_ in tLayers do if not(tPrevious.layers[sLayer]) then bSafe=false end end
-        for _,oUnit in tUnits do
-            local tPoint,iPoint = GetLandObjectiveWaypoint(tPrevious,oUnit)
-            iFirst = math.min(iFirst,iPoint)
-            tPoint = tPoint or tPrevious.path[table.getn(tPrevious.path)]
-            if not(IsLandEdgeSegmentSafe(oUnit:GetPosition(),tPoint,tDefenses,10,tDefenseIndex)) then bSafe=false end
+        local tPrevFront = tPrevious.front
+        if tPrevFront and tPrevFront.enemy then
+            local tPrevKnown = M28UnitInfo.IsUnitValid(tPrevFront.enemy)
+                and M28Intel.GetKnownThreatPosition(aiBrain, tPrevFront.enemy)
+            if not(tPrevKnown) or M28Utilities.GetDistanceBetweenPositions(tPrevKnown, tPrevFront.position) > 25 then
+                bSafe = false
+            end
         end
-        for i=iFirst+1,table.getn(tPrevious.path) do
-            if not(IsLandEdgeSegmentSafe(tPrevious.path[i-1],tPrevious.path[i],tDefenses,10,tDefenseIndex)) then bSafe=false end
+        if bSafe then
+            for sLayer,_ in tLayers do if not(tPrevious.layers[sLayer]) then bSafe=false end end
+            for _,oUnit in tUnits do
+                local tPoint,iPoint = GetLandObjectiveWaypoint(tPrevious,oUnit)
+                iFirst = math.min(iFirst,iPoint)
+                tPoint = tPoint or tPrevious.path[table.getn(tPrevious.path)]
+                if not(IsLandEdgeSegmentSafe(oUnit:GetPosition(),tPoint,tDefenses,10,tDefenseIndex)) then bSafe=false end
+            end
+            for i=iFirst+1,table.getn(tPrevious.path) do
+                if not(IsLandEdgeSegmentSafe(tPrevious.path[i-1],tPrevious.path[i],tDefenses,10,tDefenseIndex)) then bSafe=false end
+            end
         end
         if bSafe then return tPrevious end
     end
     local tOrigin = tUnits[1]:GetPosition()
-    local aiBrain = tUnits[1]:GetAIBrain()
-    local iForce = M28UnitInfo.GetCombatThreatRating(tUnits)
     local iForward = tSource[M28Map.refiModDistancePercent] or 0
     local tOwnBase = M28Map.GetPlayerStartPosition(aiBrain)
     local tCandidates = {}
@@ -2119,31 +2177,54 @@ function GetLandForwardAssembly(tUnits, iPlateau, iSource, iTeam, tDefenses, tDe
                         iScore = iScore / (1 + iExcessFriendly / math.max(400, iForce))
                     end
                 end
-                -- Against a real invasion of our side/structures every cohort rallies at the threatened base;
-                -- minor defense scores or enemy-side zones rally forward so advancing waves do not ping-pong home.
-                local bInvasionRally = iDefense > 500
-                    and ((tData[M28Map.refiModDistancePercent] or 1) <= 0.55
-                        or (tData[M28Map.subrefLZSValue] or 0) >= 120
-                        or tData[M28Map.subrefLZbCoreBase]
-                        or tData[M28Map.refbACUInTrouble])
-                local tRally = bInvasionRally and tData[M28Map.reftClosestFriendlyBase] or tGoal
-                if iScore > 0 then table.insert(tCandidates,{zone=iZone,data=tData,position=tGoal,rally=tRally,enemy=oFrontEnemy,score=iScore}) end
+                -- Only pull all the way back to reftClosestFriendlyBase when a core base, nearby ACU-in-trouble,
+                -- major nearby base (>=2000M within 180u), or immediate doorstep (mod<=0.22 within 160u) is invaded.
+                -- Mid-map and forward-expansion defense rallies forward against tGoal so armies hold contested ground
+                -- outside enemy fire instead of surrendering 300-400u back to spawn.
+                local tBase = tData[M28Map.reftClosestFriendlyBase]
+                local iDistToBase = tBase and M28Utilities.GetDistanceBetweenPositions(tGoal, tBase) or 9999
+                local bBaseRally = iDefense > 500 and tBase ~= nil
+                    and (tData[M28Map.subrefLZbCoreBase]
+                        or (tData[M28Map.refbACUInTrouble] and iDistToBase <= 180)
+                        or ((tData[M28Map.subrefLZSValue] or 0) >= 2000 and iDistToBase <= 180)
+                        or ((tData[M28Map.refiModDistancePercent] or 1) <= 0.22 and iDistToBase <= 160))
+                local tRally = bBaseRally and tBase or tGoal
+                if iScore > 0 then table.insert(tCandidates,{zone=iZone,data=tData,position=tGoal,rally=tRally,baseRally=bBaseRally,enemy=oFrontEnemy,score=iScore}) end
             end
         end
     end
     table.sort(tCandidates,function(a,b) return a.score>b.score or a.score==b.score and a.zone<b.zone end)
+    local iNow = GetGameTimeSeconds()
     for _,tCandidate in tCandidates do
         local tShared = tCandidate.data.M28ForwardAssembly
+        local bSharedFresh = tShared and iNow < tShared.untilTime
+            and (tShared.baseRally == true) == (tCandidate.baseRally == true)
+            and (not(tShared.rally) or M28Utilities.GetDistanceBetweenPositions(tShared.rally, tCandidate.rally) <= 25)
         local tPath
-        if tShared and GetGameTimeSeconds()<tShared.untilTime
-                and M28Utilities.GetDistanceBetweenPositions(tOrigin,tShared.position)>18 then
-            tPath = GetLandObjectiveEdge(tOrigin,tShared.position,tLayers,tDefenses,nil,20,tDefenseIndex)
+        if bSharedFresh and M28Utilities.GetDistanceBetweenPositions(tOrigin,tShared.position)>18 then
+            local iOriginToRally = M28Utilities.GetDistanceBetweenPositions(tOrigin, tCandidate.rally)
+            local iSharedToRally = M28Utilities.GetDistanceBetweenPositions(tShared.position, tCandidate.rally)
+            -- Never pull an already-forward cohort backward to a rear shared rally point.
+            if tCandidate.baseRally or iSharedToRally <= iOriginToRally + 20 then
+                tPath = GetLandObjectiveEdge(tOrigin,tShared.position,tLayers,tDefenses,nil,20,tDefenseIndex)
+            end
         end
         if not(tPath) then
             tPath = GetLandAssemblyPath(tOrigin,tCandidate.rally,tLayers,tDefenses,tDefenseIndex)
             if tPath then
                 local p = tPath[table.getn(tPath)]
-                tCandidate.data.M28ForwardAssembly = {position={p[1],p[2],p[3]},untilTime=GetGameTimeSeconds()+90}
+                local bReplaceShared = not(bSharedFresh) or tCandidate.baseRally
+                    or not(IsLandEdgeSegmentSafe(tShared.position, tShared.position, tDefenses, 10, tDefenseIndex))
+                    or M28Utilities.GetDistanceBetweenPositions(p, tCandidate.rally)
+                        < M28Utilities.GetDistanceBetweenPositions(tShared.position, tCandidate.rally) - 10
+                if bReplaceShared then
+                    tCandidate.data.M28ForwardAssembly = {
+                        position = {p[1], p[2], p[3]},
+                        rally = {tCandidate.rally[1], tCandidate.rally[2], tCandidate.rally[3]},
+                        baseRally = tCandidate.baseRally and true or false,
+                        untilTime = iNow + 25,
+                    }
+                end
             end
         end
         if tPath then
@@ -2188,11 +2269,6 @@ function IssueLandForwardGathering(tUnits, iPlateau, iLandZone, iTeam, tSpreadAv
             table.insert(tWaiting,oUnit)
         end
     end
-    local tAvoidance, tAvoidanceIndex = false, nil
-    if table.getn(tWaiting)>0 then
-        local tFreshAvoidance, _, _, tAvoidanceCache = GetLandObjectiveAvoidance(tWaiting,iPlateau,iTeam,0)
-        tAvoidance, tAvoidanceIndex = tFreshAvoidance, GetLandObjectiveAvoidanceIndex(tAvoidanceCache)
-    end
     while table.getn(tWaiting)>0 do
         local tCohort,tOther = {},{}
         local tOrigin = tWaiting[1]:GetPosition()
@@ -2201,9 +2277,12 @@ function IssueLandForwardGathering(tUnits, iPlateau, iLandZone, iTeam, tSpreadAv
                 table.insert(tCohort,oUnit)
             else table.insert(tOther,oUnit) end
         end
+        local iCohortForce = M28UnitInfo.GetCombatThreatRating(tCohort)
+        local tAvoidance, _, _, tAvoidanceCache = GetLandObjectiveAvoidance(tCohort,iPlateau,iTeam,math.floor(iCohortForce*0.5),true)
+        local tAvoidanceIndex = GetLandObjectiveAvoidanceIndex(tAvoidanceCache)
         local tAssembly = GetLandForwardAssembly(tCohort,iPlateau,iLandZone,iTeam,tAvoidance,tAvoidanceIndex)
         local bLocalReady = tAssembly and tAssembly.target==iLandZone
-            and M28UnitInfo.GetCombatThreatRating(tCohort)>=GetLandObjectiveResponse(
+            and iCohortForce>=GetLandObjectiveResponse(
                 M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone],iPlateau,iTeam)*(1.35-GetLandStrategicAttackAdjustment(iTeam))
         local iCohortCount = table.getn(tCohort)
         local iAssemblySize = tAssembly and tAssembly.units and math.max(iCohortCount, table.getn(tAssembly.units)) or iCohortCount

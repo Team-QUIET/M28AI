@@ -4260,7 +4260,7 @@ function GetApproachingLandThreat(iPlateau, iTeam, tBaseZone)
         for iZone, tZone in tPlateau[subrefPlateauLandZones] or {} do
             local tData = tZone[subrefLZTeamData][iTeam]
             local iThreat = (tData[subrefLZThreatEnemyMobileDFTotal] or 0) + (tData[subrefLZThreatEnemyMobileIndirectTotal] or 0)
-            if iThreat > 0 and not(tData[subrefLZbCoreBase]) and (tData[refiModDistancePercent] or 1) <= 0.6 and tData[reftClosestFriendlyBase] then
+            if iThreat > 0 and not(tData[subrefLZbCoreBase]) and (tData[refiModDistancePercent] or 1) <= 0.5 and tData[reftClosestFriendlyBase] then
                 local iBasePlateau, iBase = GetPlateauAndLandZoneReferenceFromPosition(tData[reftClosestFriendlyBase])
                 local tBase = iBasePlateau == iPlateau and (iBase or 0) > 0 and tPlateau[subrefPlateauLandZones][iBase]
                 if tBase and tBase ~= tZone then tCache.byBase[tBase] = (tCache.byBase[tBase] or 0) + iThreat end
