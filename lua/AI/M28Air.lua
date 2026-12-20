@@ -987,7 +987,7 @@ function AddAssignedAttacker(oTarget, oNewBomber)
     end
     if bRecordNewStrikeDamage then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oTarget='..oTarget.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTarget)..'; Existing strike damage='..(oTarget[refiStrikeDamageAssigned] or 0)..'; oNewBomber='..oNewBomber.UnitId..M28UnitInfo.GetUnitLifetimeCount(oNewBomber)..'; oNewBomber strike damage='..(oNewBomber[M28UnitInfo.refiStrikeDamage] or 'nil')..'; Bomber brain owner='..oNewBomber:GetAIBrain().Nickname) end
-        oTarget[refiStrikeDamageAssigned] = (oTarget[refiStrikeDamageAssigned] or 0) + oNewBomber[M28UnitInfo.refiStrikeDamage]
+        oTarget[refiStrikeDamageAssigned] = (oTarget[refiStrikeDamageAssigned] or 0) + (oNewBomber[M28UnitInfo.refiStrikeDamage] or 0)
         oNewBomber[refoStrikeDamageAssigned] = oTarget
         local bTorp = EntityCategoryContains(M28UnitInfo.refCategoryTorpBomber, oNewBomber.UnitId)
         local tShields = not(bTorp) and M28Logic.IsTargetUnderShield(oNewBomber:GetAIBrain(), oTarget, 0, false, false, false, false, true) or {}
@@ -1293,7 +1293,7 @@ function GetAvailableLowFuelAndInUseAirUnits(iTeam, iAirSubteam, iCategory, bRec
                                     M28Orders.IssueTrackedClearCommands(oUnit)
                                 end
                                 table.insert(tInUseUnits, oUnit)
-                            elseif tLastOrder and tLastOrder[M28Orders.subrefiOrderType] == M28Orders.refiOrderRefuel and M28UnitInfo.IsUnitValid(tLastOrder[M28Orders.subrefoOrderUnitTarget]) and (not(EntityCategoryContains(M28UnitInfo.refCategoryAirAA, oUnit.UnitId)) or oUnit:GetFuelRatio() <= iLowFuelThreshold + 0.25 or not(M28UnitInfo.IsUnitValid(tLastOrder[M28Orders.subrefoOrderUnitTarget])) or M28Utilities.GetDistanceBetweenPositions(tLastOrder[M28Orders.subrefoOrderUnitTarget]:GetPosition(), oUnit:GetPosition()) <= 150 or oUnit[refiProjectileHealthOverridePercent] or M28UnitInfo.GetUnitHealthPercent(oUnit) <= iLowHealthThreshold + 0.1 or (oUnit[refiProjectileHealthOverridePercent] and iLowHealthThreshold < oUnit[refiProjectileHealthOverridePercent] and M28UnitInfo.GetUnitHealthPercent(oUnit) <= oUnit[refiProjectileHealthOverridePercent] + 0.1)) then
+                            elseif tLastOrder and tLastOrder[M28Orders.subrefiOrderType] == M28Orders.refiOrderRefuel and M28UnitInfo.IsUnitValid(tLastOrder[M28Orders.subrefoOrderUnitTarget]) and (not(EntityCategoryContains(M28UnitInfo.refCategoryAirAA, oUnit.UnitId)) or oUnit:GetFuelRatio() <= iLowFuelThreshold + 0.25 or not(M28UnitInfo.IsUnitValid(tLastOrder[M28Orders.subrefoOrderUnitTarget])) or M28Utilities.GetDistanceBetweenPositions(tLastOrder[M28Orders.subrefoOrderUnitTarget]:GetPosition(), oUnit:GetPosition()) <= 150 or M28UnitInfo.GetUnitHealthPercent(oUnit) <= iLowHealthThreshold + 0.1 or (oUnit[refiProjectileHealthOverridePercent] and iLowHealthThreshold < oUnit[refiProjectileHealthOverridePercent] and M28UnitInfo.GetUnitHealthPercent(oUnit) <= oUnit[refiProjectileHealthOverridePercent] + 0.1)) then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit is already on its way to refuel so will treat as being in use, unit health percent='..M28UnitInfo.GetUnitHealthPercent(oUnit)..'; Unit fuel percent='..oUnit:GetFuelRatio()..'; Dist to refuel target='..M28Utilities.GetDistanceBetweenPositions(tLastOrder[M28Orders.subrefoOrderUnitTarget]:GetPosition(), oUnit:GetPosition())) end
                                 --Unit on its way to refuel
                                 table.insert(tInUseUnits, oUnit)
@@ -1325,7 +1325,7 @@ function GetAvailableLowFuelAndInUseAirUnits(iTeam, iAirSubteam, iCategory, bRec
                                 end
                                 
                                 --Ahwassa - had a rare issue where given a target that is outside its range, it flies straight towards it and never drops its bomb; based on logs of the distance it is when at full speed and the typical speed per the (unreliable) getunitspeed function, the below should hopefully catch cases where it isn't firing early enough that it is of some benefit, without badly affecting too many normal cases and causing the bomb to not fire due to the redndancy
-                                if oUnit.UnitId == 'xsa0402' and (oUnit[M28UnitInfo.refiBomberRange] or 0) >= 80 and M28Utilities.IsTableEmpty(tGroundAttackOrderPosition) == false and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tGroundAttackOrderPosition) <= 64 and M28UnitInfo.GetUnitSpeed(oUnit) >= 17.5 and GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastBombFired] or 0) > oUnit[M28UnitInfo.refiTimeBetweenBombs] + 2 then
+                                if oUnit.UnitId == 'xsa0402' and (oUnit[M28UnitInfo.refiBomberRange] or 0) >= 80 and M28Utilities.IsTableEmpty(tGroundAttackOrderPosition) == false and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tGroundAttackOrderPosition) <= 64 and M28UnitInfo.GetUnitSpeed(oUnit) >= 17.5 and GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastBombFired] or 0) > (oUnit[M28UnitInfo.refiTimeBetweenBombs] or 0) + 2 then
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Doesnt look like ahwassa is going to drop its bomb so will treat sa available again') end
                                     table.insert(tAvailableUnits, oUnit)
                                     --Strats - if are close to the enemy target and havent fired then assume terrain prevented us
@@ -1434,9 +1434,9 @@ function GetAvailableLowFuelAndInUseAirUnits(iTeam, iAirSubteam, iCategory, bRec
                                                     oUnit[refiProjectileHealthOverridePercent] = 0.2
                                                     if iHealthRegen >= 50 then oUnit[refiProjectileHealthOverridePercent] = 0.3 end
                                                 end
-                                                local iExpHealthThreshold = oUnit[refiProjectileHealthOverridePercent]
+                                                local iExpHealthThreshold = (oUnit[refiProjectileHealthOverridePercent] or 0.2)
                                                 if oUnit[M28UnitInfo.refbWantToHealUp] then
-                                                    iExpHealthThreshold = math.max(0.5, oUnit[refiProjectileHealthOverridePercent])
+                                                    iExpHealthThreshold = math.max(0.5, iExpHealthThreshold)
                                                 end
 
                                                 if M28UnitInfo.GetUnitHealthPercent(oUnit) <= iExpHealthThreshold then
@@ -1478,7 +1478,7 @@ function GetAvailableLowFuelAndInUseAirUnits(iTeam, iAirSubteam, iCategory, bRec
                                                 --The time-bounded opening hunter is independent of explicit
                                                 --water-zone demand; reserve that demand for another bomber.
                                                 if bRequestedEngiHunter and not(bOpeningEngiHunter) then
-                                                    iRequestedEngiHunterBombers = iRequestedEngiHunterBombers - 1
+                                                    iRequestedEngiHunterBombers = (iRequestedEngiHunterBombers or 0) - 1
                                                 end
                                             else
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..' Unit will be made available') end
@@ -1776,7 +1776,7 @@ local function GetStrikeAircraftFighterInterceptionRisk(iTeam, iAirSubteam, tAir
                 local iEnemyDistanceX = tEnemyPosition[1] - iClosestX
                 local iEnemyDistanceZ = tEnemyPosition[3] - iClosestZ
                 local iEnemyDistanceSq = iEnemyDistanceX * iEnemyDistanceX + iEnemyDistanceZ * iEnemyDistanceZ
-                local iCohortInterceptTime = iBaseDelay + iProjectedLength * iProjection / iCohortSpeed
+                local iCohortInterceptTime = iBaseDelay + iProjectedLength * iProjection / math.max(1, iCohortSpeed)
                 local oEnemyBlueprint = (tAllBlueprints and tAllBlueprints[oEnemyAirAA.UnitId]) or oEnemyAirAA:GetBlueprint()
                 local iEnemySpeed = (oEnemyBlueprint.Air and oEnemyBlueprint.Air.MaxAirspeed) or (oEnemyBlueprint.Physics and oEnemyBlueprint.Physics.MaxSpeed) or 1
                 local iEffSpeed = iEnemySpeed > 1 and iEnemySpeed or 1
@@ -2601,7 +2601,7 @@ function UpdateAirRallyAndSupportPoints(iTeam, iAirSubteam)
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Closest base is better so will switch to that, tRallyPointLZOrWZTeamData[M28Map.reftClosestFriendlyBase]='..repru(tRallyPointLZOrWZTeamData[M28Map.reftClosestFriendlyBase])) end
                 end
             end
-            if iCurRallyValue < 0 then
+            if (iCurRallyValue or iBestRallyValue) < 0 then
                 --Consider other zones around the original rally point in case they are better
                 RecordOtherLandAndWaterZonesByDistance(tRallyPointLZOrWZData)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will consider other zones around the rally point due to cur zone being negative') end
@@ -2666,7 +2666,7 @@ function UpdateAirRallyAndSupportPoints(iTeam, iAirSubteam)
                     --Check if we have air staging or factory HQs anywhere on the team, and if so then set this as the air rally point
                     local oUnitAsRallyPoint
                     local iHighestLandTech = 0
-                    local iCurLandTech
+                    local iCurLandTech = 0
                     for iBrain, oBrain in M28Team.tAirSubteamData[iAirSubteam][M28Team.subreftoFriendlyM28Brains] do
                         local tFactoriesAndAirStaging = oBrain:GetListOfUnits((_m28Cat and _m28Cat[15] or _m28InitCat and _m28InitCat()[15] or (M28UnitInfo.refCategoryAllHQFactories + M28UnitInfo.refCategoryAirStaging)), false, true)
                         if M28Utilities.IsTableEmpty(tFactoriesAndAirStaging) == false then
@@ -2996,7 +2996,7 @@ function UpdateAirRallyAndSupportPoints(iTeam, iAirSubteam)
                                         bCurTargetTooDangerous = DoesEnemyHaveAAThreatAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWaterZone, iCurPlateau, iCurZone, not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir]), iGroundAAThreshold, iZoneAirAAThreshold, false, iAirSubteam, true)
                                         if bCurTargetTooDangerous and oPriorityUnitBeingSupported and EntityCategoryContains(M28UnitInfo.refCategoryAirNonScout, oPriorityUnitBeingSupported.UnitId) then
                                             local tCurWZTeamData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iCurZone]][M28Map.subrefPondWaterZones][iCurZone][M28Map.subrefWZTeamData][iTeam]
-                                            if tCurWZTeamData[M28Map.subrefiThreatEnemyGroundAA] < 0.5 * iGroundAAThreshold then
+                                            if tCurWZTeamData[M28Map.subrefiThreatEnemyGroundAA] < 0.5 * (iGroundAAThreshold or 0) then
                                                 bCurTargetTooDangerous = DoesEnemyHaveAAThreatAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWaterZone, iCurPlateau, iCurZone, not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir]), iGroundAAThreshold, iZoneAirAAThreshold, false, iAirSubteam, true, nil, nil, nil, tCurTarget)
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bCurTargetTooDangerous after second detailed check='..tostring(bCurTargetTooDangerous)) end
                                                 if not(bCurTargetTooDangerous) then
@@ -3037,7 +3037,7 @@ function UpdateAirRallyAndSupportPoints(iTeam, iAirSubteam)
                                         bCurTargetTooDangerous = DoesEnemyHaveAAThreatAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWaterZone, iCurPlateau, iCurZone, not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir]), iGroundAAThreshold, iZoneAirAAThreshold, false, iAirSubteam, true)
                                         if bCurTargetTooDangerous and oPriorityUnitBeingSupported and EntityCategoryContains(M28UnitInfo.refCategoryAirNonScout, oPriorityUnitBeingSupported.UnitId) then
                                             local tCurLZTeamData = M28Map.tAllPlateaus[iCurPlateau][M28Map.subrefPlateauLandZones][iCurZone][M28Map.subrefLZTeamData][iTeam]
-                                            if tCurLZTeamData[M28Map.subrefiThreatEnemyGroundAA] < 0.5 * iGroundAAThreshold then
+                                            if tCurLZTeamData[M28Map.subrefiThreatEnemyGroundAA] < 0.5 * (iGroundAAThreshold or 0) then
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to do second detailed check, with optioanl start='..repru(tCurTarget)) end
                                                 --_______________________DoesEnemyHaveAAThreatAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWaterZone, iEndPlateauOrZero, iEndLandOrWaterZone, bIgnoreAirAAThreat,                                     iGroundAAThreatThreshold, iAirAAThreatThreshold, bUsingTorpBombers, iAirSubteam, bDoDetailedCheckForAA, bReturnGroundAAThreatInstead, tOptionalStartMidpointAdjustForDetailedCheck, bReturnGroundAAUnitsAlongsideAAThreat, tOptionalEndMidpointAdjustForDetailedCheck, bOptionalIgnoreOppositeDirectionZones, bIncludeEnemyGroundAAInAirAAThreat, bAssumeWontTargetInterimAAForDetailedCheck)
                                                 bCurTargetTooDangerous = DoesEnemyHaveAAThreatAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWaterZone, iCurPlateau,         iCurZone, not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir]), iGroundAAThreshold, iZoneAirAAThreshold,   false,              iAirSubteam, true,                  nil,                            nil,                                            nil,                                tCurTarget)
@@ -3145,7 +3145,7 @@ function UpdateAirRallyAndSupportPoints(iTeam, iAirSubteam)
                             if M28Utilities.IsTableEmpty(tNearbyEnemyAA) == false and (not(iGroundAAThreshold) or M28UnitInfo.GetAirThreatLevel(tNearbyEnemyAA, true, false, true, false, false, false) > iGroundAAThreshold) then
                                 for iAA, oAA in tNearbyEnemyAA do
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oAA Nearby='..oAA.UnitId..M28UnitInfo.GetUnitLifetimeCount(oAA)..'; AA range='..oAA[M28UnitInfo.refiAARange]..'; Dist to support rally='..M28Utilities.GetDistanceBetweenPositions(oAA:GetPosition(), tSupportRallyPoint)) end
-                                    if oAA[M28UnitInfo.refiAARange] >= 65 or M28Utilities.GetDistanceBetweenPositions(oAA:GetPosition(), tSupportRallyPoint) - (oAA[M28UnitInfo.refiAARange] or 0) <= 18 then
+                                    if (oAA[M28UnitInfo.refiAARange] or 0) >= 65 or M28Utilities.GetDistanceBetweenPositions(oAA:GetPosition(), tSupportRallyPoint) - (oAA[M28UnitInfo.refiAARange] or 0) <= 18 then
                                         bMoveCloserToRally = true
                                         break
                                     end
@@ -3354,7 +3354,7 @@ function UpdateAirRallyAndSupportPoints(iTeam, iAirSubteam)
                         elseif M28Team.tTeamData[iTeam][M28Team.subrefiOurT1ToT3BomberThreat] >= 9000 and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] >= 1500 and not(EntityCategoryContains(categories.AIR, oPriorityUnitBeingSupported.UnitId)) then
                             --May want to protect t3 bomber in priority to the enemy experimental
                             local iBomberToAARatio = M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] * 2 / M28Team.tTeamData[iTeam][M28Team.subrefiOurT1ToT3BomberThreat]
-                            local iEnemyAirVsExpRatio = M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] / (oPriorityUnitBeingSupported[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oPriorityUnitBeingSupported))
+                            local iEnemyAirVsExpRatio = M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] / math.max(1, oPriorityUnitBeingSupported[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oPriorityUnitBeingSupported))
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iBomberToAARatio='..iBomberToAARatio..'; iEnemyAirVsExpRatio='..iEnemyAirVsExpRatio) end
                             if iBomberToAARatio > iEnemyAirVsExpRatio then
                                 bDontWantToSupportExpOrACUInstead = true
@@ -3450,7 +3450,9 @@ function UpdateAirRallyAndSupportPoints(iTeam, iAirSubteam)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to get the plateau and zone for air support point='..repru(M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint])..'; reftAirSubRallyPoint='..repru(M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint])..'; tPreferredRallyPoint='..repru(tPreferredRallyPoint)) end
         if M28Utilities.IsTableEmpty(M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint]) then
             if M28Utilities.IsTableEmpty(M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubRallyPoint]) then
-                M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint] = {tPreferredRallyPoint[1], tPreferredRallyPoint[2], tPreferredRallyPoint[3]}
+                if tPreferredRallyPoint then
+                    M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint] = {tPreferredRallyPoint[1], tPreferredRallyPoint[2], tPreferredRallyPoint[3]}
+                end
             else
                 M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint] = {M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubRallyPoint][1], M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubRallyPoint][2], M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubRallyPoint][3]}
             end
@@ -3812,7 +3814,7 @@ function GetStrikeRouteGroundAAThreat(oAircraft, tStart, tEnd, iMargin, bAllowEs
                     local ax, az = tAA[1], tAA[3]
                     local iMinX, iMaxX = ax - iBaseRange, ax + iBaseRange
                     local iMinZ, iMaxZ = az - iBaseRange, az + iBaseRange
-                    if not(iAllMinX) then
+                    if not(iAllMinX) or not(iAllMaxX) or not(iAllMinZ) or not(iAllMaxZ) then
                         iAllMinX, iAllMaxX, iAllMinZ, iAllMaxZ = iMinX, iMaxX, iMinZ, iMaxZ
                     else
                         if iMinX < iAllMinX then iAllMinX = iMinX end
@@ -3962,9 +3964,8 @@ function GetLocalAirAAFightStrength(oFighter, tPosition)
     local ox, oz = tOwnPosition[1], tOwnPosition[3]
     local tx, tz = tPosition[1], tPosition[3]
     local dxOwn, dzOwn = ox - tx, oz - tz
-    local iOwnSpeed = ((__blueprints and oFighter.UnitId and __blueprints[oFighter.UnitId] and __blueprints[oFighter.UnitId].Physics)
-        or (oFighter:GetBlueprint().Physics) or {}).MaxSpeed or 1
-    if iOwnSpeed < 1 then iOwnSpeed = 1 end
+    local iOwnSpeed = math.max(1, ((__blueprints and oFighter.UnitId and __blueprints[oFighter.UnitId] and __blueprints[oFighter.UnitId].Physics)
+        or (oFighter:GetBlueprint().Physics) or {}).MaxSpeed or 1)
     local iArrivalTime = math.sqrt(dxOwn * dxOwn + dzOwn * dzOwn) / iOwnSpeed
     local iTeam = aiBrain.M28Team
     local iSubteam = aiBrain.M28AirSubteam
@@ -4038,7 +4039,7 @@ function GetLocalAirAAFightStrength(oFighter, tPosition)
                         iACount = iACount + 1
                         tCellEntries[iACount] = {
                             x = tAPos[1], z = tAPos[3],
-                            invSpeed = 1 / iASpeed, threat = iAThreat,
+                            invSpeed = 1 / math.max(1, iASpeed), threat = iAThreat,
                             rx = tRetainedPos and tRetainedPos[1] or nil,
                             rz = tRetainedPos and tRetainedPos[3] or nil,
                         }
@@ -4532,7 +4533,7 @@ function SendUnitsForRefueling(tUnitsForRefueling, iTeam, iAirSubteam, bDontRele
             end
         end
         tQueue[oUnit] = true
-        if oClosest then
+        if oClosest and tClosestPos and table.getn(tClosestPos) >= 3 then
             oClosest.M28AirRefuelQueueCount = oClosest.M28AirRefuelQueueCount + 1
             oClosest.M28AirRefuelOldestWait = math.max(oClosest.M28AirRefuelOldestWait, iNow - (oUnit.M28AirRefuelWaitSince or iNow))
             -- Wait beside the pad so a newly free slot does not require another long base-to-pad flight.
@@ -4688,7 +4689,7 @@ function TargetUnitWithAirAA(oAirAA, oEnemyUnit, iOptionalClosestDist)
                         local iDistToTravel
                         if iOurSpeed < iEnemySpeed then iDistToTravel = iClosestUnitDist - iOurAARange
                         else
-                            iDistToTravel = (iClosestUnitDist - iOurAARange) * iEnemySpeed / iOurSpeed
+                            iDistToTravel = (iClosestUnitDist - iOurAARange) * iEnemySpeed / math.max(1, iOurSpeed)
                         end
                         --This isnt precise, but hopefully will be close enough that I dont have to figure out the complicated maths:
                         local tInterceptTarget = M28Utilities.MoveInDirection(tEnemyPosition, iEnemyDirection, iDistToTravel, true, false, M28Map.bIsCampaignMap)
@@ -5454,7 +5455,7 @@ function AddEnemyAirUnitsAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWater
                                     bCurUnitInRangeOfAdjacentAA = false
                                     for iAA, oAA in toGroundAAInOtherZones do
                                         local tKnownAA = M28Intel.GetKnownThreatPosition(M28Team.GetFirstActiveM28Brain(iTeam),oAA,45)
-                                        if tKnownAA and M28Utilities.GetDistanceBetweenPositions(tKnownAA, tKnownAir) - 30 <= oAA[M28UnitInfo.refiAARange] then
+                                        if tKnownAA and M28Utilities.GetDistanceBetweenPositions(tKnownAA, tKnownAir) - 30 <= (oAA[M28UnitInfo.refiAARange] or 0) then
                                             bCurUnitInRangeOfAdjacentAA = true
                                             break
                                         end
@@ -5536,7 +5537,7 @@ function AddEnemyAirUnitsAlongPath(iTeam, iStartPlateauOrZero, iStartLandOrWater
                                     bCurUnitInRangeOfAdjacentAA = false
                                     for iAA, oAA in toGroundAAInOtherZones do
                                         local tKnownAA = M28Intel.GetKnownThreatPosition(M28Team.GetFirstActiveM28Brain(iTeam),oAA,45)
-                                        if tKnownAA and M28Utilities.GetDistanceBetweenPositions(tKnownAA, tKnownAir) - 30 <= oAA[M28UnitInfo.refiAARange] then
+                                        if tKnownAA and M28Utilities.GetDistanceBetweenPositions(tKnownAA, tKnownAir) - 30 <= (oAA[M28UnitInfo.refiAARange] or 0) then
                                             bCurUnitInRangeOfAdjacentAA = true
                                             break
                                         end
@@ -7259,8 +7260,9 @@ ConsiderSharedAirAAPreTurn = function(tManagedAirAA, iAirSubteam)
             iTotalVelocityX = iTotalVelocityX + (iVelocityX or 0) * 10
             iTotalVelocityZ = iTotalVelocityZ + (iVelocityZ or 0) * 10
         end
-        local tMidpoint = {iTotalX / iCount, iTotalY / iCount, iTotalZ / iCount}
-        local tVelocity = {iTotalVelocityX / iCount, 0, iTotalVelocityZ / iCount}
+        local iSafeCount = math.max(1, iCount)
+        local tMidpoint = {iTotalX / iSafeCount, iTotalY / iSafeCount, iTotalZ / iSafeCount}
+        local tVelocity = {iTotalVelocityX / iSafeCount, 0, iTotalVelocityZ / iSafeCount}
         local iCloudRadius = 0
         for iUnit, oUnit in tUnits do
             local tPosition = oUnit:GetPosition()
@@ -7499,8 +7501,8 @@ function EnemyBaseEarlyBomber(oBomber)
 
                             for iUnit, oUnit in tEnemyTargets do
                                 iModDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oBomber:GetPosition())
-                                if iModDist < iSecondClosestDist and oUnit:GetHealth() > oBomber[M28UnitInfo.refiStrikeDamage] then
-                                    if oUnit:GetHealth() > oBomber[M28UnitInfo.refiStrikeDamage] * 2 then
+                                if iModDist < iSecondClosestDist and oUnit:GetHealth() > (oBomber[M28UnitInfo.refiStrikeDamage] or 0) then
+                                    if oUnit:GetHealth() > (oBomber[M28UnitInfo.refiStrikeDamage] or 0) * 2 then
                                         iModDist = iModDist + 22
                                     else
                                         iModDist = iModDist + 15
@@ -7530,8 +7532,8 @@ function EnemyBaseEarlyBomber(oBomber)
                                 if oNearestEnemy then LOG(sFunctionRef..': Health of oNearestEnemy='..oNearestEnemy:GetHealth()..'; Bomber strike damage='..oBomber[M28UnitInfo.refiStrikeDamage]) end
                             end
                             --Hover-bomb if we have fired relatively recently
-                            if not(M28Utilities.bLoudModActive) and oNearestEnemy and iClosestDist <= 70 and ((oBomber[M28UnitInfo.refiLastBombFired] and GetGameTimeSeconds() - oBomber[M28UnitInfo.refiLastBombFired] <= 10) or (not(oBomber[M28UnitInfo.refiLastBombFired]) and iClosestDist <= 0 and not(M28UnitInfo.IsUnitValid(oExistingValidAttackTarget)) and oNearestEnemy:GetHealth() <= oBomber[M28UnitInfo.refiStrikeDamage])) and
-                                    (oNearestEnemy:GetHealth() > oBomber[M28UnitInfo.refiStrikeDamage] or (iClosestDist < 50 and iSecondClosestDist < 50) or
+                            if not(M28Utilities.bLoudModActive) and oNearestEnemy and iClosestDist <= 70 and ((oBomber[M28UnitInfo.refiLastBombFired] and GetGameTimeSeconds() - oBomber[M28UnitInfo.refiLastBombFired] <= 10) or (not(oBomber[M28UnitInfo.refiLastBombFired]) and iClosestDist <= 0 and not(M28UnitInfo.IsUnitValid(oExistingValidAttackTarget)) and oNearestEnemy:GetHealth() <= (oBomber[M28UnitInfo.refiStrikeDamage] or 0))) and
+                                    (oNearestEnemy:GetHealth() > (oBomber[M28UnitInfo.refiStrikeDamage] or 0) or (iClosestDist < 50 and iSecondClosestDist < 50) or
                                             --If fired recently but not really recently then presumably our bomb missed so we want to fire at this target again
                                             (oBomber[M28UnitInfo.refiLastBombFired] and GetGameTimeSeconds() - oBomber[M28UnitInfo.refiLastBombFired] >= 3)) then
                                 --M28Micro.HoverBombTarget(oBomber, oNearestEnemy)
@@ -7956,7 +7958,7 @@ function ManageBombers(iTeam, iAirSubteam)
                                 if oRecordedUnit == oUnit then
                                     bAlreadyRecorded = true
                                     break
-                                elseif iRecordedUnit > iOriginalEnemyTargetSize then
+                                elseif iRecordedUnit > (iOriginalEnemyTargetSize or 0) then
                                     break
                                 end
                             end
@@ -8013,7 +8015,7 @@ function ManageBombers(iTeam, iAirSubteam)
                     local iCandidatePriority = bHasActiveStrike and 2 or (oBomber[M28UnitInfo.refiLastBombFired] and 1 or 0)
                     --Ignore newly built bombers that merely spawned away from rally, but always admit a live strike assignment.
                     local bCandidateEligible = bHasActiveStrike or iCurDistToRally <= 60 or oBomber[M28UnitInfo.refiLastBombFired]
-                            or GetGameTimeSeconds() - oBomber[M28UnitInfo.refiTimeCreated] >= 180
+                            or GetGameTimeSeconds() - (oBomber[M28UnitInfo.refiTimeCreated] or 0) >= 180
                             or M28Utilities.GetDistanceBetweenPositions(oBomber:GetPosition(), tRallyLZOrWZTeamData[M28Map.reftClosestFriendlyBase]) >= 150
                     if bCandidateEligible and (iCandidatePriority > iFrontBomberPriority or (iCandidatePriority == iFrontBomberPriority and iCurDistToRally > iFurthestFromRally)) then
                         oFrontBomber = oBomber
@@ -8546,7 +8548,7 @@ function ManageBombers(iTeam, iAirSubteam)
                                         if iBomberPathAirAAThreshold and iBomberPathAirAAThreshold > 0 then
                                             iEnemyAirPenalty = math.min(iDistance * 0.35, ((tOtherLZOrWZTeamData[M28Map.refiEnemyAirAAThreat] or 0) / iBomberPathAirAAThreshold) * 40)
                                         end
-                                        local iKnownValue = (tOtherLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0) + (tOtherLZOrWZTeamData[M28Map.subrefLZSValue] or 0) * 2
+                                        local iKnownValue = math.max(0, (tOtherLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0) + (tOtherLZOrWZTeamData[M28Map.subrefLZSValue] or 0) * 2)
                                         local iPriorityScore = (60 + iDistance + iModDist * iDistance * iFrontLineBiasFactor + iEnemyAirPenalty) / (1 + math.min(4, iKnownValue / 1000))
 
                                         -- Use entry index as key to maintain unique entries
@@ -8869,7 +8871,7 @@ function GetAirObjectiveFighterInterceptionRisk(iTeam,iAirSubteam,tAircraft,tApp
         if iDistance>0.01 then
             bRisk,iEnemy,iCover,oProtected,tCenter,tIntercept = GetStrikeAircraftFighterInterceptionRisk(iTeam,iAirSubteam,tAircraft,tEnd,bGunship,tStart,iElapsed,true)
             if bRisk then return bRisk,iEnemy,iCover,oProtected,tCenter,tIntercept end
-            iElapsed=iElapsed+iDistance/iSpeed
+            iElapsed=iElapsed+iDistance/math.max(1,iSpeed)
         end
         tStart=tEnd
     end
@@ -8946,7 +8948,7 @@ function AssignTorpOrBomberTargets(tAvailableAircraft, tCandidateEntries, iAirSu
                 if iDemand > 0 then
                     local iDistance = M28Utilities.GetDistanceBetweenPositions(tCenter, tCandidate.oUnit:GetPosition())
                     local iRemainingValue = tCandidate.iUtility * math.min(1, iDemand / math.max(1, tCandidate.oUnit:GetHealth()))
-                    local iScore = iRemainingValue / (60 + iDistance + tCandidate.iRisk * 0.5)
+                    local iScore = iRemainingValue / (60 + iDistance + math.max(0, tCandidate.iRisk) * 0.5)
                     if not(iBestScore) or iScore > iBestScore or (iScore == iBestScore and tCandidate.iEntityId < tAnchor.iEntityId) then
                         tAnchor, iBestScore = tCandidate, iScore
                     end
@@ -9482,7 +9484,7 @@ function AssignGunshipObjectives(tAvailable, tTargets, iTeam, iAirSubteam, bSnip
         for _, tCandidate in tCandidates do
             if not(tUsed[tCandidate]) then
                 local iDistance = M28Utilities.GetDistanceBetweenPositions(tCenter,tCandidate.tPosition)
-                local iScore = tCandidate.iValue / (60 + iDistance + tCandidate.iRisk * 0.5 + tCandidate.iIncoming * 0.25)
+                local iScore = tCandidate.iValue / (60 + iDistance + math.max(0, tCandidate.iRisk) * 0.5 + math.max(0, tCandidate.iIncoming) * 0.25)
                 if bUrgent or bSnipe then iScore = 1 / (20 + iDistance) end
                 if not(bUrgent or bSnipe) then
                     for _, oAircraft in tRemaining do
@@ -9661,7 +9663,7 @@ function ManageGunships(iTeam, iAirSubteam)
     local bHaveClearAirControl = false
     if M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl] then
         --For factories we use a higher threshold than gunships; i.e. gunships we just want to reduce the risk we are aggressive, they attack with air, and we realise we lack air control and run and lose everything
-        if M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] * (M28Team.tAirSubteamData[iAirSubteam][M28Team.refiAirControlFactor] + 0.15) < M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] then
+        if M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] * ((M28Team.tAirSubteamData[iAirSubteam][M28Team.refiAirControlFactor] or 1) + 0.15) < M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] then
             bHaveClearAirControl = true
         end
     end
@@ -9819,8 +9821,8 @@ function ManageGunships(iTeam, iAirSubteam)
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Couldnt get plateau or zero close to gunship via point 2, so will abort considering point 2') end
                                                 end
                                             end
-                                            if iGroundAAThreatForPoint1 < iMaxGroundAA then
-                                                if iGroundAAThreatForPoint2 < iGroundAAThreatForPoint1 then
+                                            if iGroundAAThreatForPoint1 < iMaxGroundAA and tGunshipViaPoint1 then
+                                                if iGroundAAThreatForPoint2 < iGroundAAThreatForPoint1 and tGunshipViaPoint2 then
                                                     --use point 2
                                                     tViaFromRallyPoint = {tRallyViaPoint2[1], tRallyViaPoint2[2], tRallyViaPoint2[3]}
                                                     tViaFromFrontGunshipPoint = {tGunshipViaPoint2[1], tGunshipViaPoint2[2], tGunshipViaPoint2[3]}
@@ -9829,7 +9831,7 @@ function ManageGunships(iTeam, iAirSubteam)
                                                     tViaFromRallyPoint = {tRallyViaPoint1[1], tRallyViaPoint1[2], tRallyViaPoint1[3]}
                                                     tViaFromFrontGunshipPoint = {tGunshipViaPoint1[1], tGunshipViaPoint1[2], tGunshipViaPoint1[3]}
                                                 end
-                                            elseif iGroundAAThreatForPoint2 < iMaxGroundAA then
+                                            elseif iGroundAAThreatForPoint2 < iMaxGroundAA and tGunshipViaPoint2 then
                                                 --use point 2
                                                 tViaFromRallyPoint = {tRallyViaPoint2[1], tRallyViaPoint2[2], tRallyViaPoint2[3]}
                                                 tViaFromFrontGunshipPoint = {tGunshipViaPoint2[1], tGunshipViaPoint2[2], tGunshipViaPoint2[3]}
@@ -9889,7 +9891,7 @@ function ManageGunships(iTeam, iAirSubteam)
                 local iClosestToFrontDist = 10000
                 local tOldGunshipPosition = M28Team.tAirSubteamData[iAirSubteam][M28Team.reftFrontGunshipPosition]
                 for iUnit, oUnit in tGunshipNearOldFrontGunship do
-                    if oUnit:GetAIBrain().M28AirSubteam == iAirSubteam and oUnit[refiGunshipPlacement] < 10000 then
+                    if oUnit:GetAIBrain().M28AirSubteam == iAirSubteam and (oUnit[refiGunshipPlacement] or 10000) < 10000 then
                         iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tOldGunshipPosition)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Searching for closest unit to old gunship position, oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iCurDist='..iCurDist..'; iClosestToFrontDist='..iClosestToFrontDist..'; Gunship placement number='..(oUnit[refiGunshipPlacement] or 'nil')) end
                         if iCurDist < iClosestToFrontDist then
@@ -9963,7 +9965,7 @@ function ManageGunships(iTeam, iAirSubteam)
 
         --GetAirThreatLevel(tUnits, bEnemyUnits, bIncludeAirToAir, bIncludeGroundToAir, bIncludeAirToGround, bIncludeNonCombatAir, bIncludeAirTorpedo, bBlueprintThreat)
         M28Team.tAirSubteamData[iAirSubteam][M28Team.refiOurGunshipAAThreat] = M28UnitInfo.GetAirThreatLevel(tAvailableGunships, false,  true,               false,              false, false, false)
-        local iOurGunshipAA = math.max(M28Team.tAirSubteamData[iAirSubteam][M28Team.refiOurGunshipAAThreat] * 0.25, M28UnitInfo.GetAirThreatLevel(tGunshipsNearFront, false, true, false, false, false, false))
+        local iOurGunshipAA = math.max((M28Team.tAirSubteamData[iAirSubteam][M28Team.refiOurGunshipAAThreat] or 0) * 0.25, M28UnitInfo.GetAirThreatLevel(tGunshipsNearFront, false, true, false, false, false, false))
         --Reduce AA for larger values, as e.g. czars and restorers with threat of 130k per above got wiped out by asf force with threat of 120k
         if iOurGunshipAA >= 25000 then
             iOurGunshipAA = 20000 + (iOurGunshipAA - 25000) * 0.6
@@ -9977,7 +9979,7 @@ function ManageGunships(iTeam, iAirSubteam)
             end
         end
 
-        if not(tGunshipLandOrWaterZoneData) then
+        if not(tGunshipLandOrWaterZoneData) or not(tGunshipLandOrWaterZoneTeamData) then
             iGunshipPlateauOrZero, iGunshipLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oFrontGunship:GetPosition())
             if iGunshipPlateauOrZero == 0 then
                 --iGunshipLandOrWaterZone = M28Map.GetWaterZoneFromPosition(oFrontGunship:GetPosition())
@@ -10225,12 +10227,12 @@ function ManageGunships(iTeam, iAirSubteam)
                     --decrease max groundAA for higher values (since the more MAA/SAMs in one place, the harder it will be for low health gunships to heal, instead they just die
                     if iOurGunshipThreat >= 10000 then
                         if (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and (not(M28Utilities.bQuietModActive) or M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] >= math.max(10000, M28Team.tTeamData[iTeam][M28Team.refiGunshipKills])) then
-                            iMaxEnemyGroundAA = math.max(iMaxEnemyGroundAA * 0.1, iMaxEnemyGroundAA - math.max(0, (iMaxEnemyGroundAA - 5000)) / (iGunshipThreatFactorWanted * 0.5))
+                            iMaxEnemyGroundAA = math.max(iMaxEnemyGroundAA * 0.1, iMaxEnemyGroundAA - math.max(0, (iMaxEnemyGroundAA - 5000)) / (math.max(0.1, iGunshipThreatFactorWanted) * 0.5))
                             if iOurGunshipThreat >= 20000 then
-                                iMaxEnemyGroundAA = math.max(iMaxEnemyGroundAA * 0.5, iMaxEnemyGroundAA - math.max(0, (iMaxEnemyGroundAA - 10000)) / (iGunshipThreatFactorWanted * 0.25))
+                                iMaxEnemyGroundAA = math.max(iMaxEnemyGroundAA * 0.5, iMaxEnemyGroundAA - math.max(0, (iMaxEnemyGroundAA - 10000)) / (math.max(0.1, iGunshipThreatFactorWanted) * 0.25))
                             end
                         elseif iOurGunshipThreat >= 12000 then
-                            iMaxEnemyGroundAA = math.max(iMaxEnemyGroundAA * 0.6, iMaxEnemyGroundAA - math.max(0, (iMaxEnemyGroundAA - 6000)) / (iGunshipThreatFactorWanted * 0.2))
+                            iMaxEnemyGroundAA = math.max(iMaxEnemyGroundAA * 0.6, iMaxEnemyGroundAA - math.max(0, (iMaxEnemyGroundAA - 6000)) / (math.max(0.1, iGunshipThreatFactorWanted) * 0.2))
                             local iLossToKillRatioToUse = 1
                             if M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] >= math.max(10000,  M28Team.tTeamData[iTeam][M28Team.refiGunshipKills])  then
                                 if M28Team.tTeamData[iTeam][M28Team.refiGunshipKills] == 0 then
@@ -10457,10 +10459,11 @@ function ManageGunships(iTeam, iAirSubteam)
                                         iCurDistToBase = M28Utilities.GetDistanceBetweenPositions(tAdjLZTeamData[M28Map.reftClosestFriendlyBase], tAdjLZData[M28Map.subrefMidpoint])
                                         if bAlwaysInclAdjToStart or tAdjLZTeamData[M28Map.refiModDistancePercent] <= 0.1 or iCurDistToBase <= 220 then
                                             --Check actual % dist to base
-                                            if bAlwaysInclAdjToStart or tAdjLZTeamData[M28Map.refiModDistancePercent] <= 0.1 or iCurDistToBase <= 100 or iCurDistToBase / M28Utilities.GetDistanceBetweenPositions(tAdjLZTeamData[M28Map.reftClosestFriendlyBase], tAdjLZTeamData[M28Map.reftClosestEnemyBase]) <= 0.275 then
+                                            local iBaseToEnemyDist = math.max(1, M28Utilities.GetDistanceBetweenPositions(tAdjLZTeamData[M28Map.reftClosestFriendlyBase], tAdjLZTeamData[M28Map.reftClosestEnemyBase]))
+                                            if bAlwaysInclAdjToStart or tAdjLZTeamData[M28Map.refiModDistancePercent] <= 0.1 or iCurDistToBase <= 100 or iCurDistToBase / iBaseToEnemyDist <= 0.275 then
                                                 AddEnemyGroundUnitsToTargetsSubjectToAA(tiPlateauAndZone[1], iAdjLZ, 3, false)
-                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of enem ytargets empty after checking iAdjLZ='..iAdjLZ..'='..tostring(M28Utilities.IsTableEmpty(tEnemyGroundOrGunshipTargets))..'; iCurDistToBase='..iCurDistToBase..'; % of dist from friendl yto enemy='..iCurDistToBase / M28Utilities.GetDistanceBetweenPositions(tAdjLZTeamData[M28Map.reftClosestFriendlyBase], tAdjLZTeamData[M28Map.reftClosestEnemyBase])..'; Mod dist%='..tAdjLZTeamData[M28Map.refiModDistancePercent]..'; bAlwaysInclAdjToStart='..tostring(bAlwaysInclAdjToStart or false)) end
-                                            elseif bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Actual % is too far, iCurDistToBase='..iCurDistToBase..'; tAdjLZTeamData[M28Map.refiModDistancePercent]='..tAdjLZTeamData[M28Map.refiModDistancePercent]..'; Actual %='..iCurDistToBase / M28Utilities.GetDistanceBetweenPositions(tAdjLZTeamData[M28Map.reftClosestFriendlyBase], tAdjLZTeamData[M28Map.reftClosestEnemyBase]))
+                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of enem ytargets empty after checking iAdjLZ='..iAdjLZ..'='..tostring(M28Utilities.IsTableEmpty(tEnemyGroundOrGunshipTargets))..'; iCurDistToBase='..iCurDistToBase..'; % of dist from friendl yto enemy='..iCurDistToBase / iBaseToEnemyDist..'; Mod dist%='..tAdjLZTeamData[M28Map.refiModDistancePercent]..'; bAlwaysInclAdjToStart='..tostring(bAlwaysInclAdjToStart or false)) end
+                                            elseif bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Actual % is too far, iCurDistToBase='..iCurDistToBase..'; tAdjLZTeamData[M28Map.refiModDistancePercent]='..tAdjLZTeamData[M28Map.refiModDistancePercent]..'; Actual %='..iCurDistToBase / iBaseToEnemyDist)
                                             end
                                         elseif bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Midpoint is too far away, iCurDistToBase='..iCurDistToBase)
                                         end
@@ -10599,9 +10602,9 @@ function ManageGunships(iTeam, iAirSubteam)
                 if M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] >= 10000 and M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] > M28Team.tTeamData[iTeam][M28Team.refiGunshipKills] then
                     if M28Team.tAirSubteamData[iAirSubteam][M28Team.refbGunshipsHadAttackOrderLastCycle] then
                         --i.e. want to try and reduce the risk we decide to engage pre-10k losses; suffer a couple of losses when attacking, and that causes us to retreat from a fight we could've won
-                        iGunshipThreatFactorForSameZone = iGunshipThreatFactorForSameZone * (1 + math.min(1.35, 0.9 * (M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] - 10000) / M28Team.tTeamData[iTeam][M28Team.refiGunshipKills]))
+                        iGunshipThreatFactorForSameZone = iGunshipThreatFactorForSameZone * (1 + math.min(1.35, 0.9 * (M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] - 10000) / math.max(1, M28Team.tTeamData[iTeam][M28Team.refiGunshipKills])))
                     else
-                        iGunshipThreatFactorForSameZone = iGunshipThreatFactorForSameZone * (1 + math.min(1.5, 1 * (M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] - 10000) / M28Team.tTeamData[iTeam][M28Team.refiGunshipKills]))
+                        iGunshipThreatFactorForSameZone = iGunshipThreatFactorForSameZone * (1 + math.min(1.5, 1 * (M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] - 10000) / math.max(1, M28Team.tTeamData[iTeam][M28Team.refiGunshipKills])))
                     end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adjusted gunship threat base factor for high gunship losses, M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses]='..M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses]..'; M28Team.tTeamData[iTeam][M28Team.refiGunshipKills]='..M28Team.tTeamData[iTeam][M28Team.refiGunshipKills]..'; iGunshipThreatFactorForSameZone post update='..iGunshipThreatFactorForSameZone..'; M28Team.tAirSubteamData[iAirSubteam][M28Team.refbGunshipsHadAttackOrderLastCycle]='..tostring(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbGunshipsHadAttackOrderLastCycle])) end
                 end
@@ -10668,7 +10671,8 @@ function ManageGunships(iTeam, iAirSubteam)
                 end
                 if not(tTeleportTargetToMoveTo) then
                     local iSearchDistance = 60
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to check if shoudl run due to high AA near where gunships are, Is there AA near gunship P'..iGunshipPlateauOrZero..'; Z'..iGunshipLandOrWaterZone..'; iMaxEnemyAirAA='..iMaxEnemyAirAA..'; iOurGunshipThreat='..iOurGunshipThreat..'; Is there too much AA='..tostring(IsThereAANearLandOrWaterZone(iTeam, iGunshipPlateauOrZero, iGunshipLandOrWaterZone, (iGunshipPlateauOrZero == 0), iOurGunshipThreat / iGunshipThreatFactorForSameZone, iMaxEnemyAirAA                  , iSearchDistance,                               oFrontGunship:GetPosition(),false,                   oFrontGunship:GetPosition(),            math.min(30, 10+iAvailableGunshipCount), oGroundAAEvaluationGunship))..'; bOnlyRunFromAirAAIfInRange='..tostring(bOnlyRunFromAirAAIfInRange or false)) end
+                    local iSafeSameZoneFactor = math.max(0.1, iGunshipThreatFactorForSameZone)
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to check if shoudl run due to high AA near where gunships are, Is there AA near gunship P'..iGunshipPlateauOrZero..'; Z'..iGunshipLandOrWaterZone..'; iMaxEnemyAirAA='..iMaxEnemyAirAA..'; iOurGunshipThreat='..iOurGunshipThreat..'; Is there too much AA='..tostring(IsThereAANearLandOrWaterZone(iTeam, iGunshipPlateauOrZero, iGunshipLandOrWaterZone, (iGunshipPlateauOrZero == 0), iOurGunshipThreat / iSafeSameZoneFactor, iMaxEnemyAirAA                  , iSearchDistance,                               oFrontGunship:GetPosition(),false,                   oFrontGunship:GetPosition(),            math.min(30, 10+iAvailableGunshipCount), oGroundAAEvaluationGunship))..'; bOnlyRunFromAirAAIfInRange='..tostring(bOnlyRunFromAirAAIfInRange or false)) end
                     if M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] < 3 or (M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl] and ((bHaveClearAirControl and iDistToSupport <= 100) or iDistToSupport <= 90)) then iSearchDistance = 40 end
                     if bOnlyRunFromAirAAIfInRange then bOnlyRunFromAirAAIfInRange = false end
                     local oFrontAAGunship = oFrontGunship
@@ -10687,8 +10691,8 @@ function ManageGunships(iTeam, iAirSubteam)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oFrontAAGunship='..oFrontAAGunship.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFrontAAGunship)..' with AARange='..(oFrontAAGunship[M28UnitInfo.refiAARange] or 0)) end
                     end
                     --                                     IsThereAANearLandOrWaterZone(iTeam, iPlateau,             iLandOrWaterZone,       bIsWaterZone,                               iOptionalGroundThreatThreshold, iOptionalAirAAThreatThreshold, iOptionalMaxDistToEdgeOfAdjacentZone, tOptionalStartPointForEdgeOfAdacentZone, bIncludeEnemyGroundAAInAirAAThreat, tOptionalDetailedGroundAAPositionCheck, iIncludeForDetailedIfWithinThisDistOfBeingInRange))
-                    if (bOnlyRunFromAirAAIfInRange and not(IsThereAANearLandOrWaterZone(iTeam, iGunshipPlateauOrZero, iGunshipLandOrWaterZone, (iGunshipPlateauOrZero == 0), iOurGunshipThreat / iGunshipThreatFactorForSameZone, -1                  , iSearchDistance,                               oFrontGunship:GetPosition(),     false,                   oFrontGunship:GetPosition(),            math.min(30, 10+iAvailableGunshipCount), oGroundAAEvaluationGunship)) and (not(InRangeOfEnemyAirAA(oFrontAAGunship)) or not(IsThereAANearLandOrWaterZone(iTeam, iGunshipPlateauOrZero, iGunshipLandOrWaterZone, (iGunshipPlateauOrZero == 0), iOurGunshipThreat / iGunshipThreatFactorForSameZone, iMaxEnemyAirAA                  , iSearchDistance,                               oFrontGunship:GetPosition(),false,                   oFrontGunship:GetPosition(),            math.min(30, 10+iAvailableGunshipCount), oGroundAAEvaluationGunship))))
-                            or (not( bOnlyRunFromAirAAIfInRange) and not(IsThereAANearLandOrWaterZone(iTeam, iGunshipPlateauOrZero, iGunshipLandOrWaterZone, (iGunshipPlateauOrZero == 0), iOurGunshipThreat / iGunshipThreatFactorForSameZone, iMaxEnemyAirAA                  , iSearchDistance,                               oFrontGunship:GetPosition(),false,                   oFrontGunship:GetPosition(),            math.min(30, 10+iAvailableGunshipCount), oGroundAAEvaluationGunship))) then
+                    if (bOnlyRunFromAirAAIfInRange and not(IsThereAANearLandOrWaterZone(iTeam, iGunshipPlateauOrZero, iGunshipLandOrWaterZone, (iGunshipPlateauOrZero == 0), iOurGunshipThreat / iSafeSameZoneFactor, -1                  , iSearchDistance,                               oFrontGunship:GetPosition(),     false,                   oFrontGunship:GetPosition(),            math.min(30, 10+iAvailableGunshipCount), oGroundAAEvaluationGunship)) and (not(InRangeOfEnemyAirAA(oFrontAAGunship)) or not(IsThereAANearLandOrWaterZone(iTeam, iGunshipPlateauOrZero, iGunshipLandOrWaterZone, (iGunshipPlateauOrZero == 0), iOurGunshipThreat / iSafeSameZoneFactor, iMaxEnemyAirAA                  , iSearchDistance,                               oFrontGunship:GetPosition(),false,                   oFrontGunship:GetPosition(),            math.min(30, 10+iAvailableGunshipCount), oGroundAAEvaluationGunship))))
+                            or (not( bOnlyRunFromAirAAIfInRange) and not(IsThereAANearLandOrWaterZone(iTeam, iGunshipPlateauOrZero, iGunshipLandOrWaterZone, (iGunshipPlateauOrZero == 0), iOurGunshipThreat / iSafeSameZoneFactor, iMaxEnemyAirAA                  , iSearchDistance,                               oFrontGunship:GetPosition(),false,                   oFrontGunship:GetPosition(),            math.min(30, 10+iAvailableGunshipCount), oGroundAAEvaluationGunship))) then
 
                         --no nearby enemy air threat so can just evaluate each land zone or water zone on its own merits - cycle through each in order of distance, but first consider adjacent locations
 
@@ -10771,7 +10775,7 @@ function ManageGunships(iTeam, iAirSubteam)
                                         --Once found a zone with targets, use that unless we have another zone where mex is under threat that we want to consider instaed
                                         if bUseDefensively and tSubtable[M28Map.subrefiDistance] > iMaxDefensiveRange then break end
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if P'..tSubtable[M28Map.subrefiPlateauOrPond]..'Z'..tSubtable[M28Map.subrefiLandOrWaterZoneRef]..' is in range, subrefiDistance='..tSubtable[M28Map.subrefiDistance]..'; iDistanceOfFirstTarget='..(iDistanceOfFirstTarget or 'nil')..'; Dist from front gunship to midpoint of target zone (if it is a land zone)='..M28Utilities.GetDistanceBetweenPositions(oFrontGunship:GetPosition(), (M28Map.tAllPlateaus[tSubtable[M28Map.subrefiPlateauOrPond]][M28Map.subrefPlateauLandZones][tSubtable[M28Map.subrefiLandOrWaterZoneRef]][M28Map.subrefMidpoint] or {0,0,0}))..'; subrefbIsWaterZone='..tostring(tSubtable[M28Map.subrefbIsWaterZone] or false)) end
-                                        if iPostFirstTargetCount == 0 or (tSubtable[M28Map.subrefiDistance] <= iDistanceOfFirstTarget + iPostTargetMaxDistance) or (not(tSubtable[M28Map.subrefbIsWaterZone]) and tSubtable[M28Map.subrefiDistance] <= iDistanceOfFirstTarget + iPostTargetMaxDistance + iDistFromFrontGunshipToMidpoint and M28Utilities.GetDistanceBetweenPositions(oFrontGunship:GetPosition(), M28Map.tAllPlateaus[tSubtable[M28Map.subrefiPlateauOrPond]][M28Map.subrefPlateauLandZones][tSubtable[M28Map.subrefiLandOrWaterZoneRef]][M28Map.subrefMidpoint]) <= tSubtable[M28Map.subrefiDistance]) then
+                                        if iPostFirstTargetCount == 0 or (tSubtable[M28Map.subrefiDistance] <= (iDistanceOfFirstTarget or 0) + iPostTargetMaxDistance) or (not(tSubtable[M28Map.subrefbIsWaterZone]) and tSubtable[M28Map.subrefiDistance] <= (iDistanceOfFirstTarget or 0) + iPostTargetMaxDistance + iDistFromFrontGunshipToMidpoint and M28Utilities.GetDistanceBetweenPositions(oFrontGunship:GetPosition(), M28Map.tAllPlateaus[tSubtable[M28Map.subrefiPlateauOrPond]][M28Map.subrefPlateauLandZones][tSubtable[M28Map.subrefiLandOrWaterZoneRef]][M28Map.subrefMidpoint]) <= tSubtable[M28Map.subrefiDistance]) then
                                             if bMidpointPlayableOverride and tSubtable[M28Map.subrefiDistance] >= 120 then bMidpointPlayableOverride = false end
                                             if not(bCheckForAirAA) and tSubtable[M28Map.subrefiDistance] > iDistToStartCheckingForAirAA then bCheckForAirAA = true end
                                             if tSubtable[M28Map.subrefiDistance] <= 110 or M28Map.bIsCampaignMap then
@@ -10835,7 +10839,7 @@ function ManageGunships(iTeam, iAirSubteam)
                                                 --We have enemies to potentially target - however if tthey are of very low value relative to gunships want to search for other more high value zones that wea re interested in targeting
                                                 local iCurEnemyPlateauOrZero
                                                 if tSubtable[M28Map.subrefbIsWaterZone] then iCurEnemyPlateauOrZero = 0
-                                                else iCurEnemyPlateauOrZero = tSubtable[M28Map.subrefiPlateauOrPond]
+                                                else iCurEnemyPlateauOrZero = (tSubtable[M28Map.subrefiPlateauOrPond] or 0)
                                                 end
                                                 local iCurEnemyZone = tSubtable[M28Map.subrefiLandOrWaterZoneRef]
 
@@ -10897,7 +10901,7 @@ function ManageGunships(iTeam, iAirSubteam)
                                                     end
                                                 end
                                             end
-                                        elseif bDontLookForMoreTargets or (iPostFirstTargetCount > 0 and tSubtable[M28Map.subrefiDistance] > iDistanceOfFirstTarget + iPostTargetMaxDistance + iGunshipZoneRadius) then
+                                        elseif bDontLookForMoreTargets or (iPostFirstTargetCount > 0 and tSubtable[M28Map.subrefiDistance] > (iDistanceOfFirstTarget or 0) + iPostTargetMaxDistance + iGunshipZoneRadius) then
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Ending loop, bDontLookForMoreTargets='..tostring(bDontLookForMoreTargets)..'; iPostFirstTargetCount='..iPostFirstTargetCount) end
                                             break
                                         end
@@ -10917,7 +10921,7 @@ function ManageGunships(iTeam, iAirSubteam)
         if M28Utilities.IsTableEmpty(tGunshipsNotNearFront) == false and (bHaveGunshipsVeryFarFromFront or M28Utilities.IsTableEmpty(tEnemyGroundOrGunshipTargets)) and (not(M28Map.bIsCampaignMap) or M28Conditions.IsLocationInPlayableArea(oFrontGunship:GetPosition())) then
             bGivenOrdersToFarFromFrontGunships = true
             local tiPlateauAndZonesConsidered = {}
-            local tiPlateauAndZonesForHighHealthConsidered
+            local tiPlateauAndZonesForHighHealthConsidered = {}
             local bCurEntrySafe
             local bAlwaysConsolidateHighHealthGunships = false
             local iGroundAAHighHealthThreatThreshold
@@ -10945,7 +10949,7 @@ function ManageGunships(iTeam, iAirSubteam)
                         local iCurPlateauOrZero, iCurZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oUnit:GetPosition())
                         if tiPlateauAndZonesConsidered[iCurPlateauOrZero][iCurZone] then
                             bCurEntrySafe = true
-                        elseif tiPlateauAndZonesForHighHealthConsidered[iCurPlateauOrZero][iCurZone] == nil then
+                        elseif not(tiPlateauAndZonesForHighHealthConsidered[iCurPlateauOrZero]) or tiPlateauAndZonesForHighHealthConsidered[iCurPlateauOrZero][iCurZone] == nil then
                             bCurEntrySafe = false
                             local tPositionTowardsFront = M28Utilities.MoveInDirection(oUnit:GetPosition(), M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), oFrontGunship:GetPosition()), iCloseToFrontThreshold, true, false, false)
                             if tPositionTowardsFront then
@@ -11161,7 +11165,7 @@ function ManageGunships(iTeam, iAirSubteam)
             local oUnit =  tGunshipsForRefueling[iCurEntry]
             iUnitDistToRally = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tRallyPoint)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..': iUnitDistToRally='..iUnitDistToRally..'; iDistToMoveToAltPoint='..iDistToMoveToAltPoint..'; iDistFromRallyToGunship='..iDistFromRallyToGunship) end
-            if iUnitDistToRally > 10 + iDistToMoveToAltPoint and iUnitDistToRally / iDistFromRallyToGunship >= 0.25  then
+            if (iDistFromRallyToGunship or 0) > 0 and iUnitDistToRally > 10 + iDistToMoveToAltPoint and iUnitDistToRally / math.max(1, (iDistFromRallyToGunship or 0)) >= 0.25  then
                 iAngleFromRallyToUnit = M28Utilities.GetAngleFromAToB(tRallyPoint, oUnit:GetPosition())
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAngleFromRallyToUnit='..iAngleFromRallyToUnit..'; iAngleFromRallyToGunship='..iAngleFromRallyToGunship..'; Angle to via rally point to unit='..M28Utilities.GetAngleFromAToB(tViaFromRallyPoint, oUnit:GetPosition())) end
                 if M28Utilities.GetAngleDifference(iAngleFromRallyToUnit, iAngleFromRallyToGunship) <= 10 or M28Utilities.GetAngleDifference(M28Utilities.GetAngleFromAToB(tViaFromRallyPoint, oUnit:GetPosition()), iAngleFromRallyToGunship) <= 10 then
@@ -11300,8 +11304,9 @@ function UpdateScoutingShortlist(iTeam)
                 iIntervalWanted =  tiTimeByPriority[tLZOrWZTeamData[M28Map.refiScoutingPriority]] + math.pow(tLZOrWZTeamData[M28Map.refiRecentlyFailedScoutAttempts], 3)
                 if tLZOrWZTeamData[M28Map.refiRadarCoverage] >= 50 then iIntervalWanted = iIntervalWanted * iRadarFactor end
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iWaterZone='..iWaterZone..'; tLZOrWZTeamData[M28Map.refiTimeLastHadVisual]='..(tLZOrWZTeamData[M28Map.refiTimeLastHadVisual] or 'nil')..'; Time since last had visula='..GetGameTimeSeconds() - (tLZOrWZTeamData[M28Map.refiTimeLastHadVisual] or 0)..'; iIntervalWanted='..iIntervalWanted) end
-                if GetGameTimeSeconds() - (tLZOrWZTeamData[M28Map.refiTimeLastHadVisual] or 0) > iIntervalWanted then
-                    iLongestOverdueScoutingTarget = math.max(GetGameTimeSeconds() - (tLZOrWZTeamData[M28Map.refiTimeLastHadVisual] or 0) - iIntervalWanted, iLongestOverdueScoutingTarget)
+                iAmountOverIntervalWanted = GetGameTimeSeconds() - (tLZOrWZTeamData[M28Map.refiTimeLastHadVisual] or 0) - iIntervalWanted
+                if iAmountOverIntervalWanted > 0 then
+                    iLongestOverdueScoutingTarget = math.max(iAmountOverIntervalWanted, iLongestOverdueScoutingTarget)
                     if iLongestOverdueScoutingTarget >= iLongestOverdueRequirement then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding water zone '..iWaterZone..' to shortlist') end
                         table.insert(tShortlist, {0, iWaterZone})
@@ -13130,8 +13135,8 @@ function GetWaterZoneForTransportToTravelTo(iTeam, oUnit, bReclaimOnly)
             local bDontHaveLocationInPlayableArea
             local iCurPond
             for iEntry, iWaterZone in tShortlist do
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering entry '..iEntry..'; iWaterZone='..iWaterZone..'; Time last failed to drop here='..(M28Team.tTeamData[iTeam][M28Team.refiLastFailedWaterZoneDropTime][iWaterZone] or 'nil')..'; Time last dropped='..(M28Team.tTeamData[iTeam][M28Team.reftiLastTransportDropByPlateauAndZone][0][iWaterZone] or 'nil')) end
-                if GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiLastFailedWaterZoneDropTime][iWaterZone] or -300) >= 300 and (not(M28Team.tTeamData[iTeam][M28Team.reftiLastTransportDropByPlateauAndZone][0][iWaterZone]) or GetGameTimeSeconds() - M28Team.tTeamData[iTeam][M28Team.reftiLastTransportDropByPlateauAndZone][0][iWaterZone] >= 200) then --we also check the time of last engi drop against the specific zone below
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering entry '..iEntry..'; iWaterZone='..iWaterZone..'; Time last failed to drop here='..(M28Team.tTeamData[iTeam][M28Team.refiLastFailedWaterZoneDropTime] and M28Team.tTeamData[iTeam][M28Team.refiLastFailedWaterZoneDropTime][iWaterZone] or 'nil')..'; Time last dropped='..(M28Team.tTeamData[iTeam][M28Team.reftiLastTransportDropByPlateauAndZone][0][iWaterZone] or 'nil')) end
+                if GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiLastFailedWaterZoneDropTime] and M28Team.tTeamData[iTeam][M28Team.refiLastFailedWaterZoneDropTime][iWaterZone] or -300) >= 300 and (not(M28Team.tTeamData[iTeam][M28Team.reftiLastTransportDropByPlateauAndZone][0][iWaterZone]) or GetGameTimeSeconds() - M28Team.tTeamData[iTeam][M28Team.reftiLastTransportDropByPlateauAndZone][0][iWaterZone] >= 200) then --we also check the time of last engi drop against the specific zone below
                     bDontHaveLocationInPlayableArea = not(bDontCheckPlayableArea)
                     iCurPond =   M28Map.tiPondByWaterZone[iWaterZone]
                     local tWZData = M28Map.tPondDetails[iCurPond][M28Map.subrefPondWaterZones][iWaterZone]
@@ -14185,7 +14190,7 @@ function NovaxCoreTargetLoop(aiBrain, oNovax, bCalledFromUnitDeath)
 
         --If called from a unit dying only get a new target if the novax has an attack order on a unit
         local bGetNewTarget = true
-        if bCalledFromUnitDeath and oNovax[M28Orders.refiOrderCount] > 0 then
+        if bCalledFromUnitDeath and (oNovax[M28Orders.refiOrderCount] or 0) > 0 then
             bGetNewTarget = false
             local tLastOrder = oNovax[M28Orders.reftiLastOrders][oNovax[M28Orders.refiOrderCount]]
             if tLastOrder[M28Orders.subrefiOrderType] == M28Orders.refiOrderIssueAttack then
@@ -14348,7 +14353,7 @@ function GetNovaxTarget(aiBrain, oNovax)
 
     --Check for priority override (but still consider shields and ACU even if have a priority target)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Time='..GetGameTimeSeconds()..'; Is there a valid target override set=' .. tostring(oNovax[refoPriorityTargetOverride]) .. '; Time since last override=' .. GetGameTimeSeconds() - (oNovax[refiTimeOfLastOverride] or -100)) end
-    if M28UnitInfo.IsUnitValid(oNovax[refoPriorityTargetOverride]) and (GetGameTimeSeconds() - oNovax[refiTimeOfLastOverride]) <= 11 then
+    if M28UnitInfo.IsUnitValid(oNovax[refoPriorityTargetOverride]) and (GetGameTimeSeconds() - (oNovax[refiTimeOfLastOverride] or -100)) <= 11 then
 
         --Are there any near-exposed shields nearby? Then target them instead
 
@@ -14468,7 +14473,7 @@ function GetNovaxTarget(aiBrain, oNovax)
         local toUnshieldedNearbyFixedShields = {}
         for iUnit, oUnit in tEnemyUnits do
             --Ignore units that are mobile and attached, or underwater
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Considering enemy unit ' .. oUnit.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oUnit) .. '; Unit state=' .. M28UnitInfo.GetUnitState(oUnit) .. '; Does it contain mobile category=' .. tostring(EntityCategoryContains(categories.MOBILE, oUnit.UnitId)) .. '; is it underwater=' .. tostring(M28UnitInfo.IsUnitUnderwater(oUnit)) .. '; Is it under shield=' .. tostring(DoShieldsCoverUnit(oUnit, oUnit))..'; Unti AIBrain owner='..oUnit:GetAIBrain().Nickname..' with index '..oUnit:GetAIBrain():GetArmyIndex()..'; Dist to unit='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNovax:GetPosition())..'; Fraction complete='..oUnit:GetFractionComplete()..'; Under construction shield condition='..tostring(iFractionComplete > 0.35 and oUnitBP.Defense.Shield.ShieldMaxHealth and oUnitBP.Defense.Shield.ShieldMaxHealth >= 10000 and oUnit:GetHealth() <= 500 and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNovax:GetPosition()) <= iShortSearchRange)) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Considering enemy unit ' .. oUnit.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oUnit) .. '; Unit state=' .. M28UnitInfo.GetUnitState(oUnit) .. '; Does it contain mobile category=' .. tostring(EntityCategoryContains(categories.MOBILE, oUnit.UnitId)) .. '; is it underwater=' .. tostring(M28UnitInfo.IsUnitUnderwater(oUnit)) .. '; Is it under shield=' .. tostring(DoShieldsCoverUnit(oUnit, oUnit))..'; Unti AIBrain owner='..oUnit:GetAIBrain().Nickname..' with index '..oUnit:GetAIBrain():GetArmyIndex()..'; Dist to unit='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNovax:GetPosition())..'; Fraction complete='..oUnit:GetFractionComplete()..'; Under construction shield condition='..tostring((iFractionComplete or 0) > 0.35 and oUnitBP and oUnitBP.Defense.Shield.ShieldMaxHealth and oUnitBP.Defense.Shield.ShieldMaxHealth >= 10000 and oUnit:GetHealth() <= 500 and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNovax:GetPosition()) <= iShortSearchRange)) end
             if not (oUnit:IsUnitState('Attached') and EntityCategoryContains(categories.MOBILE, oUnit.UnitId)) and not(M28UnitInfo.IsUnitUnderwater(oUnit)) then
                 --Ignore units that are shielded
                 if not (DoShieldsCoverUnit(oUnit, oUnit)) or (EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oUnit.UnitId) and (oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][1] or 0) > 0 and (M28Map.tAllPlateaus[oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][1]][M28Map.subrefPlateauLandZones][oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2]][M28Map.subrefLZTeamData][iTeam][M28Map.subrefThreatEnemyShield] or 0) == 0 and not(DoShieldsCoverUnit(oUnit, oUnit, true, math.max(iShieldHealthThreshold + 1000, iShieldHealthThreshold * 1.3)))) then
@@ -14511,7 +14516,7 @@ function GetNovaxTarget(aiBrain, oNovax)
                         iCurDPSMod = 0
                     end
                     iCurDPSMod = iCurDPSMod + (oUnitBP.Defense.RegenRate or 0)
-                    iTimeToTarget = math.max(0, M28Utilities.GetDistanceBetweenPositions(oNovax:GetPosition(), oUnit:GetPosition()) - iRange) / iSpeed
+                    iTimeToTarget = math.max(0, M28Utilities.GetDistanceBetweenPositions(oNovax:GetPosition(), oUnit:GetPosition()) - iRange) / math.max(1, iSpeed)
                     iCurShield, iMaxShield = M28UnitInfo.GetCurrentAndMaximumShield(oUnit)
 
                     if iMaxShield >= 6000 and iCurShield == 0 and oUnit:GetHealth() < 1000 then
@@ -14550,7 +14555,7 @@ function GetNovaxTarget(aiBrain, oNovax)
                         end
                         --Could the ACU get under a shield before it dies?
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Have a nearby ACU target, will consider if we can kill it before it gets to safety; iNearestShield=' .. iNearestShield .. '; iACUSpeed=' .. iACUSpeed) end
-                        if iNearestShield / iACUSpeed > iTimeToKillTarget then
+                        if iNearestShield / math.max(0.5, iACUSpeed) > iTimeToKillTarget then
 
                             iNearestWater = nil
                             if iStartPlateauOrZero > 0 and ((tStartLZOrWZData[M28Map.subrefAdjacentWaterZones]) == nil or next(tStartLZOrWZData[M28Map.subrefAdjacentWaterZones]) == nil) then
@@ -14576,7 +14581,7 @@ function GetNovaxTarget(aiBrain, oNovax)
                                 end
                             end
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': iNearestWater=' .. (iNearestWater or 'nil')) end
-                            if (iNearestWater or 10000) / iACUSpeed > iTimeToKillTarget then
+                            if (iNearestWater or 10000) / math.max(0.5, iACUSpeed) > iTimeToKillTarget then
                                 iCurValue = iCurValue * 30
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Think we can kill the ACU so massively increasing the curvalue to ' .. iCurValue) end
                             end
@@ -15144,7 +15149,7 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
                                         iZonesConsideredAfterFirstTarget = iZonesConsideredAfterFirstTarget + 1
                                         if iZonesConsideredAfterFirstTarget >= 6 then
                                             if iZonesConsideredAfterFirstTarget >= 20 or (tSubtable[M28Map.subrefiDistance] or 0) - (iDistFromFirstZoneToBomber or 50) >= 90 then
-                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Already considered '..(iZonesConsideredAfterFirstTarget - 1)..' zones after the first, dist threshold vs dist from first zone to bomber='..tSubtable[M28Map.subrefiDistance] - iDistFromFirstZoneToBomber..' so will stop searching for more, dist to bomber zone='..tSubtable[M28Map.subrefiDistance]) end
+                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Already considered '..(iZonesConsideredAfterFirstTarget - 1)..' zones after the first, dist threshold vs dist from first zone to bomber='..(tSubtable[M28Map.subrefiDistance] - (iDistFromFirstZoneToBomber or 50))..' so will stop searching for more, dist to bomber zone='..tSubtable[M28Map.subrefiDistance]) end
                                                 break
                                             end
                                         end
@@ -15226,8 +15231,8 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
                                 end
                                 if M28Utilities.IsTableEmpty(tFirstZoneWithTargetsMidpoint) == false then
                                     --We have a target, so consider SAMs and T3 MAA in nearby zones that we haven't already considered that are near here
-                                    local tMidpoint = M28Utilities.MoveInDirection(oBomber:GetPosition(), M28Utilities.GetAngleFromAToB(oBomber:GetPosition(), tFirstZoneWithTargetsMidpoint), iDistFromFirstZoneToBomber * 0.7)
-                                    local tNearbyDangerousAA = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[81] or _m28InitCat and _m28InitCat()[81] or (M28UnitInfo.refCategoryGroundAA + M28UnitInfo.refCategoryCruiser)), tMidpoint, math.min(175, iDistFromFirstZoneToBomber * 0.5), 'Enemy')
+                                    local tMidpoint = M28Utilities.MoveInDirection(oBomber:GetPosition(), M28Utilities.GetAngleFromAToB(oBomber:GetPosition(), tFirstZoneWithTargetsMidpoint), (iDistFromFirstZoneToBomber or 50) * 0.7)
+                                    local tNearbyDangerousAA = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[81] or _m28InitCat and _m28InitCat()[81] or (M28UnitInfo.refCategoryGroundAA + M28UnitInfo.refCategoryCruiser)), tMidpoint, math.min(175, (iDistFromFirstZoneToBomber or 50) * 0.5), 'Enemy')
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will cycle through each nearby T3 SAM, MAA or cruiser near the target and make sure that zone has been included in the table of potentail targets, is tNearbyDangerousAA empty='..tostring(M28Utilities.IsTableEmpty(tNearbyDangerousAA))) end
                                     if M28Utilities.IsTableEmpty(tNearbyDangerousAA) == false then
                                         for iUnit, oUnit in tNearbyDangerousAA do
@@ -15396,7 +15401,7 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
                                         if iModDist < iDistOfBestTarget - iDistThresholdForFurtherAwayAA or (iModDist < iDistOfBestTarget and iCurDamage >= iHighestDamage) or ((iModDist < iDistOfBestTarget + iReducedDistanceThreshold or iHighestDamage < iDamageThresholdForReducedDistance) and iCurDamage > iHighestDamage * iDamageFactorForFurtherAwayTarget) then
                                             --Do we think our  bomb will hit? if not, then reduce damage to 1% of current estimate
                                             local tEstFiringPosition
-                                            if iCurDist <= oBomber[M28UnitInfo.refiBomberRange] then
+                                            if iCurDist <= (oBomber[M28UnitInfo.refiBomberRange] or 30) then
                                                 tEstFiringPosition = oBomber:GetPosition()
                                             else
                                                 tEstFiringPosition = M28Utilities.MoveInDirection(oBomber:GetPosition(), M28Utilities.GetAngleFromAToB(oBomber:GetPosition(), oUnit:GetPosition()), iCurDist - (oBomber[M28UnitInfo.refiBomberRange] or 30))
@@ -15409,7 +15414,7 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
                                             else
                                                 oUnit[M28UnitInfo.refbExpBomberShotBlocked] = false
                                             end
-                                            if iCurDamage > iHighestDamage or (iModDist < iDistOfBestTarget and iCurDamage > iHighestDamage / iDamageFactorForFurtherAwayTarget) then
+                                            if iCurDamage > iHighestDamage or (iModDist < iDistOfBestTarget and iCurDamage > iHighestDamage / math.max(0.1, iDamageFactorForFurtherAwayTarget)) then
                                                 iHighestDamage = iCurDamage
                                                 oBestEnemyTarget = oUnit
                                                 iDistOfBestTarget = iCurDist
@@ -15564,14 +15569,19 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
                                                 if iAngleFromTargetToShield > iAngleFromTargetToBomber then iRadianAngleA = M28Utilities.ConvertAngleToRadians(iAngleFromTargetToShield - iAngleFromTargetToBomber)
                                                 else iRadianAngleA = M28Utilities.ConvertAngleToRadians(iAngleFromTargetToBomber - iAngleFromTargetToShield)
                                                 end
-                                                iRadianAngleB = math.asin(iDistFromTargetToShield * math.sin(iRadianAngleA)/iShieldRadius)
-                                                iRadianAngleC = 180 - M28Utilities.ConvertRadiansToAngle(iRadianAngleA) - M28Utilities.ConvertRadiansToAngle(iRadianAngleB)
-                                                iDistFromShieldToBomberPath = math.sqrt(iShieldRadius * iShieldRadius + iDistFromTargetToShield * iDistFromTargetToShield - 2 * iDistFromTargetToShield * iShieldRadius * math.cos(iRadianAngleC))
-                                                if iMinShieldExtendDistance > iDistFromShieldToBomberPath then
-                                                    iMinShieldExtendDistance = iDistFromShieldToBomberPath
-                                                    if bDebugMessages == true then oFurthestShieldForDebug = oShield end
+                                                if iShieldRadius > 0 then
+                                                    local iSinB = iDistFromTargetToShield * math.sin(iRadianAngleA) / iShieldRadius
+                                                    if math.abs(iSinB) <= 1 then
+                                                        iRadianAngleB = math.asin(iSinB)
+                                                        iRadianAngleC = math.pi - iRadianAngleA - iRadianAngleB
+                                                        iDistFromShieldToBomberPath = math.sqrt(math.max(0, iShieldRadius * iShieldRadius + iDistFromTargetToShield * iDistFromTargetToShield - 2 * iDistFromTargetToShield * iShieldRadius * math.cos(iRadianAngleC)))
+                                                        if iMinShieldExtendDistance > iDistFromShieldToBomberPath then
+                                                            iMinShieldExtendDistance = iDistFromShieldToBomberPath
+                                                            if bDebugMessages == true then oFurthestShieldForDebug = oShield end
+                                                        end
+                                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering shield '..oShield.UnitId..M28UnitInfo.GetUnitLifetimeCount(oShield)..'; Shield health='..oShield.MyShield:GetHealth()..'; iShieldRadius='..iShieldRadius..'; iDistFromTargetToShield='..iDistFromTargetToShield..'; iAngleFromTargetToShield='..iAngleFromTargetToShield..'; AngleA='..M28Utilities.ConvertRadiansToAngle(iRadianAngleA)..'; AngleB='..M28Utilities.ConvertRadiansToAngle(iRadianAngleB)..'; AngleC='..M28Utilities.ConvertRadiansToAngle(iRadianAngleC)..'; iDistFromShieldToBomberPath='..iDistFromShieldToBomberPath) end
+                                                    end
                                                 end
-                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering shield '..oShield.UnitId..M28UnitInfo.GetUnitLifetimeCount(oShield)..'; Shield health='..oShield.MyShield:GetHealth()..'; iShieldRadius='..iShieldRadius..'; iDistFromTargetToShield='..iDistFromTargetToShield..'; iAngleFromTargetToShield='..iAngleFromTargetToShield..'; AngleA='..M28Utilities.ConvertRadiansToAngle(iRadianAngleA)..'; AngleB='..M28Utilities.ConvertRadiansToAngle(iRadianAngleB)..'; AngleC='..M28Utilities.ConvertRadiansToAngle(iRadianAngleC)..'; iDistFromShieldToBomberPath='..iDistFromShieldToBomberPath) end
                                             end
                                         end
                                         if iMinShieldExtendDistance >= 2 and iMinShieldExtendDistance <= 50 then
@@ -15585,7 +15595,7 @@ function ManageExperimentalBomber(iTeam, iAirSubteam)
                                             --Check shot not blocked
                                             local tEstFiringPosition
                                             local iDistToTarget = M28Utilities.GetDistanceBetweenPositions(tTarget, oBomber:GetPosition())
-                                            if iDistToTarget <= oBomber[M28UnitInfo.refiBomberRange] then
+                                            if iDistToTarget <= (oBomber[M28UnitInfo.refiBomberRange] or 30) then
                                                 tEstFiringPosition = oBomber:GetPosition()
                                             else
                                                 tEstFiringPosition = M28Utilities.MoveInDirection(oBomber:GetPosition(), M28Utilities.GetAngleFromAToB(oBomber:GetPosition(), tTarget), iDistToTarget - (oBomber[M28UnitInfo.refiBomberRange] or 30))
@@ -15954,40 +15964,44 @@ function AssignASFsToEnemyStrats(tAvailableAirAA, iTeam, iAirSubteam)
                 oClosestStratToRallyPoint = oStrat
             end
         end
-        --Get closest (available) asfs to the strat
-        local iClosest1Dist = 10000
-        local iClosest2Dist = 10000
-        local oClosest1, oClosest2
-        for iUnit, oUnit in toASFs do
-            iCurDist = M28Utilities.GetDistanceBetweenPositions(oClosestStratToRallyPoint:GetPosition(), oUnit:GetPosition())
-            if iCurDist < iClosest2Dist then
-                if iCurDist < iClosest1Dist then
-                    iClosest2Dist = iClosest1Dist
-                    oClosest2 = oClosest1
-                    iClosest1Dist = iCurDist
-                    oClosest1 = oUnit
+        if oClosestStratToRallyPoint then
+            --Get closest (available) asfs to the strat
+            local iClosest1Dist = 10000
+            local iClosest2Dist = 10000
+            local oClosest1, oClosest2
+            for iUnit, oUnit in toASFs do
+                iCurDist = M28Utilities.GetDistanceBetweenPositions(oClosestStratToRallyPoint:GetPosition(), oUnit:GetPosition())
+                if iCurDist < iClosest2Dist then
+                    if iCurDist < iClosest1Dist then
+                        iClosest2Dist = iClosest1Dist
+                        oClosest2 = oClosest1
+                        iClosest1Dist = iCurDist
+                        oClosest1 = oUnit
+                    else
+                        oClosest2 = oUnit
+                        iClosest2Dist = iCurDist
+                    end
+                end
+            end
+
+
+            if oClosest1 then
+                if (oClosestStratToRallyPoint[refiAssignedSuicideASF] or 0) < 1 and oClosest2 then
+                    --Assign both asfs
+                    ForkThread(SuicideASFIntoStrat, oClosestStratToRallyPoint, oClosest1)
+                    ForkThread(SuicideASFIntoStrat, oClosestStratToRallyPoint, oClosest2)
+                    for iUnit, oUnit in tAvailableAirAA do
+                        if oUnit == oClosest1 or oUnit == oClosest2 then
+                            table.remove(tAvailableAirAA, iUnit)
+                        end
+                    end
                 else
-                    oClosest2 = oUnit
-                    iClosest2Dist = iCurDist
-                end
-            end
-        end
-
-
-        if oClosestStratToRallyPoint[refiAssignedSuicideASF] < 1 and oClosest2 then
-            --Assign both asfs
-            ForkThread(SuicideASFIntoStrat, oClosestStratToRallyPoint, oClosest1)
-            ForkThread(SuicideASFIntoStrat, oClosestStratToRallyPoint, oClosest2)
-            for iUnit, oUnit in tAvailableAirAA do
-                if oUnit == oClosest1 or oUnit == oClosest2 then
-                    table.remove(tAvailableAirAA, iUnit)
-                end
-            end
-        else
-            ForkThread(SuicideASFIntoStrat, oClosestStratToRallyPoint, oClosest1)
-            for iUnit, oUnit in tAvailableAirAA do
-                if oUnit == oClosest1 then
-                    table.remove(tAvailableAirAA, iUnit)
+                    ForkThread(SuicideASFIntoStrat, oClosestStratToRallyPoint, oClosest1)
+                    for iUnit, oUnit in tAvailableAirAA do
+                        if oUnit == oClosest1 then
+                            table.remove(tAvailableAirAA, iUnit)
+                        end
+                    end
                 end
             end
         end
