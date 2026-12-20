@@ -1,0 +1,26 @@
+# M28AI Formal Verification & Quantitative QA Specs
+
+This directory holds the machine-checkable formal specification contracts, Signal Temporal Logic (STL) quantitative runtime baselines, and monotonic verification floors for **M28AI** targeting **Supreme Commander: Forged Alliance (Steam `1.5.3599` / LuaPlus 5.0.1)** under **QUIET**.
+
+All files in `.verify/` are pure JSON/Markdown metadata (no `.lua` runtime files) and are checked byte-for-byte against the external verification harness (`Frontline-Eyes/scfa/` + `prove/lean/ScfaProve/`).
+
+## Layout
+
+- [`manifest.json`](manifest.json) — Monotonic verification floors (Lean 4 theorem/module counts, 0 `sorry`/custom `axiom`, 0 lint errors/warnings, LuaPlus 5.0.1 bytecode limits, dual-SMT & diff-VM floors, and extracted Lua sources).
+- [`stl_baselines.json`](stl_baselines.json) — Quantitative `SCFA-STL-01..12` (and `04b`) robustness thresholds for sim speed, tick stutters, GC churn, late-game heap per unit, dead-entity retention, factory selector latency, mass-overflow continuity, live `Projectile.lua` hook dispatch, and spatial non-stagnation.
+- [`specs/`](specs/) — Machine-checkable invariant specs compiled to Lean 4.14.0 (`SpecSuiteProofs.lean`), Lua guards, Python spec tests, and STL rules:
+  - [`eco_factory_gate.spec.json`](specs/eco_factory_gate.spec.json) — Factory eco-stall bypass, overflow continuity, and T1-to-T3 mex tier gate invariants.
+  - [`hook_chain_commutativity.spec.json`](specs/hook_chain_commutativity.spec.json) — Non-destructive hook chaining (`Projectile.lua` with QCE, `ScenarioUtilities.lua` preserving non-M28 brains).
+  - [`micro_sentinel_bounds.spec.json`](specs/micro_sentinel_bounds.spec.json) — LuaPlus 5.0.1 finite sentinel (`1e9` replacing nil `math.huge`), `^` bitwise-XOR guard, and bounded queues/tables.
+  - [`spatial_grid_soundness.spec.json`](specs/spatial_grid_soundness.spec.json) — 64-unit land/naval threat spatial grid coverage and distance monotonicity.
+
+## Verified Guarantees (`V304`)
+
+| Layer | Check | Status |
+| :--- | :--- | :--- |
+| **Static & Bytecode Lint** | 65 M28AI Lua files (`MAXUPVALUES <= 32`, `MAXLOCALS <= 190`, `MAXSTACK <= 245`, no `math.huge` / `%` / float `^`, 0 `OP_SETGLOBAL` leaks, 3/3 hook-chaining checks) | **65/65 PASS (0 errors, 0 warnings)** |
+| **Dual-SMT Proof Kernel** | Curated M28AI safety obligations cross-checked with **Z3 5.5.0 == CVC5 1.5.0** + 65-file L2 census + git diff-ratchet | **50 fns / 363/363 QED (100% agreement)** |
+| **Lean 4.14.0 Proofs** | 9 zero-import `ScfaProve` modules (incl. `ExtractedL3` synced to live M28AI constants) | **164 public theorems, 0 `sorry`, 0 `axiom`** |
+| **Steam LuaPlus 5.0.1 VM** | Differential VM model verified directly against live Steam `SupremeCommander.exe` + `LuaPlus_1081.dll` + `MohoEngine.dll` | **233/233 matches (0 mismatches)** |
+| **Behavioral Unit Suite** | M28AI Lua behavioral & regression tests | **1,522 tests, 0 new M28AI failures** |
+| **Live Steam QA & STL** | Native 600s 2v2 whitebox QA (`--3d`) + 3-seed falsifier + quantitative `SCFA-STL-01..12` | **8/8 whitebox PASS, 7/7 STL PASS, 0 Lua errors** |

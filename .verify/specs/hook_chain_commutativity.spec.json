@@ -1,0 +1,88 @@
+{
+  "schema_version": "rattle-spec-v1",
+  "name": "hook_chain_commutativity",
+  "title": "M28AI + QCE Projectile & ScenarioUtilities Load-Order Commutativity Contract",
+  "module": "M28AI/hook/lua/sim/projectile.lua, QCE/hook/lua/sim/Projectile.lua, ScenarioUtilities.lua",
+  "owner": "m28ai_qce_hooks",
+  "constants": {
+    "load_order_count": 4,
+    "expected_do_damage_calls": 1,
+    "expected_terrain_dispatch_with_m28": 1,
+    "expected_terrain_dispatch_without_m28": 0,
+    "require_m28_qce_chain_flag": 1,
+    "require_qce_call_on_m28_impact": 1,
+    "require_scenario_non_destructive_chain": 1
+  },
+  "inputs": [
+    {"name": "loadOrder", "type": "enum", "desc": "One of M28Only, QCEOnly, M28ThenQCE, QCEThenM28"},
+    {"name": "isTerrainImpact", "type": "bool", "desc": "True when targetType == 'Terrain'"},
+    {"name": "isM28Brain", "type": "bool", "desc": "True when brain.M28AI or brain.M28Easy"}
+  ],
+  "requires": [
+    "QCE Projectile sets M28QCEOnImpactChainsM28 = true and invokes self:OnM28Impact when present",
+    "M28 projectile guards OnM28Impact with `if not(self.M28QCEOnImpactChainsM28)` and chains M28OldProjectile.OnImpact",
+    "ScenarioUtilities preserves M28OldInitializeSkirmishSystems for non-M28 brains"
+  ],
+  "ensures": [
+    "For all 4 load orders, DoDamage executes exactly once per OnImpact",
+    "Whenever M28 is loaded (M28Only, M28ThenQCE, QCEThenM28), DispatchOnImpactTerrain executes exactly once on Terrain impact and 0 times on non-Terrain impact",
+    "M28ThenQCE and QCEThenM28 produce identical (DoDamage, DispatchOnImpactTerrain) execution counts (load-order commutativity)",
+    "Non-M28 brains in ScenarioUtilities.InitializeSkirmishSystems delegate to M28OldInitializeSkirmishSystems"
+  ],
+  "invariants": [
+    {"id": "H1_SINGLE_DO_DAMAGE", "expr": "forall order, doDamageCount == 1"},
+    {"id": "H2_SINGLE_M28_TERRAIN_DISPATCH", "expr": "m28Loaded && isTerrain => terrainDispatchCount == 1"},
+    {"id": "H3_LOAD_ORDER_COMMUTATIVE", "expr": "exec(M28ThenQCE, t) == exec(QCEThenM28, t)"},
+    {"id": "H4_SCENARIO_PRESERVES_NON_M28", "expr": "!isM28Brain => delegatesToOldInitializeSkirmishSystems"}
+  ],
+  "stl_envelopes": [
+    {
+      "id": "STL-HOOK-01",
+      "description": "Zero Lua runtime errors from hook chain dispatch or missing globals",
+      "operator": "Always",
+      "predicate": "0.0 - lua_errors",
+      "threshold": 0.0,
+      "unit": "count",
+      "target_metric": "lua_errors"
+    },
+    {
+      "id": "STL-HOOK-02",
+      "description": "Zero invalid yields or simulation checksum mismatches under dual-mod hooks",
+      "operator": "Always",
+      "predicate": "0.0 - invalid_yields",
+      "threshold": 0.0,
+      "unit": "count",
+      "target_metric": "invalid_yields"
+    }
+  ],
+  "coverage_witnesses": [
+    {
+      "id": "W1_m28_only_terrain",
+      "loadOrder": "m28Only",
+      "isTerrain": true,
+      "expect_do_damage": 1,
+      "expect_terrain_dispatch": 1
+    },
+    {
+      "id": "W2_qce_only_terrain",
+      "loadOrder": "qceOnly",
+      "isTerrain": true,
+      "expect_do_damage": 1,
+      "expect_terrain_dispatch": 0
+    },
+    {
+      "id": "W3_m28_then_qce_terrain",
+      "loadOrder": "m28ThenQce",
+      "isTerrain": true,
+      "expect_do_damage": 1,
+      "expect_terrain_dispatch": 1
+    },
+    {
+      "id": "W4_qce_then_m28_terrain",
+      "loadOrder": "qceThenM28",
+      "isTerrain": true,
+      "expect_do_damage": 1,
+      "expect_terrain_dispatch": 1
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "schema_version": "rattle-spec-v1",
+  "name": "eco_factory_gate",
+  "title": "M28AI Factory Eco Bypass, Finite T3 Mass Sentinel & Mex Upgrade Termination",
+  "module": "M28AI/lua/AI/M28Factory.lua, M28Economy.lua",
+  "owner": "m28ai_economy",
+  "constants": {
+    "overflow_mass_pct": 70,
+    "energy_bypass_min_pct": 35,
+    "energy_bypass_guaranteed_pct": 50,
+    "mature_mass_sentinel": 1000000000,
+    "forbid_math_huge_sentinel": 1,
+    "mex_retry_delay_low_power_s": 10,
+    "mex_retry_delay_idle_s": 20,
+    "mex_retry_delay_prod_s": 60,
+    "require_lower_tech_mex_for_retry": 1
+  },
+  "inputs": [
+    {"name": "rawStallingMass", "type": "bool", "desc": "Team mass stall flag from M28Team"},
+    {"name": "rawStallingEnergy", "type": "bool", "desc": "Team energy stall flag from M28Team"},
+    {"name": "massPct", "type": "int", "desc": "Team average mass storage ratio in integer percent (0..100)"},
+    {"name": "energyPct", "type": "int", "desc": "Team average energy storage ratio in integer percent (0..100)"},
+    {"name": "heavyShareMature", "type": "bool", "desc": "True when GetT3LandHeavyShare(aiBrain) == 1"},
+    {"name": "zoneT1MexCount", "type": "int", "desc": "Count of T1 mexes remaining in zone"},
+    {"name": "zoneT2MexCount", "type": "int", "desc": "Count of T2 mexes remaining in zone"}
+  ],
+  "requires": [
+    "0 <= massPct <= 100 and 0 <= energyPct <= 100",
+    "mature_mass_sentinel == 1000000000 (> 0) replacing nil math.huge in LuaPlus 5.0",
+    "zoneT1MexCount >= 0 and zoneT2MexCount >= 0"
+  ],
+  "ensures": [
+    "!rawStallingMass && massPct >= 70 && energyPct >= 35 implies !stallingEnergy && !productionPaused",
+    "!rawStallingMass && massPct >= 70 && energyPct >= 50 never deadlocks factory production",
+    "heavyShareMature implies finite mass budget sentinel 1e9 > 0 keeps T3 heavy selection live",
+    "zoneHasLowerTechMex == false implies ConsiderUpgradingMexDueToCompletion never reschedules 20s/60s/10s threads"
+  ],
+  "invariants": [
+    {"id": "E1_ENERGY_STALL_BYPASS", "expr": "!rawStallingMass && massPct >= overflow_mass_pct && energyPct >= energy_bypass_min_pct => !productionPaused"},
+    {"id": "E2_NO_MATH_HUGE", "expr": "forbid_math_huge_sentinel == 1 && mature_mass_sentinel == 1000000000 > 0"},
+    {"id": "E3_MEX_RETRY_TERMINATION", "expr": "!zoneHasLowerTechMex => !reschedule20 && !reschedule60 && !reschedule10"},
+    {"id": "E4_PAUSED_QUEUE_DISJOINT", "expr": "productionPaused => !queueLimited"}
+  ],
+  "stl_envelopes": [
+    {
+      "id": "STL-ECO-01",
+      "description": "Land factory blueprint selector responsiveness ceiling",
+      "operator": "Always",
+      "predicate": "2.0 - selector_ms_per_call",
+      "threshold": 2.0,
+      "unit": "ms",
+      "target_metric": "selector_ms_per_call"
+    },
+    {
+      "id": "STL-ECO-02",
+      "description": "Lua GC churn ceiling across 30s windows (no infinite mex-retry thread leaks)",
+      "operator": "Always",
+      "predicate": "260.0 - gc_mb_per_30s",
+      "threshold": 260.0,
+      "unit": "MB",
+      "target_metric": "gc_mb_per_30s"
+    }
+  ],
+  "coverage_witnesses": [
+    {
+      "id": "W1_energy_bypass_at_70_50",
+      "rawStallingMass": false,
+      "rawStallingEnergy": true,
+      "massPct": 70,
+      "energyPct": 50,
+      "expect_paused": false
+    },
+    {
+      "id": "W2_energy_stall_below_35",
+      "rawStallingMass": false,
+      "rawStallingEnergy": true,
+      "massPct": 85,
+      "energyPct": 20,
+      "expect_paused": true
+    },
+    {
+      "id": "W3_mex_halts_no_lower_tech",
+      "mexTechLevel": 3,
+      "t1Count": 0,
+      "t2Count": 0,
+      "expect_reschedule": false
+    }
+  ]
+}

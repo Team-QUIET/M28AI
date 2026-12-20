@@ -1,0 +1,87 @@
+{
+  "schema_version": "rattle-spec-v1",
+  "name": "spatial_grid_soundness",
+  "title": "M28AI 64-Unit Spatial Grid & Segment Buildability Soundness Contract",
+  "module": "M28AI/lua/AI/M28Navy.lua, M28Land.lua, M28Air.lua, M28Engineer.lua",
+  "owner": "m28ai_spatial",
+  "constants": {
+    "grid_cell_size": 64,
+    "naval_reach_pad": 12,
+    "naval_prox_pad": 20,
+    "land_grid_threshold": 12,
+    "air_mobile_aa_age_cap": 20,
+    "max_building_size": 24,
+    "default_segment_size": 5,
+    "require_aabb_conservative_superset": 1
+  },
+  "inputs": [
+    {"name": "enemyX", "type": "int", "desc": "Enemy X world coordinate"},
+    {"name": "enemyZ", "type": "int", "desc": "Enemy Z world coordinate"},
+    {"name": "radius", "type": "int", "desc": "Enemy reach / intercept / AA radius (>= 0)"},
+    {"name": "queryX", "type": "int", "desc": "Query unit or segment-point X coordinate"},
+    {"name": "queryZ", "type": "int", "desc": "Query unit or segment-point Z coordinate"},
+    {"name": "affectedRadius", "type": "int", "desc": "Affected buildability radius around newly placed structure"},
+    {"name": "segSize", "type": "int", "desc": "Map land-zone segment size (> 0)"}
+  ],
+  "requires": [
+    "grid_cell_size == 64 (> 0)",
+    "radius >= 0 and margin >= 0",
+    "segSize >= 1 and max_building_size >= 2"
+  ],
+  "ensures": [
+    "dx^2 + dz^2 <= r^2 implies enemy is inside cell AABB and global AABB",
+    "segment-to-enemy Euclidean distance <= baseRange + margin implies expanded segment AABB overlaps cell AABB",
+    "CheckIfSegmentsStillBuildable search radius ceil((r + s/2) / segSize) covers every affected segment with d * segSize <= r + s/2",
+    "fixed segment search radius <= unparenthesized legacy formula for all segSize >= 1"
+  ],
+  "invariants": [
+    {"id": "SP1_CELL_SIZE_64", "expr": "grid_cell_size == 64"},
+    {"id": "SP2_CONSERVATIVE_AABB", "expr": "dx*dx + dz*dz <= r*r => |dx| <= r && |dz| <= r"},
+    {"id": "SP3_SEGMENT_SUPERSET", "expr": "dist_to_seg <= baseRange + margin => overlap(expand(segBox, margin), cellBox)"},
+    {"id": "SP4_BUILD_SEG_COVERAGE", "expr": "2 * d * segSize <= 2 * r + max_building_size => d <= ceil((2*r + max_building_size) / (2*segSize))"}
+  ],
+  "stl_envelopes": [
+    {
+      "id": "STL-SPATIAL-01",
+      "description": "4v4 late-game sim speed budget enabled by 64-unit spatial indexing",
+      "operator": "Always",
+      "predicate": "750.0 - ms_per_sim_s",
+      "threshold": 750.0,
+      "unit": "ms/s",
+      "target_metric": "ms_per_sim_s"
+    },
+    {
+      "id": "STL-SPATIAL-02",
+      "description": "Peak non-GC tick duration ceiling under heavy spatial threat queries",
+      "operator": "Always",
+      "predicate": "600.0 - max_non_gc_tick_ms",
+      "threshold": 600.0,
+      "unit": "ms",
+      "target_metric": "max_non_gc_tick_ms"
+    }
+  ],
+  "coverage_witnesses": [
+    {
+      "id": "W1_disk_inside_aabb",
+      "dx": 30,
+      "dz": 40,
+      "radius": 50,
+      "expect_inside": true
+    },
+    {
+      "id": "W2_seg_search_dualgap",
+      "affectedRadius": 16,
+      "maxBuildingSize": 24,
+      "segSize": 5,
+      "expect_fixed": 6,
+      "expect_buggy": 19
+    },
+    {
+      "id": "W3_naval_bound_dominates_reach",
+      "range": 60,
+      "response": 10,
+      "expect_reach": 82,
+      "expect_bound": 82
+    }
+  ]
+}
