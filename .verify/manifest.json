@@ -11,8 +11,11 @@
   "min_lean_public_theorems": 164,
   "min_l3_lean_modules": 9,
   "min_curated_dual_smt_functions": 50,
-  "min_curated_dual_smt_obligations": 363,
+  "min_curated_dual_smt_obligations": 411,
   "min_luaplus_diff_vm_matches": 233,
+  "min_census_functions_qed_pct": 100.0,
+  "max_census_fail_count": 0,
+  "max_census_vacuous_count": 0,
   "luaplus_limits": {
     "max_upvalues": 32,
     "max_locals_warn": 190,
@@ -54,6 +57,7 @@
     "lua/AI/M28Utilities.lua"
   ],
   "specs_dir": ".verify/specs",
+  "schema_file": ".verify/schemas.luai",
   "stl_baselines": ".verify/stl_baselines.json",
   "files": {}
 }

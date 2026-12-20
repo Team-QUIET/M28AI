@@ -1,0 +1,524 @@
+// M28AI — Authoritative SCFA / LuaPlus 5.0.1 Data Schemas & Engine Contracts
+// Location: <repo>/.verify/schemas.luai (pure verification metadata; never loaded by SCFA)
+// Grounded directly in M28AI constructors:
+//   - M28Team.lua (CreateNewTeam L853, TeamInitialisation L5049, SetWaterZoneDefaultTeamValues L5148,
+//                  UpdateTeamHighestAndLowestFactories L2911, TeamEconomyRefresh L4813,
+//                  CreateNewLandSubteam L471, CreateNewAirSubteam L509)
+//   - M28Air.lua (UpdateTeamAirThreats L449, AirTeamInitialisation L576, AirSubteamInitialisation L595)
+//   - M28Map.lua (AddNewLandZoneReferenceToPlateau L1479, SetupPlayableAreaAndSegmentSizes L978,
+//                 RecordClosestAllyAndEnemyBaseForEachLandZone L3999)
+//   - M28Economy.lua (EconomyInitialisation L2049)
+//   - M28Overseer.lua (OverseerManager L500)
+//   - Steam SupremeCommander.exe / MohoEngine.dll / LuaPlus_1081.dll bindings
+//
+// HONESTY INVARIANT:
+//   Only fields initialized unconditionally in M28AI's constructors are declared non-nullable.
+//   Lazily populated or unit-optional keys (e.g. refiDFRange, refiCombatRange, refiUpgradeCount,
+//   refiLastWeaponEvent, refiTimeFirstT2LandFactory) are explicitly declared nullable (`?`) so
+//   Z3+CVC5 continues to reject unguarded reads and comparisons on them.
+
+// ============================================================================
+// 1. Primitive Refinements
+// ============================================================================
+
+type Pos2 = Array<Scalar> where len(value) == 2;
+type Pos3 = Array<Scalar> where len(value) == 3;
+type PosInt = Int where value >= 1;
+type NonNegInt = Int where value >= 0;
+type PosScalar = Scalar where value > 0;
+type NonNegScalar = Scalar where value >= 0;
+type UnitRatio = Scalar where value >= 0 && value <= 1;
+type TechLevel = Int where value >= 1 && value <= 4;
+type TechLevel3 = Int where value >= 1 && value <= 3;
+type FactoryTech = Int where value >= 0 && value <= 3;
+type Multiplier = Scalar where value > 0;
+type MapCoord = Scalar where value >= 0;
+
+// ============================================================================
+// 2. Verified Struct Schemas (Constructor-Grounded Required vs Nullable Fields)
+// ============================================================================
+
+// Grounded in M28Team.lua::CreateNewTeam (L853-1150), UpdateTeamHighestAndLowestFactories (L2911),
+// TeamEconomyRefresh (L4813), TeamInitialisation (L5049), M28Air.lua::UpdateTeamAirThreats (L449),
+// AirTeamInitialisation (L576).
+schema TeamData {
+    // Active brains & counts (CreateNewTeam L861-866, TeamInitialisation L5137)
+    subreftoFriendlyActiveM28Brains: Table;
+    subreftoFriendlyHumanAndAIBrains: Table;
+    subreftoEnemyBrains: Table;
+    subrefiActiveM28BrainCount: NonNegInt;
+    subrefiOrigM28BrainCount: NonNegInt;
+
+    // Omni & stall flags (CreateNewTeam L863-875, L884, L895)
+    subrefbTeamHasOmniVision: Bool;
+    subrefbEnemyHasOmni: Bool;
+    subrefbTeamIsStallingEnergy: Bool;
+    subrefbTeamIsStallingMass: Bool;
+    refbNeedResourcesForMissile: Bool;
+    refbEcoStagnant: Bool;
+    refbAssassinationOrSimilar: Bool;
+
+    // Economy totals & ratios (TeamEconomyRefresh L4827-4876, CreateNewTeam L877-898)
+    subrefiTeamGrossEnergy: NonNegScalar;
+    subrefiTeamNetEnergy: Scalar;
+    subrefiTeamGrossMass: NonNegScalar;
+    subrefiTeamNetMass: Scalar;
+    subrefiTeamEnergyStored: NonNegScalar;
+    subrefiTeamMassStored: NonNegScalar;
+    subrefiTeamAverageEnergyPercentStored: UnitRatio;
+    subrefiTeamAverageMassPercentStored: UnitRatio;
+    subrefiLowestEnergyStorageCount: NonNegInt;
+    subrefiGrossEnergyWhenStalled: NonNegScalar;
+    refiEcoGrowthRate: Scalar;
+    refiTimeLastEcoSnapshot: NonNegScalar;
+    refiTimeOfLastEnergyStall: Scalar;
+    refiTimeOfLastEngiSelfDestruct: Scalar;
+    refiTimeOfLastMexUpgrade: Scalar;
+    refiTimeLastForwardFactoryBuilt: Scalar;
+    refiTimeLastLandFactoryUpgradeStarted: Scalar;
+    refiTimeLastHQUpgradeCompleted: Scalar;
+    refiTimeLastStagnantCtrlK: Scalar;
+    refiTimeLastStagnantPause: Scalar;
+    refiHighestBrainResourceMultiplier: Multiplier;
+    refiHighestBrainBuildMultiplier: Multiplier;
+
+    // Factory tech levels (UpdateTeamHighestAndLowestFactories L2916-2943)
+    subrefiLowestFriendlyLandFactoryTech: FactoryTech;
+    subrefiLowestFriendlyAirFactoryTech: FactoryTech;
+    subrefiLowestFriendlyNavalFactoryTech: FactoryTech;
+    subrefiHighestFriendlyLandFactoryTech: FactoryTech;
+    subrefiHighestFriendlyAirFactoryTech: FactoryTech;
+    subrefiHighestFriendlyNavalFactoryTech: FactoryTech;
+    subrefiHighestFriendlyFactoryTech: TechLevel3;
+    subrefiHighestEnemyGroundTech: FactoryTech;
+    subrefiHighestEnemyAirTech: FactoryTech;
+    subrefiHighestEnemyNavyTech: FactoryTech;
+    subrefiTeamForwardFactoryCount: NonNegInt;
+    subrefiTotalFactoryCountByType: Table;
+
+    // Allied & enemy combat threat accumulators (CreateNewTeam L900-945, AirTeamInitialisation L580-590, UpdateTeamAirThreats L450-453)
+    subrefiAlliedDFThreat: NonNegScalar;
+    subrefiAlliedIndirectThreat: NonNegScalar;
+    subrefiAlliedGroundAAThreat: NonNegScalar;
+    subrefiAlliedMAAThreat: NonNegScalar;
+    subrefiOurGunshipThreat: NonNegScalar;
+    subrefiOurT1ToT3BomberThreat: NonNegScalar;
+    subrefiOurExpBomberThreat: NonNegScalar;
+    subrefiOurAirAAThreat: NonNegScalar;
+    refiEnemyAirAAThreat: NonNegScalar;
+    refiEnemyAirToGroundThreat: NonNegScalar;
+    refiEnemyTorpBombersThreat: NonNegScalar;
+    refiEnemyAirOtherThreat: NonNegScalar;
+    refiEnemyPenetratorT3AirThreat: NonNegScalar;
+    refiEnemyHighestMobileLandHealth: PosScalar;
+    refiConstructedExperimentalCount: NonNegInt;
+    refiFriendlyGameEnderCount: NonNegInt;
+    refiEnemyT3ArtiCount: NonNegInt;
+    refiEnemyNovaxCount: NonNegInt;
+    refiPausedUnitCount: NonNegInt;
+    subrefiLongestOverdueScoutingTarget: NonNegScalar;
+    refiGunshipLosses: NonNegScalar;
+    refiBomberLosses: NonNegScalar;
+    refiGunshipKills: NonNegScalar;
+    refiBomberKills: NonNegScalar;
+    refiAirAALossesToAir: NonNegScalar;
+    refiAirAAKills: NonNegScalar;
+    refiMexCountByTech: Array<NonNegInt, 4>;
+
+    // Guaranteed initialized team tables
+    subreftTeamUpgradingOther: Table;
+    subreftTeamUpgradingACUs: Table;
+    subreftTeamUpgradingMexes: Table;
+    subreftTeamUpgradingHQs: Table;
+    subreftiPrevTeamNetMass: Table;
+    subrefiLandZonesWantingSupportByPlateau: Table;
+    reftMassIncomeHistory: Table;
+    reftEnemyFirebaseByPlateauAndLZ: Table;
+    reftEnemyTML: Table;
+    reftEnemyLandExperimentals: Table;
+    reftEnemyArtiAndExpStructure: Table;
+    reftEnemyNukeLaunchers: Table;
+    reftEnemySMD: Table;
+    reftEnemyMobileSatellites: Table;
+    reftEnemyAirExperimentals: Table;
+    subreftTeamEngineersBuildingExperimentals: Table;
+    toActiveSnipeTargets: Table;
+    reftM28ACUs: Table;
+    reftoAllEnemyAir: Table;
+    reftoEnemyAirAA: Table;
+    reftoEnemyAirToGround: Table;
+    reftoEnemyTorpBombers: Table;
+    reftoEnemyAirOther: Table;
+    reftoEnemyUnitsWithNoLZ: Table;
+    subreftoPausedUnitsByPriority: Table;
+    // Additional constructor-verified TeamData tables (CreateNewTeam L904-939; refi*-named map tables)
+    refiLastTimeNoShieldTargetsByIsland: Table;
+    refiLastTimeNoShieldBoatTargetsByPond: Table;
+    refiLastTimeNoStealthTargetsByPlateau: Table;
+    refiLastTimeNoStealthBoatTargetsByPond: Table;
+    refiLastTimeNoMAATargetsByIsland: Table;
+    refiLastFailedIslandDropTime: Table;
+    refiLastFailedIslandAndZoneDropTime: Table;
+    subrefbUseFrigatesAsScoutsByPond: Table;
+    refiLastMassStallCategoryAndEngineerTables: Table;
+    refiLastEnergyStallCategoryAndEngineerTables: Table;
+    refiPriorityPondValues: Table;
+    refiStuckMassByPondByTech: Table;
+    subrefiRallyPointWaterZonesByPond: Table;
+    subrefiRallyPointLandZonesByPlateau: Table;
+    subrefiWaterZonesWantingSignificantMAAByPlateau: Table;
+    refiHighestEnemyDFRangeByPlateau: Table;
+    refiTimeLastHadBattleshipBombardmentByPond: Table;
+    subrefiMassUpgradesStartedThisCycle: NonNegScalar;
+    subrefiEnergyUpgradesStartedThisCycle: NonNegScalar;
+    subrefAirSubteamsInTeam: Table;
+    reftoCampaignNeutralUnitsNotRecorded: Table;
+
+    // Explicitly NULLABLE team fields (CreateNewTeam L881-899, L2946-2953)
+    refiTimeOfLastNavalSupportFactorySelfDestruct: Scalar?;
+    refiTimeStartedLowMassStorage: Scalar?;
+    refiTimeStartedNavalDominance: Scalar?;
+    refiTimeEcoStagnantSince: Scalar?;
+    refoLastStagnantPausedFactory: Table?;
+    refiTimeFirstT2LandFactory: Scalar?;
+    refiTimeFirstT3LandFactory: Scalar?;
+    refiTimeOfLastMassStall: Scalar?;
+    refiLastFailedWaterZoneDropTime: Table?;
+}
+
+// Grounded in M28Map.lua::AddNewLandZoneReferenceToPlateau (L1479-1523)
+schema LandZoneData {
+    subrefLZOrWZMexCount: NonNegInt;
+    subrefLZOrWZMexLocations: Table;
+    subrefMexUnbuiltLocations: Table;
+    subrefHydroLocations: Table;
+    subrefHydroUnbuiltLocations: Table;
+    subrefBuildLocationsBySizeAndSegment: Table;
+    subrefBuildLocationBlacklistByPosition: Table;
+    subrefQueuedLocationsByPosition: Table;
+    subrefBuildLocationSegmentCountBySize: Table;
+    subrefLZSegments: Table;
+    subrefLZTotalSegmentCount: NonNegInt;
+    subrefTotalMassReclaim: NonNegScalar;
+    subrefTotalSignificantMassReclaim: NonNegScalar;
+    subrefHighestIndividualReclaim: NonNegScalar;
+    subrefLZTotalEnergyReclaim: NonNegScalar;
+    subrefLZTravelDistToOtherLandZones: Table;
+    subrefLZPlayerWallSegments: Table;
+    refiAllOmniCoverage: NonNegScalar;
+    subrefMidpoint: Pos3;
+    subrefLZTeamData: Table;
+    subrefWZTeamData: Table;
+    subrefLZAdjacentLandZones: Table;
+    subrefLandZoneCount: NonNegInt;
+    subrefPlateauTotalMexCount: NonNegInt;
+    subrefPlateauLandZones: Table;
+    subrefPlateauMaxRadius: NonNegScalar;
+    subrefPondWaterZones: Table;
+    subrefiSegmentCount: NonNegInt;
+}
+
+// Grounded in M28Team.lua::TeamInitialisation (L5074-5123) & SetWaterZoneDefaultTeamValues (L5148-5218)
+schema ZoneTeamData {
+    subreftoLZOrWZAlliedUnits: Table;
+    subrefTEnemyUnits: Table;
+    subrefMexCountByTech: Array<NonNegInt, 3>;
+    subrefLZTValue: NonNegScalar;
+    subrefLZSValue: NonNegScalar;
+    subrefWZTValue: NonNegScalar;
+    subrefAlliedACU: Table;
+    subrefTThreatEnemyCombatTotal: NonNegScalar;
+    subrefLZThreatEnemyBestMobileDFRange: NonNegScalar;
+    subrefLZThreatEnemyBestStructureDFRange: NonNegScalar;
+    subrefLZThreatEnemyBestMobileIndirectRange: NonNegScalar;
+    subrefLZIndirectThreatWanted: NonNegScalar;
+    subrefLZDFThreatWanted: NonNegScalar;
+    refiRadarCoverage: NonNegScalar;
+    refiOmniCoverage: NonNegScalar;
+    refiSonarCoverage: NonNegScalar;
+    refiEnemyOmniCoverage: NonNegScalar;
+    refiRecentlyFailedScoutAttempts: NonNegInt;
+    subrefQueuedBuildings: Table;
+    subrefLZThreatEnemyMobileDFTotal: NonNegScalar;
+    subrefiThreatEnemyGroundAA: NonNegScalar;
+    subrefLZThreatEnemyMobileIndirectTotal: NonNegScalar;
+    subrefLZThreatAllyMobileDFTotal: NonNegScalar;
+    subrefLZThreatAllyMobileIndirectTotal: NonNegScalar;
+    subrefLZThreatAllyMAA: NonNegScalar;
+    subrefLZOrWZThreatAllyGroundAA: NonNegScalar;
+    subrefThreatEnemyStructureTotalMass: NonNegScalar;
+    reftLZEnemyAirUnits: Table;
+    reftWZEnemyAirUnits: Table;
+    refiEnemyAirToGroundThreat: NonNegScalar;
+    refiEnemyAirAAThreat: NonNegScalar;
+    refiEnemyAirOtherThreat: NonNegScalar;
+    subrefLZMAAThreatWanted: NonNegScalar;
+    subrefWZMAAThreatWanted: NonNegScalar;
+    subrefWZCombatThreatWanted: NonNegScalar;
+    subrefWZTThreatAllyCombatTotal: NonNegScalar;
+    subrefWZThreatEnemyAntiNavy: NonNegScalar;
+    subrefWZThreatEnemySubmersible: NonNegScalar;
+    subrefWZThreatEnemyVsSurface: NonNegScalar;
+    subrefWZBestEnemyDFRange: NonNegScalar;
+    subrefWZBestEnemyAntiNavyRange: NonNegScalar;
+    subrefWZThreatAlliedAntiNavy: NonNegScalar;
+    subrefWZThreatAlliedSubmersible: NonNegScalar;
+    subrefWZThreatAlliedSurface: NonNegScalar;
+    subrefWZThreatAlliedMAA: NonNegScalar;
+    subrefWZBestAlliedDFRange: NonNegScalar;
+    subrefWZBestAlliedSubmersibleRange: NonNegScalar;
+    subrefiAvailableMobileShieldThreat: NonNegScalar;
+    refiNonM28TeammateFactoryCount: NonNegInt;
+    refiNonM28TeammateMexCount: NonNegInt;
+    subrefSpareBPByTech: Table;
+    reftoLZUnitsWantingMobileShield: Table;
+    reftoLZUnitWantingFixedShield: Table;
+    reftPriorityShieldsToAssist: Table;
+    reftoLZUnitsWantingMobileStealth: Table;
+    subreftEnemyFirebasesInRange: Table;
+    reftUnitsWantingTMD: Table;
+    reftoTransportsWaitingForUnits: Table;
+    subreftoEnemyTMD: Table;
+    subreftoEnemyPotentialTMLTargets: Table;
+    subrefWZTAlliedCombatUnits: Table;
+    reftoNearestCombatEnemies: Table;
+    reftoWZUnitsWantingMobileShield: Table;
+    reftoWZUnitsWantingMobileStealth: Table;
+    subrefTScoutsTravelingHere: Table;
+    subrefWZbCoreBase: Bool;
+    subrefWZbContainsNavalBuildLocation: Bool;
+    refbWantLandScout: Bool;
+    subrefbEnemiesInThisOrAdjacentWZ: Bool;
+    subrefbWZWantsSupport: Bool;
+    refbWZWantsMobileShield: Bool;
+    refbWZWantsMobileStealth: Bool;
+
+    // Populated by RecordClosestAllyAndEnemyBaseForEachLandZone / WaterZone at setup & TeamInitialisation
+    refiModDistancePercent: UnitRatio;
+    subrefiDistance: NonNegScalar;
+    reftClosestFriendlyBase: Pos3;
+    reftClosestEnemyBase: Pos3;
+    reftiClosestFriendlyM28BrainIndex: PosInt;
+    subrefiActiveMexUpgrades: NonNegInt;
+    subrefiNearbyEnemyLongRangeDFThreat: NonNegScalar;
+    subrefiTimeLastHadSpareEngiByTech: Table;
+    subreftoUnitsToReclaim: Table;
+    subrefThreatEnemyShield: NonNegScalar;
+
+    // Explicitly NULLABLE zone fields (updated conditionally or LZ-only when queried on mixed LZ/WZ tables)
+    refoBestRadar: Table?;
+    subrefbEnemiesInThisOrAdjacentLZ: Bool?;
+    subrefbDangerousEnemiesInThisLZ: Bool?;
+    subrefLZTThreatAllyCombatTotal: NonNegScalar?;
+    refiTimeOfNearbyEnemyNovax: Scalar?;
+}
+
+// Grounded in M28Air.lua::AirSubteamInitialisation (L595-611) & M28Team.lua::CreateNewLandSubteam (L471)
+schema SubteamData {
+    subreftoFriendlyM28Brains: Table;
+    subrefiLandCorePlateau: PosInt;
+    subrefiLandCoreIsland: PosInt;
+    reftACUExpAndPriorityDefenceOnSubteam: Table;
+    reftWaterZonesHasFriendlyTorps: Table;
+    refbFarBehindOnAir: Bool;
+    refbHaveAirControl: Bool;
+    reftAirSubRallyPoint: Pos3;
+    reftAirSubSupportPoint: Pos3;
+    reftAirAAIdleAnchor: Pos3;
+    refiAirAAIdleAnchorTime: NonNegScalar;
+    subrefFactoriesByTypeFactionAndTech: Table;
+    subrefBlueprintBlacklist: Table;
+    refiAllyMobileDFThreatNearOurSide: NonNegScalar;
+    refiEnemyMobileDFThreatNearOurSide: NonNegScalar;
+    refiEnemyMobileDFThreatOnEnemySide: NonNegScalar;
+    refiEnemyGroundAAThreatNearOurSide: NonNegScalar;
+    subrefiOurTorpBomberThreat: NonNegScalar;
+}
+
+// Grounded in M28Orders.lua (every recorded order entry) & M28Air.lua (L4356 staging table)
+schema OrderAndStagingEntry {
+    subrefiOrderType: Int;
+    subrefiCapacity: NonNegScalar;
+}
+
+// Grounded in M28Economy.lua::EconomyInitialisation (L2057-2060), M28Team.lua::CreateNewTeam (L1014-1022),
+// UpdateTeamHighestAndLowestFactories (L2926-2930), M28Overseer.lua (L512-522).
+schema M28Brain {
+    refiGrossEnergyBaseIncome: NonNegScalar;
+    refiNetEnergyBaseIncome: Scalar;
+    refiGrossMassBaseIncome: NonNegScalar;
+    refiNetMassBaseIncome: Scalar;
+    refiBrainResourceMultiplier: Multiplier;
+    refiBrainBuildRateMultiplier: Multiplier;
+    refiOurHighestFactoryTechLevel: FactoryTech;
+    refiOurHighestLandFactoryTech: FactoryTech;
+    refiOurHighestAirFactoryTech: FactoryTech;
+    refiOurHighestNavalFactoryTech: FactoryTech;
+    refiMaxUnitsToDodgeMicroAtOnce: NonNegInt;
+    refiCurUnitsDodging: NonNegInt;
+    refiMaxUnitsToHoverMicroAtOnce: NonNegInt;
+    refiCurUnitsHoverMicroing: NonNegInt;
+    refiDistanceToNearestEnemyBase: NonNegScalar;
+
+    // Explicitly NULLABLE brain personality/status flags
+    refbPrioritiseAir: Bool?;
+    refbPrioritiseLand: Bool?;
+    refbPrioritiseNavy: Bool?;
+    refbPrioritiseHighTech: Bool?;
+    refbPrioritiseLowTech: Bool?;
+    refbPrioritiseDefence: Bool?;
+    refbBaseInSafePosition: Bool?;
+    refbDefendAgainstArti: Bool?;
+    refiTotalBuildCount: NonNegInt?;
+    refbIgnoreForNearestPlayerIndexByTeam: Table?;
+}
+
+// Grounded in M28UnitInfo.lua — unit dynamic annotations are LAZILY populated and therefore NULLABLE!
+schema M28UnitOptional {
+    refiDFRange: Scalar?;
+    refiCombatRange: Scalar?;
+    refiIndirectRange: Scalar?;
+    refiUpgradeCount: NonNegInt?;
+    refiLastWeaponEvent: Scalar?;
+    refiLastBombFired: Scalar?;
+    refiBombMissedCount: NonNegInt?;
+    refiMissileShotBlockedCount: NonNegInt?;
+    refiTimeOfLastUnblockedShot: Scalar?;
+    refiGameTimeToResetMicroActive: Scalar?;
+    refiUnitMassCost: NonNegScalar?;
+    refiTimeLastDamaged: Scalar?;
+    refiTimeLastTriedRetreating: Scalar?;
+    refiTimeLastWantedPriorityAirScout: Scalar?;
+    refbHaveSeenUnitByTeam: Table?;
+    refiCurrentAssignmentPlateauAndLZ: Table?;
+    refiNavalPathingStuckCountByZone: Table?;
+}
+
+// ============================================================================
+// 3. Verified Module Constants & Global Tables
+// ============================================================================
+
+global M28Map.iLandZoneSegmentSize: PosInt;
+global iLandZoneSegmentSize: PosInt;
+global M28Map.iReclaimSegmentSizeX: PosInt;
+global iReclaimSegmentSizeX: PosInt;
+global M28Map.iReclaimSegmentSizeZ: PosInt;
+global iReclaimSegmentSizeZ: PosInt;
+global M28Building.iEnergyStorageExpectedCapacity: PosScalar;
+global iEnergyStorageExpectedCapacity: PosScalar;
+global M28UnitInfo.iBaseACUExpectedHealth: PosScalar;
+global iBaseACUExpectedHealth: PosScalar;
+global M28Map.iMapSize: PosInt;
+global iMapSize: PosInt;
+global M28Team.iPlayersAtGameStart: PosInt;
+global iPlayersAtGameStart: PosInt;
+global M28Team.iTotalTeamCount: NonNegInt;
+global iTotalTeamCount: NonNegInt;
+global LabelCompressionTreesPerAxis: PosInt;
+global MapSize: PosInt;
+global M28Utilities.iAggressiveFactor: PosScalar;
+global iAggressiveFactor: PosScalar;
+global iNukeSegmentSize: PosInt;
+
+global M28Team.tTeamData: Table;
+global tTeamData: Table;
+global M28Team.tLandSubteamData: Table;
+global tLandSubteamData: Table;
+global M28Team.tAirSubteamData: Table;
+global tAirSubteamData: Table;
+global M28Map.tAllPlateaus: Table;
+global tAllPlateaus: Table;
+global M28Map.tPondDetails: Table;
+global tPondDetails: Table;
+global M28Map.tiPondByWaterZone: Table;
+global tiPondByWaterZone: Table;
+global M28Map.PlayerStartPoints: Table;
+global PlayerStartPoints: Table;
+global M28Map.tMassPoints: Table;
+global tMassPoints: Table;
+global ArmyBrains: Table;
+global ScenarioInfo: Table;
+global categories: Table;
+global __blueprints: Table;
+
+// ============================================================================
+// 4. Verified SCFA Engine & M28AI Method / Function Return Contracts
+// ============================================================================
+
+method GetPosition() -> Pos3;
+method GetHealth() -> NonNegScalar;
+method GetMaxHealth() -> PosScalar;
+method GetFractionComplete() -> UnitRatio;
+method GetWorkProgress() -> UnitRatio;
+method GetBuildRate() -> PosScalar;
+method GetArmyIndex() -> PosInt;
+method GetFactionIndex() -> TechLevel;
+method GetEconomyStored() -> NonNegScalar;
+method GetEconomyStoredRatio() -> UnitRatio;
+method GetEconomyIncome() -> NonNegScalar;
+method GetEconomyRequested() -> NonNegScalar;
+method GetEconomyTrend() -> Scalar;
+method GetCurrentUnits() -> NonNegInt;
+method GetArmyStat() -> NonNegScalar;
+method GetBlueprint() -> Table;
+method GetAIBrain() -> Table;
+method IsDefeated() -> Bool;
+method BeenDestroyed() -> Bool;
+method IsDead() -> Bool;
+method IsUnitState() -> Bool;
+method CanBuild() -> Bool;
+
+function GetGameTimeSeconds() -> NonNegScalar;
+function GetGameTick() -> NonNegInt;
+function GetSystemTimeSecondsOnlyForProfileUse() -> NonNegScalar;
+function GetArmyUnitCap() -> PosInt;
+function GetTerrainHeight() -> Scalar;
+function GetSurfaceHeight() -> Scalar;
+function VDist2() -> NonNegScalar;
+function VDist3() -> NonNegScalar;
+function VDist2Sq() -> NonNegScalar;
+function VDist3Sq() -> NonNegScalar;
+function math.sqrt() -> NonNegScalar;
+function M28Utilities.GetDistanceBetweenPositions() -> NonNegScalar;
+function GetDistanceBetweenPositions() -> NonNegScalar;
+function M28Utilities.GetDistanceBetweenPositionsSq() -> NonNegScalar;
+function M28Utilities.GetAngleDifference() -> NonNegScalar;
+function M28Utilities.GetAngleFromAToB() -> Scalar;
+function M28Utilities.MoveInDirection() -> Pos3;
+function M28UnitInfo.GetUnitTechLevel() -> TechLevel;
+function GetUnitTechLevel() -> TechLevel;
+function M28UnitInfo.GetUnitSpeed() -> NonNegScalar;
+function GetUnitSpeed() -> NonNegScalar;
+function M28UnitInfo.GetUnitMassCost() -> NonNegScalar;
+function GetUnitMassCost() -> NonNegScalar;
+function M28UnitInfo.GetUnitHealthPercent() -> NonNegScalar;
+function GetUnitHealthPercent() -> NonNegScalar;
+function M28UnitInfo.GetUnitHealthAndShieldPercent() -> NonNegScalar;
+function GetUnitHealthAndShieldPercent() -> NonNegScalar;
+function M28UnitInfo.GetUnitCombatThreat() -> NonNegScalar;
+function GetUnitCombatThreat() -> NonNegScalar;
+function M28UnitInfo.GetCombatThreatRating() -> NonNegScalar;
+function GetCombatThreatRating() -> NonNegScalar;
+function M28UnitInfo.GetCurrentAndMaximumShield() -> NonNegScalar;
+function GetCurrentAndMaximumShield() -> NonNegScalar;
+function M28UnitInfo.GetUnitAirThreat() -> NonNegScalar;
+function GetUnitAirThreat() -> NonNegScalar;
+function M28UnitInfo.GetBuildingSize() -> PosScalar;
+function GetBuildingSize() -> PosScalar;
+function M28Map.GetPlayerStartPosition() -> Pos3;
+function GetPlayerStartPosition() -> Pos3;
+function M28Conditions.GetLifetimeBuildCount() -> NonNegInt;
+function M28Conditions.GetTeamLifetimeBuildCount() -> NonNegInt;
+function M28Conditions.GetCurrentM28UnitsOfCategoryInTeam() -> NonNegInt;
+function M28Conditions.GetHighestOtherTeamT3MexCount() -> NonNegInt;
+
+// ============================================================================
+// 5. Verified Non-Nil Type-Guard Predicates (Exact Runtime Guard Equivalence)
+// ============================================================================
+
+guard M28UnitInfo.IsUnitValid(0) -> non_nil;
+guard IsUnitValid(0) -> non_nil;
+guard M28Utilities.IsTableEmpty(0) -> empty_or_nil;
+guard IsTableEmpty(0) -> empty_or_nil;
+guard M28Conditions.IsTableOfUnitsStillValid(0) -> non_empty_table;
+guard IsTableOfUnitsStillValid(0) -> non_empty_table;
