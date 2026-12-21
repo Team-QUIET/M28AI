@@ -4,6 +4,7 @@
 --- DateTime: 02/12/2022 09:11
 ---
 local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
+local M28HookChainGuards = import('/mods/M28AI/lua/AI/guards/hook_chain_guards.lua')
 local refM28CatStaticTMD
 local refM28CatCybranMobileAM
 
@@ -19,7 +20,9 @@ do --Per Balthazaar - encasing the code in do .... end means that you dont have 
 
         OnImpact = function(self, targetType, targetEntity)
             if not(self.M28QCEOnImpactChainsM28) then
-                self:OnM28Impact(targetType, targetEntity)
+                if not(M28HookChainGuards and M28HookChainGuards.ShouldM28RunOwnOnImpact) or M28HookChainGuards.ShouldM28RunOwnOnImpact(self) then
+                    self:OnM28Impact(targetType, targetEntity)
+                end
             end
             M28OldProjectile.OnImpact(self, targetType, targetEntity)
         end,

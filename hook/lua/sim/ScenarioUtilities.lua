@@ -8,6 +8,7 @@ local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 M28Utilities.ConsiderIfLoudActive()
 
 local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
+local M28HookChainGuards = import('/mods/M28AI/lua/AI/guards/hook_chain_guards.lua')
 
 local M28Env = getfenv(1)
 local M28OldCreateArmyGroupAsPlatoon = rawget(M28Env, 'CreateArmyGroupAsPlatoon')
@@ -91,7 +92,7 @@ InitializeSkirmishSystems = function(self)
         return
     end
 
-    if M28OldInitializeSkirmishSystems then
+    if M28OldInitializeSkirmishSystems and (not(M28HookChainGuards and M28HookChainGuards.ShouldDelegateScenarioInit) or M28HookChainGuards.ShouldDelegateScenarioInit(self)) then
         return M28OldInitializeSkirmishSystems(self)
     end
 end

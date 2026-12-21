@@ -22,6 +22,7 @@ local M28Building = import('/mods/M28AI/lua/AI/M28Building.lua')
 local M28Factory = import('/mods/M28AI/lua/AI/M28Factory.lua')
 local M28Intel = import('/mods/M28AI/lua/AI/M28Intel.lua')
 local M28Config = import('/mods/M28AI/lua/M28Config.lua')
+M28SpatialGridGuards = import('/mods/M28AI/lua/AI/guards/spatial_grid_guards.lua')
 
 _m28Cat = false
 function _m28InitCat()
@@ -2667,7 +2668,9 @@ local function GetNavalEnemyIndex(tEnemies)
         local ex, ez = tPos[1], tPos[3]
         local iReach = tEnemy.range + tEnemy.response + 12
         local iProx = tEnemy.range + 20
-        local iBound = iReach > iProx and iReach or iProx
+        local iBound = (M28SpatialGridGuards and M28SpatialGridGuards.ComputeNavalBound)
+            and M28SpatialGridGuards.ComputeNavalBound(tEnemy.range, tEnemy.response)
+            or (iReach > iProx and iReach or iProx)
         local iMinX, iMaxX = ex - iBound, ex + iBound
         local iMinZ, iMaxZ = ez - iBound, ez + iBound
         if not(iAllMinX) or not(iAllMaxX) or not(iAllMinZ) or not(iAllMaxZ) then
@@ -2678,8 +2681,12 @@ local function GetNavalEnemyIndex(tEnemies)
             if iMinZ < iAllMinZ then iAllMinZ = iMinZ end
             if iMaxZ > iAllMaxZ then iAllMaxZ = iMaxZ end
         end
-        local iCellX = math.floor(ex / iNavalEnemyCellSize)
-        local iCellZ = math.floor(ez / iNavalEnemyCellSize)
+        local iCellX = (M28SpatialGridGuards and M28SpatialGridGuards.GetCellCoord)
+            and M28SpatialGridGuards.GetCellCoord(ex)
+            or math.floor(ex / iNavalEnemyCellSize)
+        local iCellZ = (M28SpatialGridGuards and M28SpatialGridGuards.GetCellCoord)
+            and M28SpatialGridGuards.GetCellCoord(ez)
+            or math.floor(ez / iNavalEnemyCellSize)
         local tColumn = tColumns[iCellX]
         if not(tColumn) then tColumn = {}; tColumns[iCellX] = tColumn end
         local tCell = tColumn[iCellZ]

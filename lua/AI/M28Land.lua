@@ -24,6 +24,8 @@ local M28Micro = import('/mods/M28AI/lua/AI/M28Micro.lua')
 local M28Logic = import('/mods/M28AI/lua/AI/M28Logic.lua')
 local M28Overseer = import('/mods/M28AI/lua/AI/M28Overseer.lua')
 local M28Intel = import('/mods/M28AI/lua/AI/M28Intel.lua')
+M28SpatialGridGuards = import('/mods/M28AI/lua/AI/guards/spatial_grid_guards.lua')
+M28MicroSentinelGuards = import('/mods/M28AI/lua/AI/guards/micro_sentinel_guards.lua')
 
 _m28Cat = false
 function _m28InitCat()
@@ -329,8 +331,8 @@ local function GetZoneThreatGrid(tEntry)
     local tColumns = {}
     tGrid = {}
     for _, tThreat in tEntry.threats do
-        local iX = math.floor(tThreat.px / iLandThreatCellSize)
-        local iZ = math.floor(tThreat.pz / iLandThreatCellSize)
+        local iX = (M28SpatialGridGuards and M28SpatialGridGuards.GetCellCoord) and M28SpatialGridGuards.GetCellCoord(tThreat.px) or math.floor(tThreat.px / iLandThreatCellSize)
+        local iZ = (M28SpatialGridGuards and M28SpatialGridGuards.GetCellCoord) and M28SpatialGridGuards.GetCellCoord(tThreat.pz) or math.floor(tThreat.pz / iLandThreatCellSize)
         local tColumn = tColumns[iX]
         if not(tColumn) then tColumn = {}; tColumns[iX] = tColumn end
         local tCell = tColumn[iZ]
@@ -989,9 +991,13 @@ function ReuseLandObjectiveFailure(tCache, tUnits, tLayers, tDefenses, iForce, i
         if not(tOld) then tOld = {}; tCache.risks[i] = tOld end
         tOld.unit, tOld.x, tOld.z, tOld.range, tOld.minimum = vUnitKey, tRisk.position[1], tRisk.position[3], tRisk.range, tRisk.minimum
     end
-    local iOldRiskSize = table.getn(tCache.risks)
-    if iOldRiskSize > iRiskCount then
-        for i = iRiskCount + 1, iOldRiskSize do tCache.risks[i] = nil end
+    if M28MicroSentinelGuards and M28MicroSentinelGuards.TruncateRiskCache then
+        M28MicroSentinelGuards.TruncateRiskCache(tCache.risks, iRiskCount)
+    else
+        local iOldRiskSize = table.getn(tCache.risks)
+        if iOldRiskSize > iRiskCount then
+            for i = iRiskCount + 1, iOldRiskSize do tCache.risks[i] = nil end
+        end
     end
     tCache.time = GetGameTimeSeconds()
     tCache.zones = tCache.zones or {}

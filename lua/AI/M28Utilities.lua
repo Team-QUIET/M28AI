@@ -39,6 +39,7 @@ bQuietModActive = true --QUIET direct target
 
 --General game options to more quickly refer to
 bCPUPerformanceMode = false
+M28MicroSentinelGuards = import('/mods/M28AI/lua/AI/guards/micro_sentinel_guards.lua')
 
 local bQuietHelpersInstalled = false
 
@@ -158,7 +159,13 @@ function ErrorHandler(sErrorMessage, bWarningNotError, bIgnoreCount, iIntervalOv
     if sErrorMessage == nil then sErrorMessage = 'Not specified' end
     local iPrev = tErrorCountByMessage[sErrorMessage]
     if not(iPrev) then
-        if iErrorMessageTail - iErrorMessageHead + 1 >= iMaxErrorMessageKeys then
+        local bEvictErr = false
+        if M28MicroSentinelGuards and M28MicroSentinelGuards.ShouldEvictErrorRingHead then
+            bEvictErr = M28MicroSentinelGuards.ShouldEvictErrorRingHead(iErrorMessageHead, iErrorMessageTail)
+        else
+            bEvictErr = (iErrorMessageTail - iErrorMessageHead + 1 >= iMaxErrorMessageKeys)
+        end
+        if bEvictErr then
             local sOld = tsErrorMessageOrder[iErrorMessageHead]
             tsErrorMessageOrder[iErrorMessageHead] = nil
             iErrorMessageHead = iErrorMessageHead + 1

@@ -8,6 +8,7 @@
 
 --Global declarations
 bDontConsiderCombinedArmy = true
+M28MicroSentinelGuards = import('/mods/M28AI/lua/AI/guards/micro_sentinel_guards.lua')
 
 --Order info
 reftiLastOrders = 'M28OrdersLastOrders' --Against unit, table first of the order number (1 = first order given, 2 = 2nd etc., qhere they were queued), which returns a table containing all the details of the order (including the order type per the below reference integers)
@@ -171,7 +172,8 @@ function IssueTrackedClearCommands(oUnit)
         --Clear any micro flag if it is time
         if oUnit[M28UnitInfo.refbSpecialMicroActive] then
             local iResetMicroTime = oUnit[M28UnitInfo.refiGameTimeToResetMicroActive]
-            if iResetMicroTime and iResetMicroTime >= 0 and GetGameTimeSeconds() + 0.02 > iResetMicroTime then
+            local bMicroExpired = (M28MicroSentinelGuards and M28MicroSentinelGuards.ShouldAutoExpireMicro) and M28MicroSentinelGuards.ShouldAutoExpireMicro(iResetMicroTime, GetGameTimeSeconds())
+            if iResetMicroTime and iResetMicroTime >= 0 and (bMicroExpired or GetGameTimeSeconds() + 0.02 > iResetMicroTime) then
                 oUnit[M28UnitInfo.refiGameTimeToResetMicroActive] = nil
                 oUnit[M28UnitInfo.refbSpecialMicroActive] = false
             end

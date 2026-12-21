@@ -21,6 +21,7 @@ local M28ACU = import('/mods/M28AI/lua/AI/M28ACU.lua')
 local M28Land = import('/mods/M28AI/lua/AI/M28Land.lua')
 local M28Intel = import('/mods/M28AI/lua/AI/M28Intel.lua')
 local M28Config = import('/mods/M28AI/lua/M28Config.lua')
+M28EcoFactoryGuards = import('/mods/M28AI/lua/AI/guards/eco_factory_guards.lua')
 
 _m28Cat = false
 function _m28InitCat()
@@ -294,7 +295,16 @@ local function GetFactoryEcoState(aiBrain, iTeam)
     }
     --LowMass / LowPower limit new queue depth without claiming physical pause ownership.
     --Only declared stall state hard-stops new factory production orders.
-    tFactoryEco.bProductionPaused = tFactoryEco.bStallingMass or tFactoryEco.bStallingEnergy
+    if M28EcoFactoryGuards and M28EcoFactoryGuards.EvalFactoryPaused then
+        tFactoryEco.bProductionPaused = M28EcoFactoryGuards.EvalFactoryPaused(
+            tFactoryEco.bStallingMass,
+            tTeamData[M28Team.subrefbTeamIsStallingEnergy] or false,
+            tTeamData[M28Team.subrefiTeamAverageMassPercentStored] or 0,
+            tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0
+        )
+    else
+        tFactoryEco.bProductionPaused = tFactoryEco.bStallingMass or tFactoryEco.bStallingEnergy
+    end
     tFactoryEco.bQueueLimited = not(tFactoryEco.bProductionPaused) and (tFactoryEco.bHaveLowMass or tFactoryEco.bHaveLowPower)
     tFactoryEcoStateCacheByTeam[iTeam] = {iTime = iCacheTime, tFactoryEco = tFactoryEco}
     return tFactoryEco
@@ -679,6 +689,7 @@ local function AdjustIntermediateLandBlueprint(aiBrain, oFactory, sBlueprint)
             -- discouraged unit before the requested heavy mix is affordable.
             local _, _, iMassBudget = GetIntermediateLandBuildAllowance(oFactory, sBudgetBlueprint)
             if bMature then iMassBudget = 1e9 end
+            if bMature and M28EcoFactoryGuards and M28EcoFactoryGuards.GetMatureT3MassBudget then iMassBudget = M28EcoFactoryGuards.GetMatureT3MassBudget() end
             if iMassBudget and iMassBudget > 0 then
                 local sHeavy = GetBlueprintThatCanBuildOfCategory(aiBrain, iEligibleCategory, oFactory, nil, nil, nil, nil, false, nil, nil, nil, iMassBudget)
                 if sHeavy then return sHeavy end
