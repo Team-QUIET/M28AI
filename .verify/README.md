@@ -15,13 +15,13 @@ All files in `.verify/` are pure JSON/Markdown metadata (no `.lua` runtime files
   - [`micro_sentinel_bounds.spec.json`](specs/micro_sentinel_bounds.spec.json) — LuaPlus 5.0.1 finite sentinel (`1e9` replacing nil `math.huge`), `^` bitwise-XOR guard, and bounded queues/tables.
   - [`spatial_grid_soundness.spec.json`](specs/spatial_grid_soundness.spec.json) — 64-unit land/naval threat spatial grid coverage and distance monotonicity.
 
-## Verified Guarantees (`V305`)
+## Verified Guarantees (`V306`)
 
 | Layer | Check | Status |
 | :--- | :--- | :--- |
-| **Static & Bytecode Lint** | 65 M28AI Lua files (`MAXUPVALUES <= 32`, `MAXLOCALS <= 190`, `MAXSTACK <= 245`, no `math.huge` / `%` / float `^`, 0 `OP_SETGLOBAL` leaks, 3/3 hook-chaining checks) | **65/65 PASS (0 errors, 0 warnings)** |
-| **Dual-SMT Proof Kernel** | Curated M28AI safety obligations cross-checked with **Z3 5.5.0 == CVC5 1.5.0** + 65-file schema-typed L2 census + git diff-ratchet | **50 fns / 411/411 Z3==CVC5 QED; 2,320/2,320 fns (100.0%) / 5,024/5,024 obs L2 QED (0 FAIL, 0 VAC)** |
-| **Lean 4.14.0 Proofs** | 9 zero-import `ScfaProve` modules (incl. `ExtractedL3` synced to live M28AI constants) | **164 public theorems, 0 `sorry`, 0 `axiom`** |
+| **Static & Bytecode Lint** | 69 M28AI Lua files incl. 4 live `lua/AI/guards/` modules (`MAXUPVALUES <= 32`, `MAXLOCALS <= 190`, `MAXSTACK <= 245`, no `math.huge` / `%` / float `^`, 0 `OP_SETGLOBAL` leaks, 3/3 hook-chaining checks) | **69/69 PASS (0 errors, 0 warnings)** |
+| **Dual-SMT Proof Kernel** | Curated M28AI safety obligations cross-checked with **Z3 5.5.0 == CVC5 1.5.0** + 69-file schema-typed L2 census + git diff-ratchet | **50 fns / 411/411 Z3==CVC5 QED; 2,334/2,334 fns (100.0%) / 5,029/5,029 obs L2 QED (0 FAIL, 0 VAC)** |
+| **Lean 4.14.0 Proofs** | 9 zero-import `ScfaProve` modules (incl. `ExtractedL3` synced to live M28AI constants & live `lua/AI/guards/` runtime bridge) | **167 public theorems, 0 `sorry`, 0 `axiom`** |
 | **Steam LuaPlus 5.0.1 VM** | Differential VM model verified directly against live Steam `SupremeCommander.exe` + `LuaPlus_1081.dll` + `MohoEngine.dll` | **233/233 matches (0 mismatches)** |
 | **Behavioral Unit Suite** | M28AI Lua behavioral & regression tests | **1,528+ tests, 0 new M28AI failures** |
 | **Live Steam QA & STL** | Native 600s 2v2 whitebox QA (`--3d`) + multi-map/multi-faction 3-seed Steam falsifier (`Le_Jintero`, `SCMP_007`, `Ocean_Scamps_V2`) + quantitative `SCFA-STL-01..12` | **10/10 whitebox PASS, 7/7 STL PASS, 3/3 falsifier PASS, 0 Lua errors, 0 loc warnings** |

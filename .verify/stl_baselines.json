@@ -91,6 +91,18 @@
         "SCFA-STL-08":  { "rho": 0.5711, "unit": "ms" },
         "SCFA-STL-09":  { "rho": 0.0221, "unit": "ratio" }
       }
+    },
+    "qa_fast_latest": {
+      "description": "Live Steam 600s whitebox QA capture (Le Jintero 2v2, M28 live Lua guards wired)",
+      "capture": "out/scfa/qa_fast_latest",
+      "specs": {
+        "SCFA-STL-01":  { "rho": 0.0,    "unit": "count", "note": "0 Lua runtime errors" },
+        "SCFA-STL-02":  { "rho": 0.0,    "unit": "count", "note": "0 invalid yields/checksums" },
+        "SCFA-STL-09":  { "rho": 0.0,    "unit": "ratio", "note": "completed full 600s scenario" },
+        "SCFA-STL-10":  { "rho": 0.45,   "unit": "ratio", "note": "mass overflow factory continuity (observed +0.51)" },
+        "SCFA-STL-11":  { "rho": 1500.0, "unit": "count", "note": "projectile hook chain liveness (observed +1534)" },
+        "SCFA-STL-12":  { "rho": 0.70,   "unit": "ratio", "note": "spatial unit non-stagnation (observed +0.77)" }
+      }
     }
   }
 }
