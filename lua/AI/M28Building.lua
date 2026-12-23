@@ -21,6 +21,7 @@ local M28Overseer = import('/mods/M28AI/lua/AI/M28Overseer.lua')
 local M28Land = import('/mods/M28AI/lua/AI/M28Land.lua')
 
 _m28Cat = false
+-- @intent Lazily build and cache the module's 38 precomposed building, missile, shield, and artillery category masks once M28UnitInfo categories are ready/finalized; returns the category table or nil if categories is unavailable.
 function _m28InitCat()
     if not(categories) then return nil end
     local t = {
@@ -155,6 +156,11 @@ reftbTerrainBlockedTargetsBySegment = 'M28BTArtBl' --against our T2 arti, [x] is
 refbActiveOpticsManager = 'M28BuildActOptMan' --true if have active quantum optics manager
 reftScathisBuiltLocation = 'M28ScaBultLoc' --location that scathis construction was started
 
+-- @intent Recompute fixed-shield demand (0, 1, or 2 shields) for oUnit based on template exclusion, override count, HP/mass ratio, T2 arti/TML threats, and enemy arti/Novax/air threats; optionally link existing zone shields when bCheckForNearbyShields is true and sync oUnit in reftoLZUnitWantingFixedShield.
+-- @verify L2
+-- @param oUnit : Object
+-- @param bCheckForNearbyShields : Bool
+-- @param iOptionalShieldsWantedOverride : Int?
 function CheckIfUnitWantsFixedShield(oUnit, bCheckForNearbyShields, iOptionalShieldsWantedOverride)
     --Intended to be called whenever something happens that means oUnit may want to change whehter it is recorded as wanting a shield, except for death which is handled elsewhere now
     --oUnit construction is started (done via OnConstructionStarted)
@@ -275,6 +281,13 @@ function CheckIfUnitWantsFixedShield(oUnit, bCheckForNearbyShields, iOptionalShi
     end
 end
 
+-- @intent When oUnit lies within iShieldRadius of oShield, record the deduplicated bidirectional coverage link (reftoShieldsProvidingCoverage and reftoUnitsCoveredByShield) and re-evaluate CheckIfUnitWantsFixedShield(oUnit) unless bDontCheckIfWantsFixedShield is true.
+-- @verify L2
+-- @param oShield : Object
+-- @param oUnit : Object
+-- @param iShieldRadius : Scalar
+-- @param bDontCheckIfWantsFixedShield : Bool
+-- @requires iShieldRadius >= 0
 function RecordIfShieldIsProtectingUnit(oShield, oUnit, iShieldRadius, bDontCheckIfWantsFixedShield)
     --bDontCheckIfWantsFixedShield - true if calling from the 'CheckIfUnitWantsFixedShield' function to avoid infinite loop
     local sFunctionRef = 'RecordIfShieldIsProtectingUnit'
@@ -314,6 +327,10 @@ function RecordIfShieldIsProtectingUnit(oShield, oUnit, iShieldRadius, bDontChec
     end
 end
 
+-- @intent Clear oShield from all previously covered units' reftoShieldsProvidingCoverage lists (refreshing fixed-shield demand on M28-owned units) and reset reftoUnitsCoveredByShield; unless bTreatAsDead, re-link oShield against valid units wanting fixed shielding in its land zone.
+-- @verify L2
+-- @param oShield : Object
+-- @param bTreatAsDead : Bool
 function UpdateShieldCoverageOfUnits(oShield, bTreatAsDead)
     --If shield has died, then remove any units it was protecting; if shield has just started construction then instead record any units it can provide coverage to
     --Either way, clear any existing units from the shield (as redundancy - in theory should only be needed if shield is dead
@@ -368,6 +385,9 @@ function UpdateShieldCoverageOfUnits(oShield, bTreatAsDead)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code for oShield='..(oShield.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oShield) or 'nil')) end
 end
 
+-- @intent On structure creation for any brain (including enemies so TMLs detect shielded targets), record bidirectional fixed-shield coverage between a new fixed shield and nearby allied structures or between nearby completed allied fixed shields (within 22u) and a new structure.
+-- @verify L2
+-- @param oUnit : Object
 function RecordUnitShieldCoverage(oUnit)
     --For all units, not just M28 specific, so e.g. a TML will recognise when it's firing at a shielded target
     --Intended to be called when a unit is created
@@ -398,6 +418,9 @@ function RecordUnitShieldCoverage(oUnit)
     end
 end
 
+-- @intent Per-unit coroutine (guarded by refbMissileChecker) polling SMDs via WantToPauseSMD or TML/SML silos every 10s, unpausing and re-enabling missile auto-build once silo ammo drops below 2 or team mass reaches >=80% stored / >=400 gross.
+-- @verify L2
+-- @param oUnit : Object
 function ForkedCheckForAnotherMissile(oUnit)
     local sFunctionRef = 'ForkedCheckForAnotherMissile'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -459,10 +482,18 @@ function ForkedCheckForAnotherMissile(oUnit)
     end
 end
 
+-- @intent Fork ForkedCheckForAnotherMissile(oUnit) to monitor silo ammo or SMD pause state and re-enable missile auto-build when warranted.
+-- @verify L2
+-- @param oUnit : Object
 function CheckIfWantToBuildAnotherMissile(oUnit)
     ForkThread(ForkedCheckForAnotherMissile, oUnit)
 end
 
+-- @intent Register an enemy TML in opposing teams' reftEnemyTML lists, scan opposing refCategoryProtectFromTML units (or tOptionalUnitsToConsider) and allied TMDs within effective TML range (+10 if mobile, +AOE), update per-unit TML/TMD protection links, and refresh affected teams' land-zone TMD demand.
+-- @verify L2
+-- @param oTML : Object
+-- @param tOptionalUnitsToConsider : Table?
+-- @param bCalledDueToTMLDetection : Bool
 function RecordUnitsInRangeOfTMLAndAnyTMDProtection(oTML, tOptionalUnitsToConsider, bCalledDueToTMLDetection)
     --tOptionalUnitsToConsider - if nil then will get all nearby units on an opposing team to oTML
     local sFunctionRef = 'RecordUnitsInRangeOfTMLAndAnyTMDProtection'
@@ -581,6 +612,9 @@ function RecordUnitsInRangeOfTMLAndAnyTMDProtection(oTML, tOptionalUnitsToConsid
     end
 end
 
+-- @intent Lazily backfill oUnit.UnitId via GetUnitId()/blueprint fallback when unset and return a unique tracking key '<UnitId>L<LifetimeCount>B<ArmyIndex>'.
+-- @verify L2
+-- @param oUnit : Object
 function GetUnitRef(oUnit)
     -- Compatibility units can expose their blueprint ID through the engine without populating UnitId.
     local sUnitId = oUnit.UnitId or (oUnit.GetUnitId and oUnit:GetUnitId()) or oUnit:GetBlueprint().BlueprintId
@@ -588,6 +622,9 @@ function GetUnitRef(oUnit)
     return sUnitId..'L'..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'B'..oUnit:GetAIBrain():GetArmyIndex()
 end
 
+-- @intent Link a newly constructed TMD against all opposing static and mobile TMLs within intercept range, record coverage for nearby allied protected structures (including preemptive coverage and units already in reftUnitsWantingTMD), and re-evaluate zone TMD demand.
+-- @verify L2
+-- @param oTMD : Object
 function TMDJustBuilt(oTMD)
     --Searches for any enemy TML in range of the TMD, and any friendly units in range of the TMD
     local sFunctionRef = 'TMDJustBuilt'
@@ -696,6 +733,9 @@ function TMDJustBuilt(oTMD)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, time='..GetGameTimeSeconds()) end
 end
 
+-- @intent For a newly constructed unit, gather allied TMDs and opposing-team TMLs within iTMLMissileRange + 2 and record per-TML protection via RecordIfUnitIsProtectedFromTMLByTMD.
+-- @verify L2
+-- @param oUnit : Object
 function RecordTMLAndTMDForUnitJustBuilt(oUnit)
     local sFunctionRef = 'RecordTMLAndTMDForUnitJustBuilt'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -727,6 +767,10 @@ function RecordTMLAndTMDForUnitJustBuilt(oUnit)
     end
 end
 
+-- @intent When iTMLTeam detects an enemy target oUnit, mark incomplete structures in refbRecheckTMLAndTMDWhenConstructedByTeam[iTMLTeam] and evaluate enemy TMD protection against all iTMLTeam TMLs within iTMLMissileRange + 2.
+-- @verify L2
+-- @param oUnit : Object
+-- @param iTMLTeam : Int
 function RecordTMLAndTMDForEnemyUnitTargetJustDetected(oUnit, iTMLTeam)
     --Intended if an M28 TML owner detects an enemy target
     local sFunctionRef = 'RecordTMLAndTMDForEnemyUnitTargetJustDetected'
@@ -759,12 +803,20 @@ function RecordTMLAndTMDForEnemyUnitTargetJustDetected(oUnit, iTMLTeam)
 
 end
 
+-- @intent Geometrically test whether oTMD intercepts the missile line from tTMLPositionOverride (or oTML:GetPosition()) to oUnit within effective TMD radius (rejecting Aeon TMDs >120u away, +0.5u for Aeon, minus building size when behind a friendly target); returns boolean.
+-- @verify L2
+-- @param oTMD : Object
+-- @param oUnit : Object
+-- @param oTML : Object?
+-- @param iOptionalBuildingSize : Scalar?
+-- @param tTMLPositionOverride : Array<Scalar, 3>?
+-- @requires (oTML ~= nil) or (tTMLPositionOverride ~= nil)
 function IsTMDProtectingUnitFromTML(oTMD, oUnit, oTML, iOptionalBuildingSize, tTMLPositionOverride)
     --Dont need to have oTML existing if use tTMLPositionOverride, so e.g. can use for planning if a TML built at a certain position will be able to hit targets
     local sFunctionRef = 'IsTMDProtectingUnitFromTML'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
 
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, considering for oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' owned by '..oUnit:GetAIBrain().Nickname..', oTMD='..oTMD.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTMD)..' owned by '..oTMD:GetAIBrain().Nickname..'; oTML='..oTML.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTML)..' owned by '..oTML:GetAIBrain().Nickname..'; Distance between TMD and unit='..M28Utilities.GetDistanceBetweenPositions(oTMD:GetPosition(), oUnit:GetPosition())) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, considering for oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' owned by '..oUnit:GetAIBrain().Nickname..', oTMD='..oTMD.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTMD)..' owned by '..oTMD:GetAIBrain().Nickname..'; oTML='..(oTML and oTML.UnitId or 'nil')..(oTML and M28UnitInfo.GetUnitLifetimeCount(oTML) or '')..' owned by '..(oTML and oTML:GetAIBrain().Nickname or 'nil')..'; Distance between TMD and unit='..M28Utilities.GetDistanceBetweenPositions(oTMD:GetPosition(), oUnit:GetPosition())) end
     if EntityCategoryContains(categories.AEON, oTMD.UnitId) and M28Utilities.GetDistanceBetweenPositions(oTMD:GetPosition(), oUnit:GetPosition()) > 120 then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Aeon TMD that is so far away we wouldnt expect it to intercept TML missiles evne if it appears (ignoring height) to be able to intercept') end
         return false
@@ -789,7 +841,7 @@ function IsTMDProtectingUnitFromTML(oTMD, oUnit, oTML, iOptionalBuildingSize, tT
 
     local iAngleTMLToUnit = M28Utilities.GetAngleFromAToB(tTMLPositionOverride or oTML:GetPosition(), oUnit:GetPosition())
     local iAngleTMLToTMD = M28Utilities.GetAngleFromAToB(tTMLPositionOverride or oTML:GetPosition(), oTMD:GetPosition())
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if TMD '..oTMD.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTMD)..' is able to block the TML '..(oTML.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oTML) or 'nil')..' for unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; tTMLPositionOverride='..repru(tTMLPositionOverride)..'; iUnitToTMD='..iUnitToTMD..'; iTMDRange reduced by building size='..iTMDRange..'; TMD recorded range='..(oUnit[M28UnitInfo.refiMissileDefenceRange] or 'nil')..'; iUnitToTML='..iUnitToTML..'; iTMDToTML='..iTMDToTML..'; iAngleTMLToUnit='..iAngleTMLToUnit..'; iAngleTMLToTMD='..iAngleTMLToTMD..'; Is line result='..tostring(M28Utilities.IsLineFromAToBInRangeOfCircleAtC(iUnitToTML, iTMDToTML, iUnitToTMD, iAngleTMLToUnit, iAngleTMLToTMD, iTMDRange))) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if TMD '..oTMD.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTMD)..' is able to block the TML '..(oTML and oTML.UnitId or 'nil')..(oTML and M28UnitInfo.GetUnitLifetimeCount(oTML) or '')..' for unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; tTMLPositionOverride='..repru(tTMLPositionOverride)..'; iUnitToTMD='..iUnitToTMD..'; iTMDRange reduced by building size='..iTMDRange..'; TMD recorded range='..(oTMD[M28UnitInfo.refiMissileDefenceRange] or 'nil')..'; iUnitToTML='..iUnitToTML..'; iTMDToTML='..iTMDToTML..'; iAngleTMLToUnit='..iAngleTMLToUnit..'; iAngleTMLToTMD='..iAngleTMLToTMD..'; Is line result='..tostring(M28Utilities.IsLineFromAToBInRangeOfCircleAtC(iUnitToTML, iTMDToTML, iUnitToTMD, iAngleTMLToUnit, iAngleTMLToTMD, iTMDRange))) end
     if M28Utilities.IsLineFromAToBInRangeOfCircleAtC(iUnitToTML, iTMDToTML, iUnitToTMD, iAngleTMLToUnit, iAngleTMLToTMD, iTMDRange) then
         return true
     end
@@ -797,6 +849,11 @@ function IsTMDProtectingUnitFromTML(oTMD, oUnit, oTML, iOptionalBuildingSize, tT
 
 end
 
+-- @intent Record the deduplicated bidirectional protection link between oTMD (reftUnitsCoveredByThisTMD) and oUnit (reftTMDCoveringThisUnit), and remove oUnit from oTML[reftUnprotectedUnitTargetsForThisTML] when oTML is provided.
+-- @verify L2
+-- @param oTMD : Object
+-- @param oUnit : Object
+-- @param oTML : Object?
 function RecordThatTMDProtectsUnitFromTML(oTMD, oUnit, oTML)
     local sFunctionRef = 'RecordThatTMDProtectsUnitFromTML'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -816,7 +873,7 @@ function RecordThatTMDProtectsUnitFromTML(oTMD, oUnit, oTML)
         table.insert(oUnit[reftTMDCoveringThisUnit], oTMD)
         if not(oTMD[reftUnitsCoveredByThisTMD]) then oTMD[reftUnitsCoveredByThisTMD] = {} end
         table.insert(oTMD[reftUnitsCoveredByThisTMD], oUnit)
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': TMD '..oTMD.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTMD)..' owned by '..oTMD:GetAIBrain().Nickname..' with % complete='..oTMD:GetFractionComplete()..' recorded against oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' owned by '..oUnit:GetAIBrain().Nickname..' as covering it from TML '..oTML.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTML)..' owned by '..oTML:GetAIBrain().Nickname) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': TMD '..oTMD.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTMD)..' owned by '..oTMD:GetAIBrain().Nickname..' with % complete='..oTMD:GetFractionComplete()..' recorded against oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' owned by '..oUnit:GetAIBrain().Nickname..' as covering it from TML '..(oTML and oTML.UnitId or 'nil')..(oTML and M28UnitInfo.GetUnitLifetimeCount(oTML) or '')..' owned by '..(oTML and oTML:GetAIBrain().Nickname or 'nil')) end
     end
 
 
@@ -841,6 +898,12 @@ function RecordThatTMDProtectsUnitFromTML(oTMD, oUnit, oTML)
 
 end
 
+-- @intent Evaluate whether any TMD in tTMDInRange or oUnit[reftTMDCoveringThisUnit] blocks oTML from hitting oUnit, synchronizing reftTMLInRangeOfThisUnit, reftUnitsInRangeOfThisTML, reftUnprotectedUnitTargetsForThisTML, and triggering RecordIfUnitsWantTMDCoverageAgainstLandZone for M28-owned units on protection changes.
+-- @verify L2
+-- @param oUnit : Object
+-- @param oTML : Object
+-- @param tTMDInRange : Table
+-- @param bOnlyIncludingSpecificTMD : Bool
 function RecordIfUnitIsProtectedFromTMLByTMD(oUnit, oTML, tTMDInRange, bOnlyIncludingSpecificTMD)
     --Updates the following variables: For TMD: reftUnitsCoveredByThisTMD; for TML: reftUnprotectedUnitTargetsForThisTML and reftUnitsInRangeOfThisTML; for units in range of TML: reftTMDCoveringThisUnit and reftTMLInRangeOfThisUnit
     --Assumes that oTML is in range of oUnit
@@ -993,6 +1056,10 @@ function RecordIfUnitIsProtectedFromTMLByTMD(oUnit, oTML, tTMDInRange, bOnlyIncl
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, time='..GetGameTimeSeconds()) end
 end
 
+-- @intent When an allied TMD is first registered for iTeam and enemy TMLs exist, gather non-underwater allied refCategoryProtectFromTML units within iTMLMissileRange + 20 and update their TMD coverage via UpdateTMDCoverageOfUnits.
+-- @verify L2
+-- @param iTeam : Int
+-- @param oTMD : Object
 function AlliedTMDFirstRecorded(iTeam, oTMD)
     --Have just recorded an allied TMD for a land zone - want to record all units within a long range that want protecting from TML if this provides protection from an enemy TML
     local sFunctionRef = 'AlliedTMDFirstRecorded'
@@ -1021,6 +1088,9 @@ function AlliedTMDFirstRecorded(iTeam, oTMD)
     end
 end
 
+-- @intent Remove a destroyed TML from every opposing team's reftEnemyTML list and from each tracked target unit's reftTMLInRangeOfThisUnit list, then refresh affected teams' land-zone TMD demand.
+-- @verify L2
+-- @param oTML : Object
 function TMLDied(oTML)
     --Updates tracking of the TML including for any units that had it recorded as being in range of them, and then checks if those units want TMD coverage (as there may no longer be any TML to protect from)
 
@@ -1063,6 +1133,9 @@ function TMLDied(oTML)
         end
     end
 end
+-- @intent Remove a destroyed TMD from every covered unit's reftTMDCoveringThisUnit list, refresh land-zone TMD demand for affected teams, and prune oTMD and invalid entries from all teams' zone subreftoEnemyTMD tables.
+-- @verify L2
+-- @param oTMD : Object
 function TMDDied(oTMD)
     --Updates any units that were relying on oTMD for protection from TML, and reassesses if those units want more TMD now
     local sFunctionRef = 'TMDDied'
@@ -1115,6 +1188,11 @@ function TMDDied(oTMD)
     end
 end
 
+-- @intent For each unit in tUnitsToUpdate with TMLs in range, check each TMD in tTMD for full intercept coverage across all reftTMLInRangeOfThisUnit, append qualifying TMDs to reftTMDCoveringThisUnit, and refresh iTeam's land-zone TMD demand.
+-- @verify L2
+-- @param iTeam : Int
+-- @param tTMD : Table
+-- @param tUnitsToUpdate : Table
 function UpdateTMDCoverageOfUnits(iTeam, tTMD, tUnitsToUpdate)
     --Goes through each unit in tUnitsToUpdate, and records any TMD in tTMD that can protect it from all TML in range of the unit
     local sFunctionRef = 'UpdateTMDCoverageOfUnits'
@@ -1175,6 +1253,11 @@ function UpdateTMDCoverageOfUnits(iTeam, tTMD, tUnitsToUpdate)
     end
 end
 
+-- @intent Rate-limited per unit unless bCalledDueToTMLOrTMDEvent, compare effective TMD coverage (Aeon=2, others=1) against weighted enemy TML threat in range (Billy=4, Aeon missile ship=6, cruiser=1.3, MML=0.75, experimental=5/2.5, standard=1) and refiMinTMDWantedForUnit, syncing refbUnitWantsMoreTMD and the land zone's reftUnitsWantingTMD.
+-- @verify L2
+-- @param iTeam : Int
+-- @param tUnits : Table
+-- @param bCalledDueToTMLOrTMDEvent : Bool
 function RecordIfUnitsWantTMDCoverageAgainstLandZone(iTeam, tUnits, bCalledDueToTMLOrTMDEvent)
     --Cycles through each unit in tUnits and if it has less TMD covering it than TML in range, makes sure it is reecorded in its land zone as one of the units wanting TMD
     --If it has sufficient TMD coverage, then instead makes sure it isnt recorded in its land zone as one of the units wanting TMD
@@ -1225,9 +1308,9 @@ function RecordIfUnitsWantTMDCoverageAgainstLandZone(iTeam, tUnits, bCalledDueTo
                             iTMLValueInRangeOfUnit = iTMLValueInRangeOfUnit + 0.75
                         elseif EntityCategoryContains(categories.EXPERIMENTAL, oRecordedTML.UnitId) then
                             if oRecordedTML.UnitId == 'uese0001' then
-                                iTMLValueInRangeOfUnit = 5
+                                iTMLValueInRangeOfUnit = iTMLValueInRangeOfUnit + 5
                             else
-                                iTMLValueInRangeOfUnit = 2.5
+                                iTMLValueInRangeOfUnit = iTMLValueInRangeOfUnit + 2.5
                             end
                         else
                             iTMLValueInRangeOfUnit = iTMLValueInRangeOfUnit + 1
@@ -1240,7 +1323,7 @@ function RecordIfUnitsWantTMDCoverageAgainstLandZone(iTeam, tUnits, bCalledDueTo
                 if not(oUnit[refbUnitWantsMoreTMD]) then --redundancy (i.e. will ahve already called below if unit is already flagged as wanting more TMD)
                     iUnitPlateau, iUnitLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(oUnit:GetPosition())
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want TMD for this unit, iUnitPlateau='..(iUnitPlateau or 'nil')..'; iUnitLandZone='..(iUnitLandZone or 'nil')..'; Unit owner='..oUnit:GetAIBrain().Nickname..'; iTMDInRange='..iTMDInRange..'; oUnit[refiMinTMDWantedForUnit]='..(oUnit[refiMinTMDWantedForUnit] or 'nil')) end
-                    if iUnitLandZone > 0 then
+                    if (iUnitLandZone or 0) > 0 and (iUnitPlateau or 0) > 0 then
                         local tLZTeamData = M28Map.tAllPlateaus[iUnitPlateau][M28Map.subrefPlateauLandZones][iUnitLandZone][M28Map.subrefLZTeamData][iTeam]
                         table.insert(tLZTeamData[M28Map.reftUnitsWantingTMD], oUnit)
                     end
@@ -1251,7 +1334,7 @@ function RecordIfUnitsWantTMDCoverageAgainstLandZone(iTeam, tUnits, bCalledDueTo
                 if oUnit[refbUnitWantsMoreTMD] then --i.e. unit previously was flagged as needing more TMD (but now it doesnt)
                     --Remove this unit from the land zone list of units wanting TMD
                     iUnitPlateau, iUnitLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(oUnit:GetPosition())
-                    if iUnitLandZone > 0 then
+                    if (iUnitLandZone or 0) > 0 and (iUnitPlateau or 0) > 0 then
                         local tLZTeamData = M28Map.tAllPlateaus[iUnitPlateau][M28Map.subrefPlateauLandZones][iUnitLandZone][M28Map.subrefLZTeamData][iTeam]
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want TMD for this unit, iUnitPlateau='..(iUnitPlateau or 'nil')..'; iUnitLandZone='..(iUnitLandZone or 'nil')..'; is table of LZ units wanting TMD empty='..tostring(((tLZTeamData[M28Map.reftUnitsWantingTMD]) == nil or next(tLZTeamData[M28Map.reftUnitsWantingTMD]) == nil))) end
                         if ((tLZTeamData[M28Map.reftUnitsWantingTMD]) ~= nil and next(tLZTeamData[M28Map.reftUnitsWantingTMD]) ~= nil) then
@@ -1273,11 +1356,14 @@ function RecordIfUnitsWantTMDCoverageAgainstLandZone(iTeam, tUnits, bCalledDueTo
     end
 end
 
+-- @intent Compact a dead unit's land zone reftUnitsWantingTMD array in-place to remove oUnit and any other invalid entries, and clear oUnit[refbUnitWantsMoreTMD].
+-- @verify L2
+-- @param oUnit : Object
 function UpdateLZUnitsWantingTMDForUnitDeath(oUnit)
     --Updates any units currently recorded as wanting TMD to see if htey still want TMD based on TMD coverage
     local iUnitPlateau, iUnitLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(oUnit:GetPosition())
-    if iUnitLandZone > 0 then
-        local iTeam = oUnit:GetAIBrain().M28AITeam
+    local iTeam = oUnit:GetAIBrain().M28Team
+    if (iUnitPlateau or 0) > 0 and (iUnitLandZone or 0) > 0 and iTeam then
         local tLZTeamData = M28Map.tAllPlateaus[iUnitPlateau][M28Map.subrefPlateauLandZones][iUnitLandZone][M28Map.subrefLZTeamData][iTeam]
         --Remove all dead units from the table (not just this one) as extra redundancy
         if ((tLZTeamData[M28Map.reftUnitsWantingTMD]) ~= nil and next(tLZTeamData[M28Map.reftUnitsWantingTMD]) ~= nil) then
@@ -1298,7 +1384,7 @@ function UpdateLZUnitsWantingTMDForUnitDeath(oUnit)
                     end
                 end
             end
-            if iRevisedIndex < iTableSize then
+            if iRevisedIndex <= iTableSize then
                 --table.setn(tLZTeamData[M28Map.reftUnitsWantingTMD], iRevisedIndex - 1)
                 for iRemovalEntry = iTableSize, iRevisedIndex, -1 do
                     table.remove(tLZTeamData[M28Map.reftUnitsWantingTMD], iRemovalEntry)
@@ -1309,6 +1395,16 @@ function UpdateLZUnitsWantingTMDForUnitDeath(oUnit)
     oUnit[refbUnitWantsMoreTMD] = false --redundancy
 end
 
+-- @intent Enforce per-zone TMD overbuild caps (clearing reftUnitsWantingTMD and returning nil when exceeded), prune dead entries, and return the valid unit wanting TMD (or an overwhelmed recently-firing TMD) closest to the nearest enemy or friendly base, optionally alongside iEnemyTotalTMLCount.
+-- @verify L2
+-- @param tLZData : Table
+-- @param tLZTeamData : Table
+-- @param iTeam : Int
+-- @param iOptionalLandZone : Int?
+-- @param bReturnTMLCountAsWell : Bool
+-- @param iOptionalCategoryWanted : Any?
+-- @param bGetClosestUnitToOurBase : Bool
+-- @param oOptionalUnitToAvoid : Object?
 function GetUnitWantingTMD(tLZData, tLZTeamData, iTeam, iOptionalLandZone, bReturnTMLCountAsWell, iOptionalCategoryWanted, bGetClosestUnitToOurBase, oOptionalUnitToAvoid)
     --Gets the unit closest to the nearest enemy base that wants TMD; also refreshes the table for any dead units
     --bGetClosestUnitToOurBase - if this is true, then instead of nearest enemy base will get closest to our base
@@ -1435,6 +1531,10 @@ function GetUnitWantingTMD(tLZData, tLZTeamData, iTeam, iOptionalLandZone, bRetu
 end
 
 
+-- @intent Throttled every 10s, release assisting engineers from expired/healed non-priority shields, reset refbPriorityShield=false on all zone fixed shields before re-evaluation (P10-A1), and populate reftPriorityShieldsToAssist with non-template shields covering >=25k weighted mass that are damaged (<=80% HP or hit within 30s) or shielding a >=20%-built game-ender.
+-- @verify L2
+-- @param iTeam : Int
+-- @param tLZTeamData : Table
 function RecordPriorityShields(iTeam, tLZTeamData)
     --Records shields that want to ahve engineers assisting
     local sFunctionRef = 'RecordPriorityShields'
@@ -1488,9 +1588,13 @@ function RecordPriorityShields(iTeam, tLZTeamData)
             local iCurMassValue
             local bConsiderRecentlyDamagedShields = false
             if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftActiveGameEnderTemplates]) or M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] / math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount]) >= 300 then bConsiderRecentlyDamagedShields = true end
+            --Reset priority flag on all shields before re-evaluating this cycle so healed/low-value shields release assisting engineers (P10-A1)
+            for iShield, oShield in tShieldsToAssist do
+                oShield[refbPriorityShield] = false
+            end
             for iShield, oShield in tShieldsToAssist do
                 iTotalUnitMassCoverage = 0
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering shield '..oShield.UnitId..M28UnitInfo.GetUnitLifetimeCount(oShield)..'; size of table of units nearby='..table.getn(oShield[reftoUnitsCoveredByShield])) end
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering shield '..oShield.UnitId..M28UnitInfo.GetUnitLifetimeCount(oShield)..'; size of table of units nearby='..(oShield[reftoUnitsCoveredByShield] and table.getn(oShield[reftoUnitsCoveredByShield]) or 0)) end
                 if M28Conditions.IsTableOfUnitsStillValid(oShield[reftoUnitsCoveredByShield]) and not(oShield[reftArtiTemplateRefs]) and not(oShield[refbRemoveShieldFromPriorityTableWhenFullHealth]) then
                     --Only flag a shield for assistance if its health is <80%, unless it is covering a game-ender
                     local iCurShieldHealth, iMaxShieldHealth = M28UnitInfo.GetCurrentAndMaximumShield(oShield, true)
@@ -1534,6 +1638,14 @@ function RecordPriorityShields(iTeam, tLZTeamData)
     end
 end
 
+-- @intent Wait 3s after a suspected missed mex death and, if no mex occupies the 0.5u rect and recorded team mexes are below zone mex count, call OnMexDeath with bPotentiallyDuplicateCall=true.
+-- @verify L2
+-- @param tUnitPosition : Array<Scalar, 3>
+-- @param sUnitRef : String
+-- @param sLifetimeCount : String
+-- @param iOwnerArmyIndex : Int
+-- @param iOwnerTeam : Int
+-- @param bMexWasConstructed : Bool
 function ConsiderDelayedOnMexDeathCall(tUnitPosition, sUnitRef, sLifetimeCount, iOwnerArmyIndex, iOwnerTeam, bMexWasConstructed)
     --Due to a replay on LOUD where a mex was destroyed (fully constructed) and it showed up as being an upgrading mex so OnMexDeath never triggered, resulting in M28 thinkning there were no locations available to build (when there were)
     WaitSeconds(3)
@@ -1541,7 +1653,7 @@ function ConsiderDelayedOnMexDeathCall(tUnitPosition, sUnitRef, sLifetimeCount, 
     local tUnitsInRect = GetUnitsInRect(rRect)
     local bHaveMexThere = false
     if M28Utilities.IsTableEmpty(tUnitsInRect) == false then
-        local tMexesInRect = EntityCategoryFilterDown(M28UnitInfo.refCategoryMex, tUnitPosition)
+        local tMexesInRect = EntityCategoryFilterDown(M28UnitInfo.refCategoryMex, tUnitsInRect)
         if M28Utilities.IsTableEmpty(tMexesInRect) == false then
             bHaveMexThere = true
         end
@@ -1562,6 +1674,14 @@ function ConsiderDelayedOnMexDeathCall(tUnitPosition, sUnitRef, sLifetimeCount, 
     end
 end
 
+-- @intent Forked mex-death handler: wait 1s to distinguish destruction from an in-place upgrade, re-insert the closest zone deposit (Manhattan dist <2.1) into subrefMexUnbuiltLocations when unoccupied, and decrement refiMexCountByTech[iMexTech] (clamped by GetCurrentUnits on duplicate calls; ignores civilian/defeated brains).
+-- @verify L2
+-- @param tUnitPosition : Array<Scalar, 3>
+-- @param sUnitRef : String
+-- @param sLifetimeCount : String
+-- @param iOwnerArmyIndex : Int
+-- @param bMexWasConstructed : Bool
+-- @param bPotentiallyDuplicateCall : Bool
 function OnMexDeath(tUnitPosition, sUnitRef, sLifetimeCount, iOwnerArmyIndex, bMexWasConstructed, bPotentiallyDuplicateCall)
     --Call via fork thread due to the WaitSeconds() in it; however note that as this is forked, the unit (mex) may not exist anymore, so tUnitPosition needs to be a copy of the position table, and dont want to pass the unit object
     local sFunctionRef = 'OnMexDeath'
@@ -1733,6 +1853,9 @@ function OnMexDeath(tUnitPosition, sUnitRef, sLifetimeCount, iOwnerArmyIndex, bM
 
 end
 
+-- @intent Increment M28Team.tTeamData[iTeam][refiMexCountByTech][iMexTech] when a mex finishes construction for a brain on a team, logging an error for non-civilian brains without a team.
+-- @verify L2
+-- @param oUnit : Object
 function OnMexConstructionCompleted(oUnit)
     local sFunctionRef = 'OnMexConstructionCompleted'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -1759,6 +1882,9 @@ function OnMexConstructionCompleted(oUnit)
     end
 end
 
+-- @intent Synchronize subrefMexUnbuiltLocations on mex creation across all brains (waiting briefly on FullShare transfers or map-setup bootstrap), remove the matching deposit within Manhattan dist <2.1, validate upgrade/death timing, and register underwater mexes into opposing M28 teams' zone tracking.
+-- @verify L2
+-- @param oUnit : Object
 function OnMexConstructionStarted(oUnit)
     --Run for all brains
 
@@ -1904,6 +2030,10 @@ function OnMexConstructionStarted(oUnit)
     if bDebugMessages == true and tLZOrWZData then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, tLZOrWZData[M28Map.subrefMexUnbuiltLocations]='..repru(tLZOrWZData[M28Map.subrefMexUnbuiltLocations])) end
 end
 
+-- @intent Forked TML/SML/Yolona targeting and launch controller: delegates battery TMLs to TMLBatteryMonitor, evaluates stationary low-HP/unshielded enemy ACUs across all mods (P10-A2) and unprotected targets for TMLs or SMD-aware AOE/reclaim/defensive/Yolona-SMD-breaker targets for SMLs, issues tracked launches, or pauses non-experimental silos and retries after a backoff delay.
+-- @verify L2
+-- @param oLauncher : Object
+-- @param oOptionalWeapon : Object
 function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
     --Should be called via forkthread when missile created due to creating a loop
     --oOptioanlWeapon - if specified then can get the missile speed
@@ -1979,7 +2109,7 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                         --If we have lots more nukes than enemy has SMD then consider overwhelming the SMD with nukes
                         local iNukeCount = 0
                         for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
-                            iNukeCount = oBrain:GetCurrentUnits((_m28Cat and _m28Cat[6] or _m28InitCat and _m28InitCat()[6] or (M28UnitInfo.refCategorySML - categories.EXPERIMENTAL - M28UnitInfo.refCategoryBattleship))) + oBrain:GetCurrentUnits((_m28Cat and _m28Cat[7] or _m28InitCat and _m28InitCat()[7] or (M28UnitInfo.refCategorySML * categories.EXPERIMENTAL))) * 6
+                            iNukeCount = iNukeCount + oBrain:GetCurrentUnits((_m28Cat and _m28Cat[6] or _m28InitCat and _m28InitCat()[6] or (M28UnitInfo.refCategorySML - categories.EXPERIMENTAL - M28UnitInfo.refCategoryBattleship))) + oBrain:GetCurrentUnits((_m28Cat and _m28Cat[7] or _m28InitCat and _m28InitCat()[7] or (M28UnitInfo.refCategorySML * categories.EXPERIMENTAL))) * 6
                         end
                         --Only consider overwhelming if we have 6 nukes
                         local iEnemySMD = 0
@@ -2102,8 +2232,16 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                             local iTMLAOE = math.max(oLauncher[M28UnitInfo.refiIndirectAOE] or 0, 2)
                             local iPotentialInRangeDistance = iTMLRange + iTMLAOE + 4 --unlikely to have larger buildings than this
                             local tNearbyEnemyTMD
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consider enemy ACU in TML targets in FAF/steam, M28Utilities.bFAFActive='..tostring(M28Utilities.bFAFActive)..'; Is table of enemy ACUs empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyACUs]))) end
-                            if M28Utilities.bFAFActive or M28Utilities.bSteamActive and M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyACUs]) == false then
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consider enemy ACU in TML targets across all mods; Is table of enemy ACUs empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyACUs]))) end
+                            --Clean invalid entries from oLauncher[reftUnprotectedUnitTargetsForThisTML] first so prepending ACUs never shifts removal indices
+                            if M28Utilities.IsTableEmpty(oLauncher[reftUnprotectedUnitTargetsForThisTML]) == false then
+                                for iCurEntry = table.getn(oLauncher[reftUnprotectedUnitTargetsForThisTML]), 1, -1 do
+                                    if not(M28UnitInfo.IsUnitValid(oLauncher[reftUnprotectedUnitTargetsForThisTML][iCurEntry])) then
+                                        table.remove(oLauncher[reftUnprotectedUnitTargetsForThisTML], iCurEntry)
+                                    end
+                                end
+                            end
+                            if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyACUs]) == false then
                                 local tACUsInRange = {}
                                 local iCurDist
                                 for iACU, oACU in M28Team.tTeamData[iTeam][M28Team.reftEnemyACUs] do
@@ -2112,18 +2250,21 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                                         if iCurDist <= iTMLRange then
                                             --Track ACU positions
                                             ForkThread(MonitorUnitRecentPositions, oACU)
-                                            --Is enemy ACU stationery?
-                                            if oACU[M28UnitInfo.reftRecentUnitPositions][2] then
-                                                --Is ACU stationery, and hasnt moved from when we last had intel of their position?
-                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oACU owned by brain ='..oACU:GetAIBrain().Nickname..'; Dist to recent position2='..M28Utilities.GetDistanceBetweenPositions(oACU[M28UnitInfo.reftRecentUnitPositions][2], oACU:GetPosition())..'; Unit state='..M28UnitInfo.GetUnitState(oACU)..'; Dist to last known position='..M28Utilities.GetDistanceBetweenPositions(oACU:GetPosition(), oACU[M28UnitInfo.reftLastKnownPositionByTeam][iTeam])..'; iCurDist='..iCurDist..'; Shots fired='..(oACU[refiTMLShotsFired] or 0)..'; refiTMLShotsHit='..(oACU[refiTMLShotsHit] or 0)..'; Dist to position 4='..M28Utilities.GetDistanceBetweenPositions((oACU[M28UnitInfo.reftRecentUnitPositions][4] or {0,0,0}), oACU:GetPosition())) end
-                                                if oACU:GetHealth() <= 18000 and (not(oACU.MyShield.GetHealth) or oACU.MyShield:GetHealth() <= 3000) and M28Utilities.GetDistanceBetweenPositions(oACU[M28UnitInfo.reftRecentUnitPositions][2], oACU:GetPosition()) <= 0.1 and not(oACU:IsUnitState('Moving')) and M28Utilities.GetDistanceBetweenPositions(oACU:GetPosition(), oACU[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]) <= 2 then
+                                            --Is enemy ACU stationary?
+                                            local tRecentPositions = oACU[M28UnitInfo.reftRecentUnitPositions]
+                                            local tLastKnownPos = oACU[M28UnitInfo.reftLastKnownPositionByTeam] and oACU[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]
+                                            if tRecentPositions and tRecentPositions[2] and tLastKnownPos then
+                                                --Is ACU stationary, and hasnt moved from when we last had intel of their position?
+                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oACU owned by brain ='..oACU:GetAIBrain().Nickname..'; Dist to recent position2='..M28Utilities.GetDistanceBetweenPositions(tRecentPositions[2], oACU:GetPosition())..'; Unit state='..M28UnitInfo.GetUnitState(oACU)..'; Dist to last known position='..M28Utilities.GetDistanceBetweenPositions(oACU:GetPosition(), tLastKnownPos)..'; iCurDist='..iCurDist..'; Shots fired='..(oACU[refiTMLShotsFired] or 0)..'; refiTMLShotsHit='..(oACU[refiTMLShotsHit] or 0)..'; Dist to position 4='..M28Utilities.GetDistanceBetweenPositions((tRecentPositions[4] or {0,0,0}), oACU:GetPosition())) end
+                                                local bLowOrNoShield = not(oACU.MyShield and oACU.MyShield.GetHealth) or oACU.MyShield:GetHealth() <= 3000
+                                                if oACU:GetHealth() <= 18000 and bLowOrNoShield and M28Utilities.GetDistanceBetweenPositions(tRecentPositions[2], oACU:GetPosition()) <= 0.1 and not(oACU:IsUnitState('Moving')) and M28Utilities.GetDistanceBetweenPositions(oACU:GetPosition(), tLastKnownPos) <= 2 then
                                                     --Check ACU doesnt have very high health or shield
                                                     if iCurDist <= 150 then iSecondsToWaitIfNoTarget = 1 elseif iCurDist <= 180 then iSecondsToWaitIfNoTarget = 2 else iSecondsToWaitIfNoTarget = 3 end
-                                                    if iCurDist <= 60 or (oACU[refiTMLShotsFired] or 0) == 0 or (oACU[M28UnitInfo.reftRecentUnitPositions][4] and M28Utilities.GetDistanceBetweenPositions(oACU[M28UnitInfo.reftRecentUnitPositions][4], oACU:GetPosition()) <= 0.1) then
+                                                    if iCurDist <= 60 or (oACU[refiTMLShotsFired] or 0) == 0 or (tRecentPositions[4] and M28Utilities.GetDistanceBetweenPositions(tRecentPositions[4], oACU:GetPosition()) <= 0.1) then
                                                         --Is there TMD protecting the ACU from us?
                                                         local tACULZData, tACULZTeamData = M28Map.GetLandOrWaterZoneData(oACU:GetPosition(), false, iTeam)
-                                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of TMD in ACU LZ empty='..tostring(M28Utilities.IsTableEmpty(tACULZTeamData[M28Map.subreftoEnemyTMD]))) end
-                                                        if M28Utilities.IsTableEmpty(tACULZTeamData[M28Map.subreftoEnemyTMD]) then
+                                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of TMD in ACU LZ empty='..tostring(tACULZTeamData == nil or M28Utilities.IsTableEmpty(tACULZTeamData[M28Map.subreftoEnemyTMD]))) end
+                                                        if not(tACULZTeamData) or M28Utilities.IsTableEmpty(tACULZTeamData[M28Map.subreftoEnemyTMD]) then
 
                                                             local tNearbyTMD = oACU:GetAIBrain():GetUnitsAroundPoint(M28UnitInfo.refCategoryTMD, oACU:GetPosition(), iTMLMissileRange + 30, 'Ally')
                                                             local bProtectedByTMD = false
@@ -2135,7 +2276,7 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                                                                     end
                                                                 end
                                                             end
-                                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of nearby TMD empty='..tostring(M28Utilities.IsTableEmpty(tACULZTeamData[M28Map.subreftoEnemyTMD]))..'; bProtectedByTMD='..tostring(bProtectedByTMD)) end
+                                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bProtectedByTMD='..tostring(bProtectedByTMD)) end
                                                             if not(bProtectedByTMD) then
                                                                 table.insert(tACUsInRange, oACU)
                                                             end
@@ -2159,21 +2300,19 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                             else
                                 tPotentialTargets = oLauncher[reftUnprotectedUnitTargetsForThisTML]
                             end
-                            --First refresh list of untis in range for any that are dead
+                            --Collect valid in-range targets
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of potential targets empty='..tostring(M28Utilities.IsTableEmpty(tPotentialTargets))) end
                             if M28Utilities.IsTableEmpty(tPotentialTargets) == false then
                                 local iPotentialTargets = table.getn(tPotentialTargets)
                                 local iCurDist
                                 for iCurEntry = iPotentialTargets, 1, -1 do
-                                    if not(M28UnitInfo.IsUnitValid(tPotentialTargets[iCurEntry])) then
-                                        table.remove(oLauncher[reftUnprotectedUnitTargetsForThisTML], iCurEntry)
-                                    else
+                                    if M28UnitInfo.IsUnitValid(tPotentialTargets[iCurEntry]) then
                                         if bDontCheckPlayableArea or M28Conditions.IsLocationInPlayableArea(tPotentialTargets[iCurEntry]:GetPosition()) then
                                             --Can we hit this unit factoring in AOE?
                                             iCurDist = M28Utilities.GetDistanceBetweenPositions(tPotentialTargets[iCurEntry]:GetPosition(), tStartPos)
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering entry '..iCurEntry..'; Unit='..tPotentialTargets[iCurEntry].UnitId..M28UnitInfo.GetUnitLifetimeCount(tPotentialTargets[iCurEntry])..'; iCurDist='..iCurDist..'; iPotentialInRangeDistance='..iPotentialInRangeDistance..'; iTMLRange='..iTMLRange..'; iTMLAOE='..iTMLAOE..'; refiStrikeDamageAssigned='..(tPotentialTargets[iCurEntry][M28Air.refiStrikeDamageAssigned] or 0)) end
                                             if iCurDist <= iPotentialInRangeDistance then
-                                                if iCurDist <= iTMLRange or iCurDist <= iTMLRange + math.max(iTMLAOE, 0.5 * math.min(tPotentialTargets[iCurEntry]:GetBlueprint().Physics.SkirtSizeX, tPotentialTargets[iCurEntry]:GetBlueprint().Physics.SkirtSizeZ)) then
+                                                if iCurDist <= iTMLRange or iCurDist <= iTMLRange + math.max(iTMLAOE, 0.5 * math.min(tPotentialTargets[iCurEntry]:GetBlueprint().Physics.SkirtSizeX or 0, tPotentialTargets[iCurEntry]:GetBlueprint().Physics.SkirtSizeZ or 0)) then
                                                     table.insert(tValidTargets, tPotentialTargets[iCurEntry])
                                                     iValidTargets = iValidTargets + 1
                                                 end
@@ -2290,8 +2429,10 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                                             end
                                         end
                                     end
+                                    if iCurTargetValue > 0 and EntityCategoryContains(categories.MOBILE, oUnit.UnitId) then
+                                        iCurTargetValue = math.max(125, iCurTargetValue * 0.2)
+                                    end
                                     if iBestTargetValue < iCurTargetValue then
-                                        if EntityCategoryContains(categories.MOBILE, oUnit.UnitId) then iCurTargetValue = math.max(125, iCurTargetValue * 0.2) end
                                         iBestTargetValue = iCurTargetValue
                                         oBestTarget = oUnit
                                     end
@@ -2329,9 +2470,18 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                             local iPositionsConsideredThisTick = 0
                             local iAbortThreshold = 60000
 
+                            -- @intent Nested helper mapping world position tPosition to 15u nuke search grid segment coordinates (ceil(x / iNukeSegmentSize), ceil(z / iNukeSegmentSize)).
+                            -- @verify L2
+                            -- @param tPosition : Array<Scalar, 3>
+                            -- @ensures (tPosition[1] >= 0) => (result >= 0)
+                            -- @ensures (tPosition[1] > 0) => (result >= 1)
                             local function GetNukeSegmentsFromPosition(tPosition)
                                 return math.ceil(tPosition[1] / iNukeSegmentSize), math.ceil(tPosition[3] / iNukeSegmentSize)
                             end
+                            -- @intent Nested helper marking tPosition's 15u segment in tiNukeSegmentsConsidered and advancing the per-tick work counter iPositionsConsideredThisTick (+5 for full AOE search, +1 otherwise).
+                            -- @verify L2
+                            -- @param tPosition : Array<Scalar, 3>
+                            -- @param bConsideredBestAOETarget : Bool
                             local function RecordHaveConsideredNukeLocation(tPosition, bConsideredBestAOETarget)
                                 iCurNukeSegmentX, iCurNukeSegmentZ = GetNukeSegmentsFromPosition(tPosition)
                                 if not(tiNukeSegmentsConsidered[iCurNukeSegmentX]) then tiNukeSegmentsConsidered[iCurNukeSegmentX] = {} end
@@ -2345,6 +2495,8 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                             end
 
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking nuke launch locations, is table empty='..tostring(M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subrefNukeLaunchLocations]))..'; Time of check='..GetGameTimeSeconds()) end
+                            -- @intent Nested helper copying team nuke launch locations fired within iMinDelayBetweenNukes seconds into local tRecentlyNuked using a bounded (<=20 step) timestamp collision offset.
+                            -- @verify L2
                             local function RefreshRecentlyNukedLocations()
                                 if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subrefNukeLaunchLocations]) == false and iMinDelayBetweenNukes > 0 then
                                     local iTimeSinceFired
@@ -2370,6 +2522,9 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
 
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tRecentlyNuked='..repru((tRecentlyNuked or {'nil'}))) end
 
+                            -- @intent Nested predicate returning true iff tLocation is farther than 50u from every recently fired team nuke location in tRecentlyNuked.
+                            -- @verify L2
+                            -- @param tLocation : Array<Scalar, 3>
                             HaventRecentlyNukedLocation = function(tLocation )--, bIgnoreIfCoveredBySMD) --bIgnoreIfCoveredBySMD - removed from v46 (previously would set to true if want to ignore the fact that we have recenlty nuked the target if it is covered by SMD (i.e. if there is SMD then we likely want to overwhelm the target hence want to fire multiple nukes at the same location)
 
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of recently nuked locations empty='..tostring(M28Utilities.IsTableEmpty(tRecentlyNuked))..'; tLocation='..repru(tLocation)) end
@@ -2435,7 +2590,7 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Cycling through start points, considering brain '..(oBrain.Nickname or 'nil')..' with start point '..repru(tEnemyStartPosition)) end
                                     if GetGameTimeSeconds() - (tLZOrWZTeamData[M28Map.refiTimeLastHadVisual] or -1000) <= 300 or tLZOrWZTeamData[M28Map.refiRadarCoverage] >= 20 then
                                         iCurNukeSegmentX, iCurNukeSegmentZ = GetNukeSegmentsFromPosition(tEnemyStartPosition)
-                                        if not(tiNukeSegmentsConsidered[iCurNukeSegmentX][iCurNukeSegmentZ]) then
+                                        if not(tiNukeSegmentsConsidered[iCurNukeSegmentX] and tiNukeSegmentsConsidered[iCurNukeSegmentX][iCurNukeSegmentZ]) then
                                             if HaventRecentlyNukedLocation(tEnemyStartPosition) then --, not(bCheckForSMD)) then
                                                 RecordHaveConsideredNukeLocation(tEnemyStartPosition, false)
                                                 --GetDamageFromBomb(aiBrain, tBaseLocation,         iAOE, iDamage, iFriendlyUnitDamageReductionFactor, iFriendlyUnitAOEFactor, bCumulativeShieldHealthCheck, iOptionalSizeAdjust, iOptionalModIfNeedMultipleShots, iMobileValueOverrideFactorWithin75Percent, bT3ArtiShotReduction, iOptionalShieldReductionFactor, bIncludePreviouslySeenEnemies, iOptionalSpecialCategoryDamageFactor, iOptionalSpecialCategory, iOptionalReclaimFactor)
@@ -2459,9 +2614,14 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                                     end
                                 end
                             end
+                            -- @intent Nested helper scoring an unconsidered, non-recently-nuked playable location via GetDamageFromBomb (capping value at 4000 when SMD-blocked under bOverrideCheckForSMD), updating (tTarget, iBestTargetValue), and spreading search across ticks with decaying iAbortThreshold.
+                            -- @verify L2
+                            -- @param tLocationToConsiderNuke : Array<Scalar, 3>
+                            -- @param bOverrideCheckForSMD : Bool
+                            -- @param iOptionalMobileOverrideFactor : Scalar?
                             local function ConsiderPotentialNukeLocation(tLocationToConsiderNuke, bOverrideCheckForSMD, iOptionalMobileOverrideFactor)
                                 iCurNukeSegmentX, iCurNukeSegmentZ = GetNukeSegmentsFromPosition(tLocationToConsiderNuke)
-                                if not(tiNukeSegmentsConsidered[iCurNukeSegmentX][iCurNukeSegmentZ]) then
+                                if not(tiNukeSegmentsConsidered[iCurNukeSegmentX] and tiNukeSegmentsConsidered[iCurNukeSegmentX][iCurNukeSegmentZ]) then
                                     if HaventRecentlyNukedLocation(tLocationToConsiderNuke) then --, not(bOverrideCheckForSMD)) then
                                         RecordHaveConsideredNukeLocation(tLocationToConsiderNuke, false)
                                         if (bDontCheckPlayableArea or M28Conditions.IsLocationInPlayableArea(tLocationToConsiderNuke)) then
@@ -2512,6 +2672,11 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                                 end
                             end
 
+                            -- @intent Nested helper iterating valid units in tEnemyUnitsOfInterest and evaluating each position via ConsiderPotentialNukeLocation until bAbortLoop triggers.
+                            -- @verify L2
+                            -- @param tEnemyUnitsOfInterest : Table?
+                            -- @param bOverrideCheckForSMD : Bool
+                            -- @param iOptionalMobileOverrideFactor : Scalar?
                             local function ConsiderTableOfPotentialTargets(tEnemyUnitsOfInterest, bOverrideCheckForSMD, iOptionalMobileOverrideFactor)
                                 if M28Utilities.IsTableEmpty(tEnemyUnitsOfInterest) == false then
                                     for iUnit, oUnit in tEnemyUnitsOfInterest do
@@ -2655,6 +2820,10 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                             end --Increased vs M27 as will only apuse if no target
 
 
+                            -- @intent Nested helper retargeting a defensive or mobile-threat nuke onto the closest unit in tUnitsToConsider to oLauncher, applying heading lead (plus extra range lead beyond 300u) if moving and accepting the adjusted target only when net bomb damage > 0.
+                            -- @verify L2
+                            -- @param tUnitsToConsider : Table
+                            -- @param iOptionalLeadingDistanceBaseAdjust : Scalar?
                             local function ChangeTargetToClosestUnitToLauncher(tUnitsToConsider, iOptionalLeadingDistanceBaseAdjust)
                                 local iClosestEnemyDist = 100000
                                 local oClosestEnemyUnit
@@ -2692,10 +2861,11 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                                 end
                             end
 
-                            if tTarget and iBestTargetValue <= iBestValueOfDefensiveNuke and M28Utilities.IsTableEmpty(toClosestEnemyUntisByPlateauAndZone) == false and M28Utilities.IsTableEmpty(toClosestEnemyUntisByPlateauAndZone[toClosestEnemyUntisByPlateauAndZone[1]][toClosestEnemyUntisByPlateauAndZone[2]]) == false then
+                            local tDefNukeUnits = iDefensiveNukePlateauAndZone[1] and iDefensiveNukePlateauAndZone[2] and toClosestEnemyUntisByPlateauAndZone[iDefensiveNukePlateauAndZone[1]] and toClosestEnemyUntisByPlateauAndZone[iDefensiveNukePlateauAndZone[1]][iDefensiveNukePlateauAndZone[2]]
+                            if tTarget and iBestTargetValue <= iBestValueOfDefensiveNuke and M28Utilities.IsTableEmpty(tDefNukeUnits) == false then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will launch a defensive nuke, positio before adjust='..repru(tTarget)) end
                                 --Doing a defensive nuke so target the enemy unit nearest us, and adjust slightly for its facing direction
-                                ChangeTargetToClosestUnitToLauncher(toClosestEnemyUntisByPlateauAndZone[toClosestEnemyUntisByPlateauAndZone[1]][toClosestEnemyUntisByPlateauAndZone[2]])
+                                ChangeTargetToClosestUnitToLauncher(tDefNukeUnits)
                             elseif M28Utilities.IsTableEmpty(tTarget) == false then
                                 --Still check if significant threat is made of mobile units
 
@@ -2732,7 +2902,7 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                                         end
                                         if iDistanceAdjust then
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tTarget before updating to nearest experimental or battleship='..repru(tTarget)) end
-                                            ChangeTargetToClosestUnitToLauncher(tEnemyExperimentalsAndBattleships)
+                                            ChangeTargetToClosestUnitToLauncher(tEnemyExperimentalsAndBattleships, iDistanceAdjust)
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tTarget after updating to nearest experimental or battleship='..repru(tTarget)) end
                                         end
                                     end
@@ -2798,7 +2968,7 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
                                     else
                                         local bHaveNonRecentTarget = false
                                         for iRecordedSMD, oRecordedSMD in tPotentialSMDTargets do
-                                            if not(HaventRecentlyNukedLocation(GetKnownSMDPosition(aiBrain, oRecordedSMD))) then
+                                            if HaventRecentlyNukedLocation(GetKnownSMDPosition(aiBrain, oRecordedSMD)) then
                                                 tTarget = GetKnownSMDPosition(aiBrain, oRecordedSMD)
                                                 bHaveNonRecentTarget = true
                                                 break
@@ -2927,6 +3097,10 @@ function ConsiderLaunchingMissile(oLauncher, oOptionalWeapon)
     end
 end
 
+-- @intent Return an enemy SMD's position without fog-of-war leakage: direct position for valid static SMDs, or the team's cached reftLastKnownPositionByTeam[iTeam] refreshed when any active allied M28 brain currently sees a mobile SMD; returns nil if invalid or unseen.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oSMD : Object?
 function GetKnownSMDPosition(aiBrain, oSMD)
     if not(M28UnitInfo.IsUnitValid(oSMD)) then return nil end
     if not(EntityCategoryContains(M28UnitInfo.refCategoryMobileSMD, oSMD.UnitId)) then return oSMD:GetPosition() end
@@ -2942,6 +3116,9 @@ function GetKnownSMDPosition(aiBrain, oSMD)
     return (oSMD[M28UnitInfo.reftLastKnownPositionByTeam] or {})[iTeam]
 end
 
+-- @intent Return true iff aiBrain's team tracks at least one enemy mobile SMD (refCategoryMobileSMD) with a known intel position via GetKnownSMDPosition.
+-- @verify L2
+-- @param aiBrain : Object
 function HasKnownMobileSMD(aiBrain)
     for _, oSMD in M28Team.tTeamData[aiBrain.M28Team][M28Team.reftEnemySMD] or {} do
         if EntityCategoryContains(M28UnitInfo.refCategoryMobileSMD, oSMD.UnitId) and GetKnownSMDPosition(aiBrain, oSMD) then return true end
@@ -2949,6 +3126,9 @@ function HasKnownMobileSMD(aiBrain)
     return false
 end
 
+-- @intent Scan oSMD's blueprint weapons for RULEWTT_Projectile interceptors restricted to STRATEGIC + MISSILE and return their maximum MaxRadius (non-negative; 0 if none found).
+-- @verify L2
+-- @param oSMD : Object
 function GetSMDInterceptorRange(oSMD)
     local iRange = 0
     for _, tWeapon in oSMD:GetBlueprint().Weapon or {} do
@@ -2961,6 +3141,14 @@ function GetSMDInterceptorRange(oSMD)
     return iRange
 end
 
+-- @intent Test whether any intel-known enemy SMD intercepts the missile path tSMLPosition -> tTarget (mobile SMDs count immediately; static SMDs respect build-age delay scaled by refiBrainBuildRateMultiplier); returns boolean or, when bOptionalReturnTableOfBlockingSMD is true, the blocking SMD array (or nil).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param tTarget : Array<Scalar, 3>
+-- @param tSMLPosition : Array<Scalar, 3>
+-- @param iIgnoreSMDCreatedThisManySecondsAgo : Scalar?
+-- @param iSMDRangeAdjust : Scalar?
+-- @param bOptionalReturnTableOfBlockingSMD : Bool
 function IsSMDBlockingTarget(aiBrain, tTarget, tSMLPosition, iIgnoreSMDCreatedThisManySecondsAgo, iSMDRangeAdjust, bOptionalReturnTableOfBlockingSMD)
     local sFunctionRef = 'IsSMDBlockingTarget'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -3035,6 +3223,11 @@ function IsSMDBlockingTarget(aiBrain, tTarget, tSMLPosition, iIgnoreSMDCreatedTh
     end
 end
 
+-- @intent Refresh (on empty cache, SMD build/death flags, or known mobile SMD) or reuse subreftiPotentialNukeTargetZones of non-SMD-blocked zones from tLZOrWZData's midpoint and return the maximum GetZoneValue score (non-negative; 0 if no active M28 brain or unblocked targets).
+-- @verify L2
+-- @param tLZOrWZData : Table
+-- @param tLZOrWZTeamData : Table
+-- @param iTeam : Int
 function GetHighestNukeTargetValue(tLZOrWZData, tLZOrWZTeamData, iTeam)
     --Refresh list if havent calcualted before or SMD has been refreshed; returns highest value target
     if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
@@ -3043,12 +3236,21 @@ function GetHighestNukeTargetValue(tLZOrWZData, tLZOrWZTeamData, iTeam)
             local iBestValue = 0
             local iCurValue
 
+            -- @intent Nested helper scoring a candidate nuke zone as iEnemyStructureMass + 0.25 * iEnemyCombatThreat.
+            -- @verify L2
+            -- @param iEnemyStructureMass : Scalar
+            -- @param iEnemyCombatThreat : Scalar
+            -- @requires iEnemyStructureMass >= 0 and iEnemyCombatThreat >= 0
+            -- @ensures result >= iEnemyStructureMass and result >= 0
+            -- @ensures (iEnemyCombatThreat > 0) => (result > iEnemyStructureMass)
             local function GetZoneValue(iEnemyStructureMass, iEnemyCombatThreat)
                 return iEnemyStructureMass + iEnemyCombatThreat * 0.25
             end
             local tSMLPosition = tLZOrWZData[M28Map.subrefMidpoint]
             if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subreftiPotentialNukeTargetZones]) or M28Team.tTeamData[iTeam][M28Team.refbEnemySMDDiedSinceLastNukeCheck] or HasKnownMobileSMD(aiBrain) then
                 --Do full calculation
+                M28Team.tTeamData[iTeam][M28Team.refbEnemySMDDiedSinceLastNukeCheck] = false
+                M28Team.tTeamData[iTeam][M28Team.refbEnemySMDBuiltSinceLastNukeCheck] = false
                 tLZOrWZTeamData[M28Map.subreftiPotentialNukeTargetZones] = {}
                 --Make sure we have recorded pathing in a straight line for this zone (will only run if table is empty)
                 M28Air.RecordOtherLandAndWaterZonesByDistance(tLZOrWZData)
@@ -3078,7 +3280,7 @@ function GetHighestNukeTargetValue(tLZOrWZData, tLZOrWZTeamData, iTeam)
                         if not(IsSMDBlockingTarget(aiBrain, tAltLZOrWZData[sMidpointRef], tSMLPosition, 0, 0)) then
                             --Have a valid target
                             table.insert(tLZOrWZTeamData[M28Map.subreftiPotentialNukeTargetZones], {iCurPlateauOrPond, iCurLZOrWZRef })
-                            iCurValue = GetZoneValue(tAltLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass], tAltLZOrWZTeamData[sCombatThreatRef])
+                            iCurValue = GetZoneValue(tAltLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0, tAltLZOrWZTeamData[sCombatThreatRef] or 0)
                             if iCurValue > iBestValue then
                                 iBestValue = iCurValue
                             end
@@ -3086,6 +3288,7 @@ function GetHighestNukeTargetValue(tLZOrWZData, tLZOrWZTeamData, iTeam)
                     end
                 end
             elseif M28Team.tTeamData[iTeam][M28Team.refbEnemySMDBuiltSinceLastNukeCheck] then
+                M28Team.tTeamData[iTeam][M28Team.refbEnemySMDBuiltSinceLastNukeCheck] = false
                 --Check existing values for if still valid
                 local iExistingEntries = table.getn(tLZOrWZTeamData[M28Map.subreftiPotentialNukeTargetZones])
                 for iEntry = iExistingEntries, 1, -1 do
@@ -3111,7 +3314,26 @@ function GetHighestNukeTargetValue(tLZOrWZData, tLZOrWZTeamData, iTeam)
                         --No longer have a valid target
                         table.remove(tLZOrWZTeamData[M28Map.subreftiPotentialNukeTargetZones], iEntry)
                     else
-                        iCurValue = GetZoneValue(tAltLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass], tAltLZOrWZTeamData[sCombatThreatRef])
+                        iCurValue = GetZoneValue(tAltLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0, tAltLZOrWZTeamData[sCombatThreatRef] or 0)
+                        if iCurValue > iBestValue then
+                            iBestValue = iCurValue
+                        end
+                    end
+                end
+            else
+                --Cached targets valid: evaluate current best zone value
+                local iExistingEntries = table.getn(tLZOrWZTeamData[M28Map.subreftiPotentialNukeTargetZones])
+                for iEntry = 1, iExistingEntries do
+                    local iCurPlateauOrPond = tLZOrWZTeamData[M28Map.subreftiPotentialNukeTargetZones][iEntry][1]
+                    local iCurLZOrWZRef = tLZOrWZTeamData[M28Map.subreftiPotentialNukeTargetZones][iEntry][2]
+                    local tAltLZOrWZTeamData
+                    if iCurPlateauOrPond == 0 then
+                        tAltLZOrWZTeamData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iCurLZOrWZRef]][M28Map.subrefPondWaterZones][iCurLZOrWZRef][M28Map.subrefWZTeamData][iTeam]
+                    else
+                        tAltLZOrWZTeamData = M28Map.tAllPlateaus[iCurPlateauOrPond][M28Map.subrefPlateauLandZones][iCurLZOrWZRef][M28Map.subrefLZTeamData][iTeam]
+                    end
+                    if tAltLZOrWZTeamData then
+                        iCurValue = GetZoneValue(tAltLZOrWZTeamData[M28Map.subrefThreatEnemyStructureTotalMass] or 0, tAltLZOrWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)
                         if iCurValue > iBestValue then
                             iBestValue = iCurValue
                         end
@@ -3129,6 +3351,9 @@ function GetHighestNukeTargetValue(tLZOrWZData, tLZOrWZTeamData, iTeam)
     end
 end
 
+-- @intent Sleep 10s, re-enable oArti's weapon if still valid, and invoke GetT3ArtiTarget(oArti, false) after campaign negative-value weapon suppression.
+-- @verify L2
+-- @param oArti : Object
 function RecheckForArtiTargetSoon(oArti)
     WaitSeconds(10)
     if M28UnitInfo.IsUnitValid(oArti) then
@@ -3137,12 +3362,17 @@ function RecheckForArtiTargetSoon(oArti)
     end
 end
 
+-- @intent Return true (and increment ineffective-shot count) when a non-FAF Scathis should retain its current valid non-experimental-mobile target within the 120s-300s value-decay window and 25u movement tolerance; otherwise return false.
+-- @verify L2
+-- @param oArti : Object
 function DontChangeCurrentScathisTarget(oArti)
     --returns true if we want to retain the current scathis target
     local sFunctionRef = 'DontChangeCurrentScathisTarget'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
 
-    local tLastOrder = oArti[M28Orders.reftiLastOrders][oArti[M28Orders.refiOrderCount]]
+    local tOrders = oArti[M28Orders.reftiLastOrders]
+    local tLastOrder = tOrders and oArti[M28Orders.refiOrderCount] and tOrders[oArti[M28Orders.refiOrderCount]]
+    if not(tLastOrder) then return false end
     local oCurTarget = tLastOrder[M28Orders.subrefoOrderUnitTarget]
     if M28UnitInfo.IsUnitValid(oCurTarget) then
         if EntityCategoryContains((_m28Cat and _m28Cat[14] or _m28InitCat and _m28InitCat()[14] or (categories.EXPERIMENTAL * categories.MOBILE)), oCurTarget.UnitId) then
@@ -3161,6 +3391,11 @@ function DontChangeCurrentScathisTarget(oArti)
     return false
 end
 
+-- @intent Increment subrefiIneffectiveArtiShotCount for iTeam in the land or water zone containing tActualTarget by iOptionalShotCountOverride (default 1).
+-- @verify L2
+-- @param tActualTarget : Array<Scalar, 3>
+-- @param iTeam : Int
+-- @param iOptionalShotCountOverride : Scalar?
 function IncreaseArtiShotCount(tActualTarget, iTeam, iOptionalShotCountOverride)
     --Increase shot count
     local iAltPlateauOrZero, iAltLZOrWZ = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(tActualTarget)
@@ -3174,6 +3409,12 @@ function IncreaseArtiShotCount(tActualTarget, iTeam, iOptionalShotCountOverride)
     tAltLZOrWZTeamData[M28Map.subrefiIneffectiveArtiShotCount] = (tAltLZOrWZTeamData[M28Map.subrefiIneffectiveArtiShotCount] or 0) + (iOptionalShotCountOverride or 1)
 end
 
+-- @intent Safely retarget a non-FAF Scathis onto a new unit or ground target by clearing orders and waiting WeaponUnpackTimeout when required, issuing the attack via AttackOrigTarget, and monitoring for 5s to snap back to reftScathisBuiltLocation if the Scathis drifts >=15u.
+-- @verify L2
+-- @param bAttackUnitNotGround : Bool
+-- @param oArti : Object
+-- @param oBestTarget : Object
+-- @param tActualTarget : Array<Scalar, 3>?
 function DelayedScathisOrderChange(bAttackUnitNotGround, oArti, oBestTarget, tActualTarget)
     --E.g. for cases like LOUD where need to clear scathis orders when changing target to stop it moving around
     local sFunctionRef = 'DelayedScathisOrderChange'
@@ -3205,6 +3446,9 @@ function DelayedScathisOrderChange(bAttackUnitNotGround, oArti, oBestTarget, tAc
             WaitSeconds(iUnpackTime) --strangly when testing, if wait for unpack time + 1 tick, it causes scathis to move
         end
 
+        -- @intent Nested helper issuing the tracked unit or ground attack order for oArti against oBestTarget / tActualTarget, disabling bTrackForMovement if oArti (or oBestTarget for unit attacks) is invalid.
+        -- @verify L2
+        -- @param bQueuedOrder : Bool
         local function AttackOrigTarget(bQueuedOrder)
             if not(M28UnitInfo.IsUnitValid(oArti)) then
                 bTrackForMovement = false
@@ -3248,6 +3492,10 @@ function DelayedScathisOrderChange(bAttackUnitNotGround, oArti, oBestTarget, tAc
     end
 end
 
+-- @intent Select and issue the optimal target for a T3 or experimental artillery unit: respects salvo delays and Scathis retention, caches in-range zones, favors synchronized allied T3-arti targets (+25%), ranks zones by static/mobile/AA/shield/miss/facing weights (prioritizing static valuable targets and excluding submerged underwater units per P10-A3), leads moving targets, falls back to the closest enemy base, and records shot count.
+-- @verify L2
+-- @param oArti : Object
+-- @param bCalledFromSalvoSize : Bool
 function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
     --Gets oArti to fire an attack on the ground for where it thinks it will deal the most damage, works for t3 and experimental arti
     local sFunctionRef = 'GetT3ArtiTarget'
@@ -3343,6 +3591,11 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
             if iDamage >= 7500 and iAOE >= 6 then iShieldReductionFactor = math.min(math.max(iShieldReductionFactor, 0.7), iShieldReductionFactor * 1.5, 0.9) end
             if not(M28Utilities.bFAFActive) then iShieldReductionFactor = math.max(0.4, iShieldReductionFactor * 0.5) end
 
+            -- @intent Nested helper returning (tZoneData, tZoneTeamData) for iTeam from either water zone (iPlateauOrZero == 0) or land plateau zone (iPlateauOrZero > 0).
+            -- @verify L2
+            -- @param iPlateauOrZero : Int
+            -- @param iLZOrWZ : Int
+            -- @requires iPlateauOrZero >= 0 and iLZOrWZ >= 1
             local function GetZoneDataForArtiTargeting(iPlateauOrZero, iLZOrWZ)
                 local tAltLZOrWZData
                 local tAltLZOrWZTeamData
@@ -3356,6 +3609,11 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
                 return tAltLZOrWZData, tAltLZOrWZTeamData
             end
 
+            -- @intent Nested predicate returning true iff the specified zone's subrefTEnemyUnits contains at least one static T2+/T3/experimental structure matching tStaticValuableArtiTargets.
+            -- @verify L2
+            -- @param iPlateauOrZero : Int
+            -- @param iLZOrWZ : Int
+            -- @requires iPlateauOrZero >= 0 and iLZOrWZ >= 1
             local function ZoneHasStaticValuableArtiTargets(iPlateauOrZero, iLZOrWZ)
                 local tAltLZOrWZData, tAltLZOrWZTeamData = GetZoneDataForArtiTargeting(iPlateauOrZero, iLZOrWZ)
                 if not(tAltLZOrWZData and tAltLZOrWZTeamData) or ((tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits]) == nil) then
@@ -3394,21 +3652,21 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
                     local bConsiderCurOrder
                     for iOtherArti, oOtherArti in tBrainT3Arti do
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oOtherArti='..oOtherArti.UnitId..M28UnitInfo.GetUnitLifetimeCount(oOtherArti)..'; Last target value='..(oOtherArti[refiLastTargetValue] or 0)..'; iBestValue='..iBestValue..'; Other arti order count='..(oOtherArti[M28Orders.refiOrderCount] or 'nil')..'; reprs of oOtherArti[M28Orders.reftiLastOrders][oOtherArti[M28Orders.refiOrderCount]]='..reprs(oOtherArti[M28Orders.reftiLastOrders][oOtherArti[M28Orders.refiOrderCount]])) end
-                        if not(oOtherArti == oArti) and M28UnitInfo.IsUnitValid(oOtherArti) and (oOtherArti[refiLastTargetValue] or 0) >= math.max(iBestValue * 0.75, 10000) then
+                        if not(oOtherArti == oArti) and M28UnitInfo.IsUnitValid(oOtherArti) and (oOtherArti[refiLastTargetValue] or 0) >= math.max(iBestValue * 0.75, 10000) and oOtherArti[M28Orders.reftiLastOrders] and oOtherArti[M28Orders.refiOrderCount] and oOtherArti[M28Orders.reftiLastOrders][oOtherArti[M28Orders.refiOrderCount]] then
                             local tLastArtiOrder = oOtherArti[M28Orders.reftiLastOrders][oOtherArti[M28Orders.refiOrderCount]]
                             local oLastArtiUnitTarget = tLastArtiOrder[M28Orders.subrefoOrderUnitTarget]
                             local tLastArtiTarget
                             if M28Utilities.IsTableEmpty(tLastArtiOrder[M28Orders.subreftOrderPosition]) == false then
                                 tLastArtiTarget = {tLastArtiOrder[M28Orders.subreftOrderPosition][1], tLastArtiOrder[M28Orders.subreftOrderPosition][2], tLastArtiOrder[M28Orders.subreftOrderPosition][3]}
-                            elseif oLastArtiUnitTarget then
+                            elseif M28UnitInfo.IsUnitValid(oLastArtiUnitTarget) then
                                 tLastArtiTarget = oLastArtiUnitTarget:GetPosition()
                             end
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Last arti order position='..repru(tLastArtiOrder[M28Orders.subreftOrderPosition])..'; Last arti order target='..(tLastArtiOrder[M28Orders.subrefoOrderUnitTarget].UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(tLastArtiOrder[M28Orders.subrefoOrderUnitTarget]) or 'nil')) end
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Last arti order position='..repru(tLastArtiOrder[M28Orders.subreftOrderPosition])..'; Last arti order target='..(oLastArtiUnitTarget and oLastArtiUnitTarget.UnitId or 'nil')..(oLastArtiUnitTarget and M28UnitInfo.GetUnitLifetimeCount(oLastArtiUnitTarget) or '')) end
                             if M28Utilities.IsTableEmpty(tLastArtiTarget) == false then
                                 bConsiderCurOrder = true
                                 if M28Utilities.IsTableEmpty(tLocationsConsidered) == false then
                                     for iLocation, tLocation in tLocationsConsidered do
-                                        if M28Utilities.GetRoughDistanceBetweenPositions(tLocation, oArti:GetPosition()) <= 10 then
+                                        if M28Utilities.GetRoughDistanceBetweenPositions(tLocation, tLastArtiTarget) <= 10 then
                                             bConsiderCurOrder = false
                                             break
                                         end
@@ -3425,9 +3683,8 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
                                             bAllowSynchronisedTarget = (tStaticValuableTargetZones[iTargetPlateauOrZero] and tStaticValuableTargetZones[iTargetPlateauOrZero][iTargetZone]) or false
                                         end
                                         if bAllowSynchronisedTarget then
-                                            local bDontConsiderIfUnderwater = true
-                                            if iTargetPlateauOrZero == 0 then bDontConsiderIfUnderwater = true end
-                                            iCurValue = M28Logic.GetDamageFromBomb(aiBrain, tLastArtiTarget, iAOE, iDamage, iFriendlyUnitReductionFactor,       iFriendlyUnitAOEFactor,     false,                      iSizeAdjust,        iMultipleShotMod,                   iMobileValueFactorInner,                true,                   iShieldReductionFactor,         true,                           nil,                                    nil,                    nil,                    not(bDontConsiderIfUnderwater))
+                                            --Exclude submerged underwater targets (P10-A3: shells detonate on surface)
+                                            iCurValue = M28Logic.GetDamageFromBomb(aiBrain, tLastArtiTarget, iAOE, iDamage, iFriendlyUnitReductionFactor,       iFriendlyUnitAOEFactor,     false,                      iSizeAdjust,        iMultipleShotMod,                   iMobileValueFactorInner,                true,                   iShieldReductionFactor,         true,                           nil,                                    nil,                    nil,                    true)
                                             --Adjust curvalue for shot count as well
                                             local tAltLZOrWZData, tAltLZOrWZTeamData = GetZoneDataForArtiTargeting(iTargetPlateauOrZero, iTargetZone)
                                             iShotMissFactor = GetArtiValueFactorForShotFailures((tAltLZOrWZTeamData[M28Map.subrefiIneffectiveArtiShotCount] or 0))
@@ -3504,9 +3761,9 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
                             end
                         end
                         --Add extra mobile threat if enemy has large mobile MAA
-                        iCurAAThreat = (tAltLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) + (tAltLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0)
+                        iCurAAThreat = (tAltLZOrWZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0)
                         if not(bHaveStaticValuableTargetsInRange) and iCurAAThreat >= 3000 then
-                            local tEnemyMobileAA = EntityCategoryFilterDown(categories.MOBILE, tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits])
+                            local tEnemyMobileAA = EntityCategoryFilterDown(M28UnitInfo.refCategoryMAA, tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits])
                             if M28Utilities.IsTableEmpty( tEnemyMobileAA) == false then
                                 iCurValue = iCurValue + iCurAAThreat * 0.2 + M28UnitInfo.GetMassCostOfUnits(tEnemyMobileAA, true) * 0.8
                             else
@@ -3527,7 +3784,7 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
                         --Reduce value if shielded
                         if (tAltLZOrWZTeamData[M28Map.subrefThreatEnemyShield] or 0) > 0 then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Value before shield reduction factor='..iCurValue) end
-                            if tAltLZOrWZTeamData[M28Map.subrefThreatEnemyShield] <= iMinShieldFactor then
+                            if tAltLZOrWZTeamData[M28Map.subrefThreatEnemyShield] <= iDoubleShieldFactorThreshold then
                                 iCurValue = math.max(iCurValue * iMinShieldFactor, iCurValue - tAltLZOrWZTeamData[M28Map.subrefThreatEnemyShield] * iShieldFactor)
                             else --Enemy likely has 2+ shields
                                 iCurValue = math.max(iCurValue * iMinShieldFactor, iCurValue - tAltLZOrWZTeamData[M28Map.subrefThreatEnemyShield] * iShieldFactor * 2)
@@ -3572,6 +3829,12 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
             --Now have the best 2 zones on an aggregate basis, get the best location for the arti target within these zones
             --Reduce value of shields against high damage and aoe targets
 
+            -- @intent Nested helper ranking up to 25 (10 for easy brain) in-range, non-submerged (P10-A3), non-mobile-experimental enemy units in a zone by GetDamageFromBomb (with a structure/incomplete mass-cost floor) and returning (oBestUnitTarget, iBestCurValue).
+            -- @verify L2
+            -- @param iPlateauOrZero : Int
+            -- @param iLZOrWZ : Int
+            -- @param bStaticOnly : Bool
+            -- @requires iPlateauOrZero >= 0 and iLZOrWZ >= 1
             local function GetBestUnitTargetAndValueInZone(iPlateauOrZero, iLZOrWZ, bStaticOnly)
                 local tAltLZOrWZData
                 local tAltLZOrWZTeamData
@@ -3583,8 +3846,6 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
                 if ((tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                     local tPriorityUnits
                     local iMaxTargetsPerZone = 25
-                    local bDontConsiderIfUnderwater = true
-                    if iPlateauOrZero == 0 then bDontConsiderIfUnderwater = true end
                     if bStaticOnly then
                         tPriorityUnits = EntityCategoryFilterDown(tStaticValuableArtiTargets, tAltLZOrWZTeamData[M28Map.subrefTEnemyUnits])
                     elseif oArti[M28UnitInfo.refbEasyBrain] then
@@ -3607,11 +3868,11 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
                     local iBaseValue
 
                     for iUnit, oUnit in tPriorityUnits do
-                        --Double check are in range
+                        --Double check are in range and not submerged underwater (P10-A3)
                         if M28UnitInfo.IsUnitValid(oUnit) then
                             iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oArti:GetPosition())
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering targeting oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iCurDist='..iCurDist..'; iMaxRange='..iMaxRange..'; iMinRange='..iMinRange..'; iAOE='..(iAOE or 'nil')..'; iDamage='..(iDamage or 'nil')..'; iFriendlyUnitReductionFactor='..(iFriendlyUnitReductionFactor or 'nil')..'; iFriendlyUnitAOEFactor='..(iFriendlyUnitAOEFactor or 'nil')..'; iSizeAdjust='..(iSizeAdjust or 'nil')..'; iMultipleShotMod='..(iMultipleShotMod or 'nil')..'; iMobileValueFactorInner='..(iMobileValueFactorInner or 'nil')..'; iShieldReductionFactor='..(iShieldReductionFactor or 'nil')) end
-                            if not(EntityCategoryContains(tAlwaysIgnoreMobileExperimentalTargets, oUnit.UnitId)) and iCurDist <= iMaxRange and iCurDist >= iMinRange and (bDontConsiderIfUnderwater or not(M28UnitInfo.IsUnitUnderwater(oUnit))) then
+                            if not(EntityCategoryContains(tAlwaysIgnoreMobileExperimentalTargets, oUnit.UnitId)) and iCurDist <= iMaxRange and iCurDist >= iMinRange and not(M28UnitInfo.IsUnitUnderwater(oUnit)) then
                                 iBaseValue = (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) * oUnit:GetFractionComplete()
                                 if EntityCategoryContains(categories.MOBILE, oUnit.UnitId) and oUnit:GetFractionComplete() >= 0.98 then iBaseValue = iBaseValue * iMobileValueFactorInner end
                                 tiBaseValueOfPriorityUnits[iUnit] = iBaseValue
@@ -3625,7 +3886,7 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
                             if iCurCount > iMaxTargetsPerZone then break end
                             local oUnit = tPriorityUnits[iEntry]
                             --GetDamageFromBomb(aiBrain, tBaseLocation,     iAOE,   iDamage, iFriendlyUnitDamageReductionFactor, iFriendlyUnitAOEFactor, bCumulativeShieldHealthCheck, iOptionalSizeAdjust, iOptionalModIfNeedMultipleShots, iMobileValueOverrideFactorWithin75Percent, bT3ArtiShotReduction, iOptionalShieldReductionFactor, bIncludePreviouslySeenEnemies, iOptionalSpecialCategoryDamageFactor, iOptionalSpecialCategory, iOptionalReclaimFactor, bCheckIfUnderwater)
-                            iCurValue = M28Logic.GetDamageFromBomb(aiBrain, oUnit:GetPosition(), iAOE, iDamage, iFriendlyUnitReductionFactor,       iFriendlyUnitAOEFactor,     false,                      iSizeAdjust,        iMultipleShotMod,                   iMobileValueFactorInner,                true,                   iShieldReductionFactor,         true,                           nil,                                    nil,                    nil,                    not(bDontConsiderIfUnderwater))
+                            iCurValue = M28Logic.GetDamageFromBomb(aiBrain, oUnit:GetPosition(), iAOE, iDamage, iFriendlyUnitReductionFactor,       iFriendlyUnitAOEFactor,     false,                      iSizeAdjust,        iMultipleShotMod,                   iMobileValueFactorInner,                true,                   iShieldReductionFactor,         true,                           nil,                                    nil,                    nil,                    true)
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Damage from bomb if we target it at unit='..iCurValue..'; iBestCurValue='..(iBestCurValue or 'nil')) end
                             local iMinValue = 0
                             --Only set the min value if we dont have a negative value from the target (e.g. happens if targeting our own base or capture target)
@@ -3695,8 +3956,9 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
                             iBestValue = iDamage
                             --Is this the same as the last target?
                             oArti[refiLastTargetValue] = iBestValue
-                            local tLastOrder = oArti[M28Orders.reftiLastOrders][oArti[M28Orders.refiOrderCount]]
-                            if M28Utilities.IsTableEmpty(tLastOrder[M28Orders.subreftOrderPosition]) == false and M28Utilities.GetRoughDistanceBetweenPositions(tLastOrder[M28Orders.subreftOrderPosition], tLZTeamData[M28Map.reftClosestEnemyBase]) > 1 then
+                            local tLastOrders = oArti[M28Orders.reftiLastOrders]
+                            local tLastOrder = tLastOrders and oArti[M28Orders.refiOrderCount] and tLastOrders[oArti[M28Orders.refiOrderCount]]
+                            if not(tLastOrder) or M28Utilities.IsTableEmpty(tLastOrder[M28Orders.subreftOrderPosition]) or M28Utilities.GetRoughDistanceBetweenPositions(tLastOrder[M28Orders.subreftOrderPosition], tLZTeamData[M28Map.reftClosestEnemyBase]) > 1 then
                                 oArti[refiTimeLastGotBestArtiTarget] = GetGameTimeSeconds()
                                 M28Orders.IssueTrackedGroundAttack(oArti, tLZTeamData[M28Map.reftClosestEnemyBase], 1, false, 'ArtiEB'..'ALZ'..iLandZone, false)
                                 IncreaseArtiShotCount(tLZTeamData[M28Map.reftClosestEnemyBase], iTeam, iShotCount)
@@ -3730,8 +3992,9 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
                         local iCurFacingDirection = M28UnitInfo.GetUnitFacingAngle(oBestTarget)
                         local iDistToLead = iTimeToImpact * (oBestTarget:GetBlueprint().Physics.MaxSpeed or 0)
                         tLeadingTarget = M28Utilities.MoveInDirection(oBestTarget:GetPosition(), iCurFacingDirection, iDistToLead, true, false, M28Map.bIsCampaignMap)
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tLeadingTarget='..repru(tLeadingTarget)..'; Dist to best arti='..M28Utilities.GetDistanceBetweenPositions(tLeadingTarget, oArti:GetPosition())..'; Min range='..iMinRange) end
-                        if not(tLeadingTarget and M28Utilities.GetDistanceBetweenPositions(tLeadingTarget, oArti:GetPosition()) >= iMinRange) then
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tLeadingTarget='..repru(tLeadingTarget)..'; Dist to best arti='..(tLeadingTarget and M28Utilities.GetDistanceBetweenPositions(tLeadingTarget, oArti:GetPosition()) or 'nil')..'; Min range='..iMinRange..'; Max range='..iMaxRange) end
+                        local iLeadDist = tLeadingTarget and M28Utilities.GetDistanceBetweenPositions(tLeadingTarget, oArti:GetPosition())
+                        if not(iLeadDist and iLeadDist >= iMinRange and iLeadDist <= iMaxRange) then
                             tLeadingTarget = nil
                         end
                     end
@@ -3797,6 +4060,10 @@ function GetT3ArtiTarget(oArti, bCalledFromSalvoSize)
     end
 end
 
+-- @intent Return an artillery target-value decay multiplier in [0.03, 1]: stays 1 below 13 ineffective shots and steps down by 0.39 per 13-shot failure interval down to a 0.03 floor.
+-- @verify L2
+-- @param iShotFailedCount : Scalar
+-- @requires iShotFailedCount >= 0
 function GetArtiValueFactorForShotFailures(iShotFailedCount)
     --iShotFailedCount: Should be (tLZOrWZTeamData[M28Map.subrefiIneffectiveArtiShotCount] or 0)
     local iFactor
@@ -3809,6 +4076,11 @@ function GetArtiValueFactorForShotFailures(iShotFailedCount)
     end
     return iFactor
 end
+-- @intent Return a turret-slewing preference multiplier <= 1: returns 1 when facing angle difference <= 10 deg, else linearly decays as 1 - 0.4 * iAngleDif / 180.
+-- @verify L2
+-- @param iArtiFacingAngle : Scalar
+-- @param iAngleToTarget : Scalar
+-- @ensures result <= 1
 function GetArtiValueFactorForFacingDifference(iArtiFacingAngle, iAngleToTarget)
     local iAngleDif = M28Utilities.GetAngleDifference(iArtiFacingAngle, iAngleToTarget)
     if iAngleDif <= 10 then
@@ -3818,6 +4090,9 @@ function GetArtiValueFactorForFacingDifference(iArtiFacingAngle, iAngleToTarget)
     end
 end
 
+-- @intent Wait 1 tick after a TML/SML fires, re-trigger ConsiderLaunchingMissile if silo ammo remains, and record M28-owned SMLs without duplicates in reftoRecentlyFiredAlliedNukeLaunchers.
+-- @verify L2
+-- @param oLauncher : Object
 function JustFiredMissile(oLauncher)
     --Wait 1 tick then check if sitll have missile loaded and if so then consider firing another missile
     if EntityCategoryContains((_m28Cat and _m28Cat[22] or _m28InitCat and _m28InitCat()[22] or (M28UnitInfo.refCategoryTML + M28UnitInfo.refCategorySML)), oLauncher.UnitId) then
@@ -3854,6 +4129,9 @@ function JustFiredMissile(oLauncher)
     end
 end
 
+-- @intent Scan top/bottom and side adjacent slots around a non-template game-ender oUnit for up to 3 Seraphim-shield-sized (xsb4202) build locations, reserve and blacklist them for 600s, link a nearby T3 faction factory via RecordNearbyFactoryForShieldEngineers, refresh buildable grids, and clear engineers with conflicting queued buildings.
+-- @verify L2
+-- @param oUnit : Object
 function ReserveLocationsForGameEnder(oUnit)
     --Reserve locations to provide shield coverage for oUnit
     local sFunctionRef = 'ReserveLocationsForGameEnder'
@@ -3864,7 +4142,7 @@ function ReserveLocationsForGameEnder(oUnit)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, gametimeseconds is '..GetGameTimeSeconds()..'; oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; owned by '..oUnit:GetAIBrain().Nickname..' on team '..oUnit:GetAIBrain().M28Team) end
 
         local iPlateau, iLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(oUnit:GetPosition())
-        if iLandZone > 0 then
+        if (iPlateau or 0) > 0 and (iLandZone or 0) > 0 then
             local tLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone]
             local tiShieldBuildLocationOptions = {}
             local tiShieldLocationCountByOption = {}
@@ -3998,7 +4276,7 @@ function ReserveLocationsForGameEnder(oUnit)
                                 for iQueueRef, tQueueDetails in oEngineer[M28Engineer.reftQueuedBuildings] do
                                     if tQueueDetails[M28Engineer.subrefBuildingLocation] then
                                         for iReservedLocation, tReservedLocation in oUnit[reftLocationsForPriorityShield] do
-                                            if M28Utilities.GetDistanceBetweenPositions(tReservedLocation, tQueueDetails[M28Engineer.subrefBuildingLocation]) - tQueueDetails[M28Engineer.subrefBuildingRadius] < 0 then
+                                            if M28Utilities.GetDistanceBetweenPositions(tReservedLocation, tQueueDetails[M28Engineer.subrefBuildingLocation]) - (tQueueDetails[M28Engineer.subrefBuildingRadius] or 0) - iNewBuildingRadius < 0 then
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have queued building '..tQueueDetails[M28Engineer.subrefBuildingID]..' at location that is within '..M28Utilities.GetDistanceBetweenPositions(tReservedLocation, tQueueDetails[M28Engineer.subrefBuildingLocation])..' of a shield reserved location, with building radius of '..tQueueDetails[M28Engineer.subrefBuildingRadius]..' so will clear the engineer') end
                                                 bClearEngineer = true
                                                 table.insert(tEngineersToClear, oEngineer)
@@ -4043,6 +4321,15 @@ function ReserveLocationsForGameEnder(oUnit)
 
 end
 
+-- @intent Return the completed valid factory matching iCategory across iLandSubteam brains on iUnitPlateau minimizing land-zone travel distance (<= iDistanceCap + 60) and Euclidean distance (< iDistanceCap), or nil if none qualify.
+-- @verify L2
+-- @param oUnitToGetTo : Object
+-- @param iCategory : Any
+-- @param iDistanceCap : Scalar
+-- @param iLandSubteam : Int
+-- @param iUnitPlateau : Int
+-- @param tLZData : Table
+-- @requires iDistanceCap >= 0
 function GetBestFactionFactoryOfCategory(oUnitToGetTo, iCategory, iDistanceCap, iLandSubteam, iUnitPlateau, tLZData)
     local sFunctionRef = 'GetBestFactionFactoryOfCategory'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -4086,6 +4373,9 @@ function GetBestFactionFactoryOfCategory(oUnitToGetTo, iCategory, iDistanceCap, 
     return oBestFactory
 end
 
+-- @intent Remove oUnit from its assigned faction-engineer factory's reftoUnitsWantingFactoryEngineers list and clear oUnit[refoNearbyFactoryOfFaction].
+-- @verify L2
+-- @param oUnit : Object
 function UnitNoLongerRequiresFactoryFactionShieldEngineers(oUnit)
     local oFactory = oUnit[refoNearbyFactoryOfFaction]
     if M28UnitInfo.IsUnitValid(oFactory) and M28Utilities.IsTableEmpty(oFactory[reftoUnitsWantingFactoryEngineers]) == false then
@@ -4099,6 +4389,10 @@ function UnitNoLongerRequiresFactoryFactionShieldEngineers(oUnit)
     end
 end
 
+-- @intent Find the best nearby T3 land factory within 350u on oUnit's plateau (preferring Seraphim > Aeon > UEF, optionally filtered by tbOptionalFactionsWanted) and link refoNearbyFactoryOfFaction, reftoUnitsWantingFactoryEngineers, and the factory zone's reftFactoriesWantedForEngineers.
+-- @verify L2
+-- @param oUnit : Object
+-- @param tbOptionalFactionsWanted : Table?
 function RecordNearbyFactoryForShieldEngineers(oUnit, tbOptionalFactionsWanted)
     local sFunctionRef = 'RecordNearbyFactoryForShieldEngineers'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -4169,6 +4463,9 @@ function RecordNearbyFactoryForShieldEngineers(oUnit, tbOptionalFactionsWanted)
     end
 end
 
+-- @intent Prune oFactory and any invalid entries from its land zone's reftFactoriesWantedForEngineers table.
+-- @verify L2
+-- @param oFactory : Object
 function RemoveFactoryFromZoneList(oFactory)
     --If a factory was assigned as providing engineers to a unit such as a gameender for shielding, it'd be recorded in the zone it was in - this removes it (e.g. intended where the factory ahs no units to assist, or the factory is dead)
     local iFactoryPlateau, iFactoryLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(oFactory:GetPosition())
@@ -4185,6 +4482,9 @@ function RemoveFactoryFromZoneList(oFactory)
     end
 end
 
+-- @intent Remove a dead game-ender from its assigned factory's reftoUnitsWantingFactoryEngineers list (removing the factory from reftFactoriesWantedForEngineers if emptied) and prune dead entries from reftoUnitsForSpecialShieldProtection.
+-- @verify L2
+-- @param oUnit : Object
 function ClearTrackingOfDeadUnitWantingFactoryEngineers(oUnit)
     --If a gameender had a factory assigned as providing engineers e.g. for shielding, and the gameender is dead, then this clears related tracking
     if M28Utilities.IsTableEmpty(oUnit[refoNearbyFactoryOfFaction][reftoUnitsWantingFactoryEngineers]) == false then
@@ -4212,6 +4512,9 @@ function ClearTrackingOfDeadUnitWantingFactoryEngineers(oUnit)
     end
 end
 
+-- @intent When a shield-engineer supplier factory dies, clear refoNearbyFactoryOfFaction on dependent units, reassign each valid unit via RecordNearbyFactoryForShieldEngineers, and remove the factory from its zone list.
+-- @verify L2
+-- @param oUnit : Object
 function UpdateTrackingOfDeadFactoryProvidingEngineers(oUnit)
     --If a factory that was providing engineers e.g. to a gameender for shielding dies, this updates the tracking variables and looks for a new factory to provide engineers
     local iExistingEntries = table.getn(oUnit[reftoUnitsWantingFactoryEngineers])
@@ -4229,6 +4532,11 @@ function UpdateTrackingOfDeadFactoryProvidingEngineers(oUnit)
     RemoveFactoryFromZoneList(oUnit)
 end
 
+-- @intent Link a newly started shield oConstruction to the game-ender tracked on oEngineer[refoUnitActivelyShielding] (falling back to oOptionalBackupGameEnderToAssignTo or the first unit in reftoUnitsForSpecialShieldProtection) via reftoSpecialAssignedShields and refoGameEnderBeingShielded.
+-- @verify L2
+-- @param oConstruction : Object
+-- @param oEngineer : Object
+-- @param oOptionalBackupGameEnderToAssignTo : Object?
 function AssignShieldToGameEnder(oConstruction, oEngineer, oOptionalBackupGameEnderToAssignTo)
     local sFunctionRef = 'AssignShieldToGameEnder'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -4273,6 +4581,10 @@ function AssignShieldToGameEnder(oConstruction, oEngineer, oOptionalBackupGameEn
     end
 end
 
+-- @intent Clear oLauncher[reftActiveNukeTarget] when the launcher's active nuke missile is destroyed or detonates.
+-- @verify L2
+-- @param oLauncher : Object
+-- @param tOptionalLikelyTarget : Array<Scalar, 3>?
 function UpdateForNukeMissileDeath(oLauncher, tOptionalLikelyTarget)
     local sFunctionRef = 'UpdateForNukeMissileDeath'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -4282,6 +4594,8 @@ function UpdateForNukeMissileDeath(oLauncher, tOptionalLikelyTarget)
 end
 
 
+-- @intent Inspect all refCategoryEnergyStorage blueprints to find the lowest tech tier with positive StorageEnergy and set module global iEnergyStorageExpectedCapacity to its highest energy capacity (defaulting to 5000).
+-- @verify L2
 function DetermineBuildingExpectedValues()
     local sFunctionRef = 'DetermineBuildingExpectedValues'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -4307,6 +4621,13 @@ function DetermineBuildingExpectedValues()
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': end of code, iHighestEnergyStored='..iHighestEnergyStored..'; iLowestTechTier='..iLowestTechTier) end
 end
 
+-- @intent Forked helper sleeping iSecondsToWait seconds and calling ConsiderLaunchingMissile(oLauncher) if oLauncher remains valid, still has ammo (when bCheckIfStillLoaded), and has not fired within iSecondsToWait (when bOnlyConsiderIfNotFiredRecently).
+-- @verify L2
+-- @param oLauncher : Object
+-- @param iSecondsToWait : Scalar
+-- @param bCheckIfStillLoaded : Bool
+-- @param bOnlyConsiderIfNotFiredRecently : Bool
+-- @requires iSecondsToWait >= 0
 function DelayedConsiderLaunchingMissile(oLauncher, iSecondsToWait, bCheckIfStillLoaded, bOnlyConsiderIfNotFiredRecently)
     --Call via forkthread
     local sFunctionRef = 'DelayedConsiderLaunchingMissile'
@@ -4335,6 +4656,10 @@ function DelayedConsiderLaunchingMissile(oLauncher, iSecondsToWait, bCheckIfStil
     end
 end
 
+-- @intent Return true iff two buildings' center X/Z deltas match touching skirt boundaries within a +-0.749 grid tolerance without being diagonally corner-only; otherwise return false.
+-- @verify L2
+-- @param oFirstUnit : Object
+-- @param oSecondUnit : Object
 function AreUnitsAdjacent(oFirstUnit, oSecondUnit)
     local sFunctionRef = 'AreUnitsAdjacent'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -4362,10 +4687,13 @@ function AreUnitsAdjacent(oFirstUnit, oSecondUnit)
         end
         --end
     end
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Units are adjacent') end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Units are not adjacent') end
     return false
 end
 
+-- @intent Wait 1s after construction and, in multi-M28 teams when oUnit has no same-owner adjacency, gift a T3 PGen to a teammate owning an adjacent priority structure (or pull a teammate's unlinked adjacent T3 PGen to oUnit's owner) to capture adjacency bonuses.
+-- @verify L2
+-- @param oUnit : Object
 function ConsiderGiftingPowerToTeammateForAdjacency(oUnit)
     --Call when a t3 power has been constructed by an M28 brain
     --WARNING: Not tested fully, so only gives a rough approximation.  do further testing if more accuracy needed
@@ -4433,6 +4761,9 @@ function ConsiderGiftingPowerToTeammateForAdjacency(oUnit)
     end
 end
 
+-- @intent One-shot post-completion Paragon team-pooling handler: gifts surplus Paragons (>=2) to a teammate; otherwise consolidates mass-consuming factories/silos/unupgraded SACUs/non-template shields/engineers onto the Paragon owner, gifts T3 mexes + adjacent mass storage + T1/T2 PGens + RAS SACUs + mass fabs + half of T3 PGens (iGiftThreshold=2, P10-A4) to a teammate, and unpauses energy-paused team units.
+-- @verify L2
+-- @param oParagon : Object
 function JustBuiltParagon(oParagon)
     local sFunctionRef = 'JustBuiltParagon'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -4458,9 +4789,9 @@ function JustBuiltParagon(oParagon)
                             end
                         end
                     end
-                    if not(oOtherBrain) and ScenarioInfo.Options.M28Teammate == 1 then
+                    if not(oOtherBrain) and tonumber(ScenarioInfo.Options.M28Teammate or 0) == 1 then
                         for iBrain, oBrain in ArmyBrains do
-                            if oBrain.M28Team == iTeam and not(oBrain.M28AI) and not(oBrain[M28Economy.refbBuiltParagon]) and not(oBrain.CampaignAI) and oBrain[M28Economy.refiGrossMassBaseIncome] <= 500 and not(oBrain.M28IsDefeated) and oBrain:GetCurrentUnits((_m28Cat and _m28Cat[28] or _m28InitCat and _m28InitCat()[28] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryEngineer))) >= 3 and oBrain:GetCurrentUnits(M28UnitInfo.refCategoryParagon) == 0 then
+                            if oBrain.M28Team == iTeam and not(oBrain.M28AI) and not(oBrain[M28Economy.refbBuiltParagon]) and not(oBrain.CampaignAI) and (oBrain[M28Economy.refiGrossMassBaseIncome] or 0) <= 500 and not(oBrain.M28IsDefeated) and oBrain:GetCurrentUnits((_m28Cat and _m28Cat[28] or _m28InitCat and _m28InitCat()[28] or (M28UnitInfo.refCategoryFactory + M28UnitInfo.refCategoryEngineer))) >= 3 and oBrain:GetCurrentUnits(M28UnitInfo.refCategoryParagon) == 0 then
                                 oOtherBrain = oBrain
                                 break
                             end
@@ -4634,8 +4965,8 @@ function JustBuiltParagon(oParagon)
                 end
                 local tT3Power = aiBrain:GetListOfUnits(M28UnitInfo.refCategoryT3Power, false, true)
                 if M28Utilities.IsTableEmpty(tT3Power) == false then
-                    local iCurCount = -1
-                    local iGiftThreshold = 1
+                    local iCurCount = 0
+                    local iGiftThreshold = 2 --Gift half (every 2nd) of T3 PGens (P10-A4)
                     for iUnit, oUnit in tT3Power do
                         iCurCount = iCurCount + 1
                         if iCurCount >= iGiftThreshold then
@@ -4674,6 +5005,11 @@ function JustBuiltParagon(oParagon)
     end
 end
 
+-- @intent Manually direct non-easy T2 artillery (respecting reload interval or 5s mobile-target no-fire recheck) onto prioritized nearby threats (Fatboys/LR DF, enemy T2 arti, shields/PD/indirects), redirecting onto covering fixed shields, ground-firing inside range to splash out-of-range shields while avoiding terrain-blocked segments, or clearing stale orders / pre-facing toward the enemy base.
+-- @verify L2
+-- @param oArti : Object
+-- @param oOptionalWeapon : Object?
+-- @param iOptionalDelaySecondsAndWeaponFireCheck : Scalar?
 function ConsiderManualT2ArtiTarget(oArti, oOptionalWeapon, iOptionalDelaySecondsAndWeaponFireCheck)
     --Considers giving manual orders to the T2 arti, so e.g. can use aoe and shot firing randomness to damage enemy shields just outside of our range
 
@@ -4701,12 +5037,14 @@ function ConsiderManualT2ArtiTarget(oArti, oOptionalWeapon, iOptionalDelaySecond
 
             local bGivenOrder = false
             local tLastTarget
-            if oOptionalWeapon.GetCurrentTarget then
+            if oOptionalWeapon and oOptionalWeapon.GetCurrentTarget then
                 local vLastTarget = oOptionalWeapon:GetCurrentTarget()
-                if vLastTarget.GetPosition then
-                    tLastTarget = vLastTarget:GetPosition()
-                elseif vLastTarget[1] and vLastTarget[3] and not(vLastTarget[4]) then
-                    tLastTarget = {vLastTarget[1], vLastTarget[2], vLastTarget[3]}
+                if vLastTarget then
+                    if vLastTarget.GetPosition then
+                        tLastTarget = vLastTarget:GetPosition()
+                    elseif vLastTarget[1] and vLastTarget[3] and not(vLastTarget[4]) then
+                        tLastTarget = {vLastTarget[1], vLastTarget[2], vLastTarget[3]}
+                    end
                 end
             end
 
@@ -4745,6 +5083,9 @@ function ConsiderManualT2ArtiTarget(oArti, oOptionalWeapon, iOptionalDelaySecond
             end
             local iCurTargetSegmentX, iCurTargetSegmentZ
             local bDontConsiderBlockedShots = M28Utilities.IsTableEmpty(oArti[reftbTerrainBlockedTargetsBySegment])
+            -- @intent Nested helper scanning tUnits for the closest alive, unattached, non-underwater enemy within [iMinRange, iClosestTargetOfInterest) whose pathing segment is not flagged in reftbTerrainBlockedTargetsBySegment, updating oClosestTargetOfInterest and iClosestTargetOfInterest.
+            -- @verify L2
+            -- @param tUnits : Table
             local function UpdateClosestUnit(tUnits)
                 for iUnit, oUnit in tUnits do
                     if not(oUnit.Dead) then
@@ -4759,8 +5100,9 @@ function ConsiderManualT2ArtiTarget(oArti, oOptionalWeapon, iOptionalDelaySecond
                                 else
                                     --Check are shot isnt likely to be blocked
                                     iCurTargetSegmentX, iCurTargetSegmentZ = M28Map.GetPathingSegmentFromPosition(oUnit:GetPosition())
-                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is Cur target expected to be blocked='..tostring(oArti[reftbTerrainBlockedTargetsBySegment][iCurTargetSegmentX][iCurTargetSegmentZ] or false)) end
-                                    if not(oArti[reftbTerrainBlockedTargetsBySegment][iCurTargetSegmentX][iCurTargetSegmentZ]) then
+                                    local tBlockedCol = oArti[reftbTerrainBlockedTargetsBySegment] and oArti[reftbTerrainBlockedTargetsBySegment][iCurTargetSegmentX]
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is Cur target expected to be blocked='..tostring((tBlockedCol and tBlockedCol[iCurTargetSegmentZ]) or false)) end
+                                    if not(tBlockedCol and tBlockedCol[iCurTargetSegmentZ]) then
                                         --This doesnt cover the scenario where taret is out of our range; however since we prioritise the closest unit, to stick with that target means we have no targets in our range, so am ok not covering that eventuality
                                         iClosestTargetOfInterest = iCurDist
                                         oClosestTargetOfInterest = oUnit
@@ -4824,15 +5166,15 @@ function ConsiderManualT2ArtiTarget(oArti, oOptionalWeapon, iOptionalDelaySecond
                 if iClosestTargetOfInterest > (oArti[M28UnitInfo.refiIndirectRange] or 115) then
                     if oClosestTargetOfInterest.MyShield or iClosestTargetOfInterest <= (oArti[M28UnitInfo.refiIndirectRange] or 115) + 20 then
                         local iDistShortfall = 1
-                        local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
-                        if GetGameTimeSeconds() - (oArti[M28Events.refiLastWeaponEvent] or -100) >= 25 then iDistShortfall = 3 end --greater dist threshold in case are trying to fire at elevated position
+                        if GetGameTimeSeconds() - (oArti[M28UnitInfo.refiLastWeaponEvent] or -100) >= 25 then iDistShortfall = 3 end --greater dist threshold in case are trying to fire at elevated position
 
                         tGroundFireTarget = M28Utilities.MoveInDirection(tArtiPosition, M28Utilities.GetAngleFromAToB(tArtiPosition, oClosestTargetOfInterest:GetPosition()), (oArti[M28UnitInfo.refiIndirectRange] or 115) - iDistShortfall, true, false, M28Map.bIsCampaignMap)
                         --Is shot blocked for this?
                         iCurTargetSegmentX, iCurTargetSegmentZ = M28Map.GetPathingSegmentFromPosition(tGroundFireTarget)
 
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is ground fire expected target expected to be blocked='..tostring(oArti[reftbTerrainBlockedTargetsBySegment][iCurTargetSegmentX][iCurTargetSegmentZ] or false)) end
-                        if oArti[reftbTerrainBlockedTargetsBySegment][iCurTargetSegmentX][iCurTargetSegmentZ] then
+                        local tBlockedColGF = oArti[reftbTerrainBlockedTargetsBySegment] and oArti[reftbTerrainBlockedTargetsBySegment][iCurTargetSegmentX]
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is ground fire expected target expected to be blocked='..tostring((tBlockedColGF and tBlockedColGF[iCurTargetSegmentZ]) or false)) end
+                        if tBlockedColGF and tBlockedColGF[iCurTargetSegmentZ] then
                             tGroundFireTarget = nil
                             --Try searching for any enemy non-mobile air target
                             local tAllInRangeEnemyUnits = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[35] or _m28InitCat and _m28InitCat()[35] or (categories.ALLUNITS - categories.MOBILE * categories.AIR)), oArti:GetPosition(), oArti[M28UnitInfo.refiIndirectRange], 'Enemy')
@@ -4885,15 +5227,15 @@ function ConsiderManualT2ArtiTarget(oArti, oOptionalWeapon, iOptionalDelaySecond
             --Clear orders if last order was attack ground and we havent given any new order (so will revert to default weapon targeting)
             if not(bGivenOrder) then
                 M28Orders.UpdateRecordedOrders(oArti)
-                local iLastOrderType = oArti[M28Orders.reftiLastOrders][1][M28Orders.subrefiOrderType]
+                local tLastOrders = oArti[M28Orders.reftiLastOrders]
+                local iLastOrderType = tLastOrders and tLastOrders[1] and tLastOrders[1][M28Orders.subrefiOrderType]
                 if iLastOrderType == M28Orders.refiOrderIssueGroundAttack or iLastOrderType == M28Orders.refiOrderIssueAttack then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Couldnt find any targets and arti was given an attack or ground fire order so will clear the order') end
                     M28Orders.IssueTrackedClearCommands(oArti)
                 else
                     --Give an attack ground order if we haven't fired a shot at all this game, so we are likely to be facing the right direction
-                    local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Last weapon event='..(oArti[M28Events.refiLastWeaponEvent] or 'nil')) end
-                    if not(oArti[M28Events.refiLastWeaponEvent]) then
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Last weapon event='..(oArti[M28UnitInfo.refiLastWeaponEvent] or 'nil')) end
+                    if not(oArti[M28UnitInfo.refiLastWeaponEvent]) then
                         local tDirectionTowardsEnemy = M28Utilities.MoveInDirection(oArti:GetPosition(), M28Utilities.GetAngleFromAToB(oArti:GetPosition(), tLZTeamData[M28Map.reftClosestEnemyBase]), (oArti[M28UnitInfo.refiIndirectRange] or 110) - 5, true, false, M28Map.bIsCampaignMap)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try and fire at tDirectionTowardsEnemy='..repru(tDirectionTowardsEnemy)..', Dist to arti='..M28Utilities.GetDistanceBetweenPositions(oArti:GetPosition(), tDirectionTowardsEnemy)) end
                         M28Orders.IssueTrackedGroundAttack(oArti, tDirectionTowardsEnemy, 0.1, false, 'ArtGF', false, oClosestTargetOfInterest)
@@ -4906,6 +5248,15 @@ function ConsiderManualT2ArtiTarget(oArti, oOptionalWeapon, iOptionalDelaySecond
     end
 end
 
+-- @intent Compute the optimal Yolona nuke impact point against blocking SMDs: filters tSMDBlockingTarget to intel-known positions (returning nil if none), selects the closest blocking SMD, and targets the pair midpoint hitting the most nearby SMDs within iAOE (>=2) or falls back to GetBestAOETarget around the closest SMD.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int
+-- @param tLauncherPosition : Array<Scalar, 3>
+-- @param tSMDBlockingTarget : Table
+-- @param iAOE : Scalar
+-- @param iDamage : Scalar
+-- @requires iAOE > 0 and iDamage > 0
 function GetBestAOETargetForSpecifiedBuildings(aiBrain, iTeam, tLauncherPosition, tSMDBlockingTarget, iAOE, iDamage)
     --intended for yolona targeting blocking smds; start by getting the closest enemy SMD, returns revised target
 
@@ -4993,6 +5344,13 @@ function GetBestAOETargetForSpecifiedBuildings(aiBrain, iTeam, tLauncherPosition
     return tTarget
 end
 
+-- @intent Per-GE-template coroutine cycling completed fixed shields covering all artillery and shield positions: computes the artillery midpoint, staggers discharging the lowest-health active shield (ties broken by furthest from midpoint) every iLongestRechargeTime / (iCompletedShieldCount - 1) while keeping >=1 active shield (>=2 under Aeon T3-arti DOT or nearby Novax swarms), and re-enables stuck/transferred 0-HP shields.
+-- @verify L2
+-- @param tTableRef : Table
+-- @param iTeam : Int
+-- @param iLandZone : Int
+-- @param iTemplateRef : Int
+-- @param tLZTeamData : Table
 function MonitorShieldsForCycling(tTableRef, iTeam, iLandZone, iTemplateRef, tLZTeamData)
     --Called from the gameender template logic
     local sFunctionRef = 'MonitorShieldsForCycling'
@@ -5099,7 +5457,7 @@ function MonitorShieldsForCycling(tTableRef, iTeam, iLandZone, iTemplateRef, tLZ
                                     oLowestHealthActiveShield = oShield
                                 else
                                     --Want to discharge the shield furthest from the midpoint if they both have equal health
-                                    iLowestHealthDistToArtiMidpoint = M28Utilities.GetDistanceBetweenPositions(oHighestHealthActiveShield:GetPosition(), tArtiMidpoint)
+                                    iLowestHealthDistToArtiMidpoint = M28Utilities.GetDistanceBetweenPositions(oLowestHealthActiveShield:GetPosition(), tArtiMidpoint)
                                     iCurDistToArtiMidpoint = M28Utilities.GetDistanceBetweenPositions(oShield:GetPosition(), tArtiMidpoint)
                                     if iCurDistToArtiMidpoint > iLowestHealthDistToArtiMidpoint then
                                         iLowestHealthDistToArtiMidpoint = iCurDistToArtiMidpoint
@@ -5176,6 +5534,12 @@ function MonitorShieldsForCycling(tTableRef, iTeam, iLandZone, iTemplateRef, tLZ
     end
 end
 
+-- @intent Per-GE-template coroutine cycling completed shield-SACUs around the artillery midpoint: repositions drifting SACUs near the midpoint, updates subrefiHighestShieldACUHealthPercent, discharges damaged surplus shields or disables healthy surplus shields to preserve recharge, and re-enables one disabled SACU shield at a time when active shield HP drops.
+-- @verify L2
+-- @param tTableRef : Table
+-- @param iTeam : Int
+-- @param iLandZone : Int
+-- @param iTemplateRef : Int
 function MonitorSACUShieldsForCycling(tTableRef, iTeam, iLandZone, iTemplateRef)
     --Called from the gameender template logic for adding an engineer that is a shieldSACU; will enable/disable shields instead of discharging
     local sFunctionRef = 'MonitorSACUShieldsForCycling'
@@ -5217,7 +5581,7 @@ function MonitorSACUShieldsForCycling(tTableRef, iTeam, iLandZone, iTemplateRef)
             iEnabledShieldCount = 0
             for iShield, oShield in tTableRef[M28Map.subreftoGEShieldSACUs] do
                 --if bDebugMessages == true and oShield.MyShield.GetMaxHealth and oShield.MyShield:GetMaxHealth() >= 30000 then LOG(sFunctionRef..': reprs of myshield='..reprs(oShield.MyShield)..'; (oShield.MyShield.Size or 0)='..(oShield.MyShield.Size or 0)..'; Blueprint equiv='..(oShield:GetBlueprint().Defense.Shield.ShieldSize or 'nil')) end
-                if oShield:GetFractionComplete() == 1 and (oShield.MyShield.Size or 0) >= 5 then --redundancy
+                if oShield:GetFractionComplete() == 1 and oShield.MyShield and (oShield.MyShield.Size or 0) >= 5 then --redundancy
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering shield '..oShield.UnitId..M28UnitInfo.GetUnitLifetimeCount(oShield)) end
                     iCompletedShieldCount = iCompletedShieldCount + 1
                     iCurHealth, iMaxHealth = M28UnitInfo.GetCurrentAndMaximumShield(oShield, true)
@@ -5241,7 +5605,7 @@ function MonitorSACUShieldsForCycling(tTableRef, iTeam, iLandZone, iTemplateRef)
                                 oLowestHealthActiveShield = oShield
                             else
                                 --Want to discharge the shield furthest from the midpoint if they both have equal health
-                                iLowestHealthDistToArtiMidpoint = M28Utilities.GetDistanceBetweenPositions(oHighestHealthActiveShield:GetPosition(), tArtiMidpoint)
+                                iLowestHealthDistToArtiMidpoint = M28Utilities.GetDistanceBetweenPositions(oLowestHealthActiveShield:GetPosition(), tArtiMidpoint)
                                 if iCurDistToArtiMidpoint > iLowestHealthDistToArtiMidpoint then
                                     iLowestHealthDistToArtiMidpoint = iCurDistToArtiMidpoint
                                     oLowestHealthActiveShield = oShield
@@ -5303,8 +5667,11 @@ function MonitorSACUShieldsForCycling(tTableRef, iTeam, iLandZone, iTemplateRef)
                         oShieldToDisable = oLowestHealthActiveShield
                     elseif iEnabledShieldCount >= 2 and iShieldWithHealth >= 2 and iHighestShieldHealthPct >= 0.1 and (iHighestShieldHealthPct >= 0.25 or iShieldWithHealth >= 3) then
                         for iShield, oShield in tTableRef[M28Map.subreftoGEShieldSACUs] do
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Looking for shield to disable, oShield health='..oLowestHealthActiveShield.MyShield:GetHealth()..'; iHighestHealth='..iHighestHealth) end
-                            if not(oShield[M28UnitInfo.refbShieldIsDisabled]) and oShield:GetFractionComplete() == 1 and not(oShield == oHighestHealthActiveShield) and (not(oLowestHealthActiveShield.MyShield.GetHealth) or oLowestHealthActiveShield.MyShield:GetHealth() < iHighestHealth or oLowestHealthActiveShield.MyShield:GetHealth() == oLowestHealthActiveShield.MyShield:GetMaxHealth()) then
+                            local bCurShieldHasHealth = oShield.MyShield and oShield.MyShield.GetHealth
+                            local iCurShieldHP = bCurShieldHasHealth and oShield.MyShield:GetHealth() or 0
+                            local iCurShieldMaxHP = bCurShieldHasHealth and oShield.MyShield.GetMaxHealth and oShield.MyShield:GetMaxHealth() or 0
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Looking for shield to disable, oShield health='..iCurShieldHP..'; iHighestHealth='..iHighestHealth) end
+                            if not(oShield[M28UnitInfo.refbShieldIsDisabled]) and oShield:GetFractionComplete() == 1 and not(oShield == oHighestHealthActiveShield) and (not(bCurShieldHasHealth) or iCurShieldHP < iHighestHealth or iCurShieldHP == iCurShieldMaxHP) then
                                 oShieldToDisable = oShield
                                 break
                             end
@@ -5313,13 +5680,13 @@ function MonitorSACUShieldsForCycling(tTableRef, iTeam, iLandZone, iTemplateRef)
                         --Only have 2 enabled shields, and our lowest health shield appears to have more health than our highest health, but might be temporarily down, so dont disable either
                         iSecondsBetweenShieldCycles = 0.5
                     end
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will disable or discharge oShieldToDisable='..(oShieldToDisable.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oShieldToDisable) or 'nil')..'; Time since last discharge='..GetGameTimeSeconds() - (iTimeOfLastDischarge or 0)) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will disable or discharge oShieldToDisable='..(oShieldToDisable and oShieldToDisable.UnitId or 'nil')..(oShieldToDisable and M28UnitInfo.GetUnitLifetimeCount(oShieldToDisable) or '')..'; Time since last discharge='..GetGameTimeSeconds() - (iTimeOfLastDischarge or 0)) end
                     if oShieldToDisable then
                         local bHasShieldHealth = oShieldToDisable.MyShield and oShieldToDisable.MyShield.GetHealth
                         local iShieldMaxHealth = bHasShieldHealth and (oShieldToDisable.MyShield:GetMaxHealth() or 0) or 0
                         local iShieldToDisableHealthPercent = (bHasShieldHealth and iShieldMaxHealth > 0) and (oShieldToDisable.MyShield:GetHealth() / iShieldMaxHealth) or 1
                         local iMinTimeBetweenDischargesWanted = iLongestRechargeTime / math.max(1, iCompletedShieldCount - 1)
-                        if bHasShieldHealth and iShieldToDisableHealthPercent < math.min(0.85, 0.65 + iCompletedShieldCount * 0.02) and (iShieldToDisableHealthPercent < 0.25 or not(iTimeOfLastDischarge) or GetGameTimeSeconds() - (iTimeOfLastDischarge or 0) >= iMinTimeBetweenDischargesWanted or (iShieldToDisableHealthPercent < 0.5 and iCompletedShieldCount >= 0.4 and GetGameTimeSeconds() - (iTimeOfLastDischarge or 0) >= iMinTimeBetweenDischargesWanted * 0.6)) then
+                        if bHasShieldHealth and iShieldToDisableHealthPercent < math.min(0.85, 0.65 + iCompletedShieldCount * 0.02) and (iShieldToDisableHealthPercent < 0.25 or not(iTimeOfLastDischarge) or GetGameTimeSeconds() - (iTimeOfLastDischarge or 0) >= iMinTimeBetweenDischargesWanted or (iShieldToDisableHealthPercent < 0.5 and iCompletedShieldCount >= 4 and GetGameTimeSeconds() - (iTimeOfLastDischarge or 0) >= iMinTimeBetweenDischargesWanted * 0.6)) then
                             --Discharge instead of disabling
                             M28UnitInfo.DischargeShield(oShieldToDisable)
                             iTimeOfLastDischarge = GetGameTimeSeconds()
@@ -5331,12 +5698,13 @@ function MonitorSACUShieldsForCycling(tTableRef, iTeam, iLandZone, iTemplateRef)
                         end
                     end
                 end
-                --Then decide if want to enable a shield
+                --Then decide if want to enable a shield (one at a time)
                 if not(bHaveRecentlyEnabledShield) and iDisabledShieldCount >= 1 and iHighestShieldHealthPct <= 0.75 and iHighestShieldHealthPct <= 0.1 + 0.2 * iDisabledShieldCount then
                     for iShield, oShield in tTableRef[M28Map.subreftoGEShieldSACUs] do
                         if oShield[M28UnitInfo.refbShieldIsDisabled] then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will enable oShield='..oShield.UnitId..M28UnitInfo.GetUnitLifetimeCount(oShield)) end
                             M28UnitInfo.EnableUnitShield(oShield)
+                            break
                         end
                     end
                 end
@@ -5383,6 +5751,9 @@ function MonitorSACUShieldsForCycling(tTableRef, iTeam, iLandZone, iTemplateRef)
     end
 end
 
+-- @intent Wait 2 ticks after an enemy SMD dies, locate the first completed loaded non-easy allied SML on iTeam that has not fired in the last 10s, and invoke ConsiderLaunchingMissile on it.
+-- @verify L2
+-- @param iTeam : Int
 function ConsiderFiringFirstLoadedNukeOnTeam(iTeam)
     local sFunctionRef = 'ConsiderFiringFirstLoadedNukeOnTeam'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -5393,7 +5764,7 @@ function ConsiderFiringFirstLoadedNukeOnTeam(iTeam)
     local oSMLToConsiderFiring
     for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
         if not(oBrain.M28Easy) then
-            local tFriendlyNukes = oBrain:GetListOfUnits(M28UnitInfo.refCategorySML, true, false)
+            local tFriendlyNukes = oBrain:GetListOfUnits(M28UnitInfo.refCategorySML, false, true)
             if M28Utilities.IsTableEmpty(tFriendlyNukes) == false then
                 for iNuke, oNuke in tFriendlyNukes do
                     if oNuke:GetFractionComplete() == 1 and oNuke.GetNukeSiloAmmoCount and oNuke:GetNukeSiloAmmoCount() >= 1 then
@@ -5414,12 +5785,16 @@ function ConsiderFiringFirstLoadedNukeOnTeam(iTeam)
     end
 end
 
+-- @intent Record a launched team nuke location in subrefNukeLaunchLocations under a unique timestamp (deduplicating launches within 2s and 4u; bounded <=30-step collision loop) and fork RemoveOldNukeTarget to expire it after max(180, 60 * iMapSize / 1024) seconds.
+-- @verify L2
+-- @param iTeam : Int
+-- @param tLaunchLocation : Array<Scalar, 3>
 function RecordNukeTarget(iTeam, tLaunchLocation)
     local sFunctionRef = 'RecordNukeTarget'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
     local bCheckIfRecentlyRecorded = true
+    if not(M28Team.tTeamData[iTeam]) then M28Team.tTeamData[iTeam] = {} end
     if not(M28Team.tTeamData[iTeam][M28Team.subrefNukeLaunchLocations]) then
-        if not(M28Team.tTeamData[iTeam]) then M28Team.tTeamData[iTeam] = {} end
         M28Team.tTeamData[iTeam][M28Team.subrefNukeLaunchLocations] = {}
         bCheckIfRecentlyRecorded = false
     end
@@ -5460,6 +5835,12 @@ function RecordNukeTarget(iTeam, tLaunchLocation)
     end
 end
 
+-- @intent Sleep iDelayInSeconds seconds and delete the matching iRecordedTime entry from M28Team.tTeamData[iTeam][subrefNukeLaunchLocations].
+-- @verify L2
+-- @param iTeam : Int
+-- @param iRecordedTime : Scalar
+-- @param iDelayInSeconds : Scalar
+-- @requires iDelayInSeconds >= 0
 function RemoveOldNukeTarget(iTeam, iRecordedTime, iDelayInSeconds)
     WaitSeconds(iDelayInSeconds)
     if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subrefNukeLaunchLocations]) == false then
@@ -5472,6 +5853,10 @@ function RemoveOldNukeTarget(iTeam, iRecordedTime, iDelayInSeconds)
     end
 end
 
+-- @intent Per-unit coroutine managing a Quantum Optics facility (refbActiveOpticsManager): once complete and ReadyToScry() holds (energy ratio >=0.8 per P10-A5), picks a random shortlisted zone, scries its midpoint, updates refiTimeLastHadVisual, and schedules adjacent-offset scries via ScryAdjacentAreaWhenReady on large zones.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oUnit : Object
 function QuantumOpticsManager(aiBrain, oUnit)
     --Call via forkthread
     local sFunctionRef = 'QuantumOpticsManager'
@@ -5489,8 +5874,10 @@ function QuantumOpticsManager(aiBrain, oUnit)
         local iEntryCount
         local iEntryToScout
         local iCurLZOrWZ, iCurPlateauOrZero, iCurZoneSizeX, iCurZoneSizeZ
+        -- @intent Nested predicate returning true iff oUnit is valid and active, aiBrain has >=80% stored energy (P10-A5), >=250 gross energy income, >=14000 stored energy, and iTeam is not stalling energy.
+        -- @verify L2
         local function ReadyToScry()
-            if M28UnitInfo.IsUnitValid(oUnit) and (M28Orders.bDontConsiderCombinedArmy or oUnit.M28Active) and aiBrain:GetEconomyStoredRatio('ENERGY') >= 1 and aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 250 and aiBrain:GetEconomyStored('ENERGY') >= 14000 and not (M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) then
+            if M28UnitInfo.IsUnitValid(oUnit) and (M28Orders.bDontConsiderCombinedArmy or oUnit.M28Active) and aiBrain:GetEconomyStoredRatio('ENERGY') >= 0.8 and aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 250 and aiBrain:GetEconomyStored('ENERGY') >= 14000 and not (M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) then
                 return true
             else
                 return false
@@ -5498,6 +5885,11 @@ function QuantumOpticsManager(aiBrain, oUnit)
         end
         local tAdjAreaToScout
 
+        -- @intent Nested helper sleeping iDelayInSeconds until ReadyToScry() holds, then calling oUnit:OnTargetLocation at (tBaseTarget[1] + iXAdjust, surfaceHeight, tBaseTarget[3] + iZAdjust) if oUnit remains valid.
+        -- @verify L2
+        -- @param tBaseTarget : Array<Scalar, 3>
+        -- @param iXAdjust : Scalar?
+        -- @param iZAdjust : Scalar?
         local function ScryAdjacentAreaWhenReady(tBaseTarget, iXAdjust, iZAdjust)
             WaitSeconds(iDelayInSeconds)
             while M28UnitInfo.IsUnitValid(oUnit) and not(ReadyToScry()) do
@@ -5563,6 +5955,9 @@ function QuantumOpticsManager(aiBrain, oUnit)
     end
 end
 
+-- @intent Tag the zone containing an experimental resource generator and every other land/water zone within 400u with refoNearbyExperimentalResourceGen = oUnit (without overwriting an existing valid reference).
+-- @verify L2
+-- @param oUnit : Object
 function RecordExperimentalResourceGen(oUnit)
     if M28UnitInfo.IsUnitValid(oUnit) then
         local iPlateau, iZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oUnit:GetPosition())
@@ -5601,6 +5996,11 @@ function RecordExperimentalResourceGen(oUnit)
     end
 end
 
+-- @intent Coroutine maintaining a 4-sample rolling position history (reftRecentUnitPositions[1..4]) for oUnit every iOptionalDelayInSecondsOverride (default 2s), clearing and exiting on invalidity or after iOptionalCycleLimit cycles.
+-- @verify L2
+-- @param oUnit : Object
+-- @param iOptionalDelayInSecondsOverride : Scalar?
+-- @param iOptionalCycleLimit : Int?
 function MonitorUnitRecentPositions(oUnit, iOptionalDelayInSecondsOverride, iOptionalCycleLimit)
     --Used to track positions for TML targeting - abort this function if we are already tracking for one of the units
     if not(oUnit[M28UnitInfo.reftRecentUnitPositions]) and M28UnitInfo.IsUnitValid(oUnit) then
@@ -5624,6 +6024,10 @@ function MonitorUnitRecentPositions(oUnit, iOptionalDelayInSecondsOverride, iOpt
     end
 end
 
+-- @intent Per-zone TML battery coordinator (refbActiveTMLMonitor): registers oLauncher in reftoTMLBatteryUnits, prioritizes approaching lightly-shielded land experimentals or highest-net-value normal targets weighted by TMD/missed-shot/shield cost, leads steady-heading mobile targets, synchronizes salvos across loaded TMLs (overflowing surplus missiles onto covering TMDs/shields), and tracks missed-shot fallback to T2 arti.
+-- @verify L2
+-- @param tLZTeamData : Table
+-- @param oLauncher : Object
 function TMLBatteryMonitor(tLZTeamData, oLauncher)
     --Called the first time a TML is being assigned to the TML battery
     local sFunctionRef = 'TMLBatteryMonitor'
@@ -5657,6 +6061,14 @@ function TMLBatteryMonitor(tLZTeamData, oLauncher)
         local iTimeToWaitInTicks
 
 
+        -- @intent Nested helper estimating TML flight time (2.7 + heightAdjustedDist / 12) and projecting oClosestEnemy along iAngleToTarget using forward or reverse speed; returns the predicted position or nil when not bAlwaysReturnTarget and dodge risk is too high.
+        -- @verify L2
+        -- @param oTML : Object
+        -- @param oClosestEnemy : Object
+        -- @param bAlwaysReturnTarget : Bool
+        -- @param iAngleDif : Scalar
+        -- @param iAngleToTarget : Scalar
+        -- @requires iAngleDif >= 0
         local function GetPredictedPositionForMobileTarget(oTML, oClosestEnemy, bAlwaysReturnTarget, iAngleDif, iAngleToTarget)
             local iHeightDifference = oTML:GetPosition()[2] + 40 - oClosestEnemy:GetPosition()[2]
 
@@ -5802,7 +6214,7 @@ function TMLBatteryMonitor(tLZTeamData, oLauncher)
             end
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oClosestEnemy='..(oClosestEnemy and oClosestEnemy.UnitId or 'nil')..(oClosestEnemy and M28UnitInfo.GetUnitLifetimeCount(oClosestEnemy) or 'nil')..'; iClosestEnemy='..iClosestEnemy..'; oClosestEnemy[M28UnitInfo.reftRecentUnitPositions]='..repru(oClosestEnemy and oClosestEnemy[M28UnitInfo.reftRecentUnitPositions] or 'nil')) end
             if oClosestEnemy then
-                if not(oClosestEnemy[M28UnitInfo.reftRecentUnitPositions][4]) then
+                if not(oClosestEnemy[M28UnitInfo.reftRecentUnitPositions] and oClosestEnemy[M28UnitInfo.reftRecentUnitPositions][4]) then
                     if EntityCategoryContains(M28UnitInfo.refCategoryStructure, oClosestEnemy.UnitId) then
                         oClosestEnemy[M28UnitInfo.reftRecentUnitPositions] = {}
                         for iPosition = 1, 4 do
@@ -5813,16 +6225,16 @@ function TMLBatteryMonitor(tLZTeamData, oLauncher)
                         ForkThread(MonitorUnitRecentPositions, oClosestEnemy) --has a check to make sure not already running
                     end
                 end
-                if not(oClosestEnemy[M28UnitInfo.reftRecentUnitPositions][4]) then
+                if not(oClosestEnemy[M28UnitInfo.reftRecentUnitPositions] and oClosestEnemy[M28UnitInfo.reftRecentUnitPositions][4]) then
                 else
                     --how many TML do we have with missiles?
                     local iLoadedTMLs = 0
                     local toLoadedTMLs = {}
 
                     for iTML, oTML in tLZTeamData[M28Map.reftoTMLBatteryUnits] do
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oTML='..oTML.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTML)..'; Ammo count='..oTML:GetTacticalSiloAmmoCount()..'; Time since last fired='..GetGameTimeSeconds() - (oLauncher[refiTimeLastFiredMissile] or 0)) end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oTML='..oTML.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTML)..'; Ammo count='..oTML:GetTacticalSiloAmmoCount()..'; Time since last fired='..GetGameTimeSeconds() - (oTML[refiTimeLastFiredMissile] or 0)) end
                         if M28UnitInfo.IsUnitValid(oTML) and oTML:GetTacticalSiloAmmoCount() > 0 then
-                            if not(oLauncher[M28UnitInfo.refiLastWeaponEvent]) or GetGameTimeSeconds() - oLauncher[M28UnitInfo.refiLastWeaponEvent] > iTimeToWaitBetweenLaunches then
+                            if not(oTML[M28UnitInfo.refiLastWeaponEvent]) or GetGameTimeSeconds() - oTML[M28UnitInfo.refiLastWeaponEvent] > iTimeToWaitBetweenLaunches then
                                 if not(oPrimaryTML) then
                                     oPrimaryTML = oTML
                                     tBasePosition = oTML:GetPosition()
@@ -5982,11 +6394,13 @@ function TMLBatteryMonitor(tLZTeamData, oLauncher)
                                                 iLongestDistToTarget = math.max(iLongestDistToTarget, iDistToTarget)
                                                 if iDistToTarget > iTMLMissileRange then
                                                     M28Orders.IssueTrackedTMLMissileLaunch(oTML, M28Utilities.MoveInDirection(oTML:GetPosition(), M28Utilities.GetAngleFromAToB(oTML:GetPosition(), tPredictedPosition), iTMLMissileRange, true, false, false), 1, false, 'TMLOutRSn')
+                                                    RecordTMLMissileTarget(oTML, oClosestEnemy)
+                                                    iTMLsFired = iTMLsFired + 1
                                                 else
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oTML='..(oTML.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oTML) or 'nil')..'; oClosestEnemy='..(oClosestEnemy.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oClosestEnemy) or 'nil')..'; Is TML valid='..tostring(M28UnitInfo.IsUnitValid(oTML))..'; Is enemy valid='..tostring(M28UnitInfo.IsUnitValid(oClosestEnemy))..'; bMobileTarget='..tostring(bMobileTarget or false)) end
                                                     if bMobileTarget and iAngleToTarget and not(oTML == oPrimaryTML) and not(oClosestEnemy.UnitId == 'xrl0403') then
                                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get position specific to the TML, iAngleDif='..(iAngleDif or 'nil')..'; iAngleToTarget='..(iAngleToTarget or 'nil')..'; iAngleDif='..(iAngleDif or 'nil')) end
-                                                        M28Orders.IssueTrackedTMLMissileLaunch(oTML, GetPredictedPositionForMobileTarget(oPrimaryTML, oClosestEnemy, true,  M28Utilities.GetAngleDifference((iCurFacingAngle or M28UnitInfo.GetUnitFacingAngle(oClosestEnemy)), iAngleToTarget), iAngleToTarget), 1, false, 'TMLSnipe')
+                                                        M28Orders.IssueTrackedTMLMissileLaunch(oTML, GetPredictedPositionForMobileTarget(oTML, oClosestEnemy, true,  M28Utilities.GetAngleDifference((iCurFacingAngle or M28UnitInfo.GetUnitFacingAngle(oClosestEnemy)), iAngleToTarget), iAngleToTarget), 1, false, 'TMLSnipe')
                                                     else
                                                         M28Orders.IssueTrackedTMLMissileLaunch(oTML, tPredictedPosition, 1, false, 'TMLSnipe')
                                                     end
@@ -6004,6 +6418,7 @@ function TMLBatteryMonitor(tLZTeamData, oLauncher)
                                                                 if M28UnitInfo.IsUnitValid(oTMD) then
                                                                     iCurDist = M28Utilities.GetDistanceBetweenPositions(oTMD:GetPosition(), oTML:GetPosition())
                                                                     if iCurDist < iClosestTMDOrShield then
+                                                                        iClosestTMDOrShield = iCurDist
                                                                         oNewEnemy = oTMD
                                                                     end
                                                                 end
@@ -6014,6 +6429,7 @@ function TMLBatteryMonitor(tLZTeamData, oLauncher)
                                                                 if M28UnitInfo.IsUnitValid(oShield) then
                                                                     iCurDist = M28Utilities.GetDistanceBetweenPositions(oShield:GetPosition(), oTML:GetPosition())
                                                                     if iCurDist < iClosestTMDOrShield then
+                                                                        iClosestTMDOrShield = iCurDist
                                                                         oNewEnemy = oShield
                                                                     end
                                                                 end
@@ -6061,6 +6477,10 @@ function TMLBatteryMonitor(tLZTeamData, oLauncher)
     end
 end
 
+-- @intent Record a TML launch against oBestTarget: decrements the prior target's shot count if oLauncher was still busy within 5s (aborted shot), increments oBestTarget[refiTMLShotsFired], and updates refoLastTMLTarget, refiLastTMLMassKills, refoLastTMLLauncher, and refiTimeOfLastLaunch.
+-- @verify L2
+-- @param oLauncher : Object
+-- @param oBestTarget : Object
 function RecordTMLMissileTarget(oLauncher, oBestTarget)
     if not(oLauncher.Dead) and oLauncher:IsUnitState('Busy') and (GetGameTimeSeconds() - (oLauncher[refiTimeOfLastLaunch] or -100)) < 5 and M28UnitInfo.IsUnitValid(oLauncher[refoLastTMLTarget]) then
         oLauncher[refoLastTMLTarget][refiTMLShotsFired] = (oLauncher[refoLastTMLTarget][refiTMLShotsFired] or 0) - 1 --ignore thel ast target as looks like we never actually fired the missile
@@ -6072,6 +6492,10 @@ function RecordTMLMissileTarget(oLauncher, oBestTarget)
     oBestTarget[refiTimeOfLastLaunch] = GetGameTimeSeconds()
 end
 
+-- @intent Remove a terrain-blocked oUnit from oTML[reftUnitsInRangeOfThisTML] so the TML battery stops re-evaluating it.
+-- @verify L2
+-- @param oTML : Object
+-- @param oUnit : Object
 function RemoveUnitFromTMLTargetsInRange(oTML, oUnit)
     --Intended where terrain is blocking shots, so we dont continue to consider for TML battery due to the risk of greater cpu load
     if M28Utilities.IsTableEmpty(oTML[reftUnitsInRangeOfThisTML]) == false then
@@ -6084,9 +6508,18 @@ function RemoveUnitFromTMLTargetsInRange(oTML, oUnit)
     end
 end
 
+-- @intent Cached per (iTargetPlateauOrZero, iTargetZone) with 60s TTL (10s when targets > 0), count enemy potential TML targets within iTMLMissileRange of tPlannedTMLLocation covered by fewer than iOptionalTMDRequiredToBlock (default 1) effective TMDs (Aeon +2 FAF / +100 non-FAF); returns non-negative count.
+-- @verify L2
+-- @param tTMLLZTeamData : Table
+-- @param tTargetLZTeamData : Table
+-- @param iTargetPlateauOrZero : Int
+-- @param iTargetZone : Int
+-- @param tPlannedTMLLocation : Array<Scalar, 3>
+-- @param iOptionalTMDRequiredToBlock : Int?
+-- @requires iTargetPlateauOrZero >= 0 and iTargetZone >= 1
 function GetTargetsWithoutTMDCoverageBasedOnZoneMidpoint(tTMLLZTeamData, tTargetLZTeamData, iTargetPlateauOrZero, iTargetZone, tPlannedTMLLocation, iOptionalTMDRequiredToBlock)
     --Only refresh once every 60s for performance reasons (or 10s if we have targets, since those targets may well die and would expect we cancel TML builder logic if we have a TML already)
-    local sFunctionRef = 'TMLBatteryMonitor'
+    local sFunctionRef = 'GetTargetsWithoutTMDCoverageBasedOnZoneMidpoint'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
 
     local bRefresh = false
@@ -6159,6 +6592,9 @@ function GetTargetsWithoutTMDCoverageBasedOnZoneMidpoint(tTMLLZTeamData, tTarget
     return tTargetByZ[iTargetZone]
 end
 
+-- @intent When a T2+ PD finishes construction, count valid allied T2+ PDs in its land zone and preemptively raise refiMinTMDWantedForUnit (1/2/3 at >=2/4/6 PDs under TML/LR/ground/forward pressure) and fixed-shield demand (1/2 at >=2/5 PDs) across zone T2+ PDs.
+-- @verify L2
+-- @param oPD : Object
 function ConsiderGettingPreemptiveTMD(oPD)
     --Called where we finish construction of T2+ PD - check how many PD we have in the zone, and flag TMD/shield support preemptively
     if M28UnitInfo.IsUnitValid(oPD) then
@@ -6227,6 +6663,10 @@ function ConsiderGettingPreemptiveTMD(oPD)
     end
 end
 
+-- @intent Fallback targeting for a PD whose shot is blocked: scans in-range non-air enemies (excluding oOptionalTargetToIgnore), picks the highest-priority unblocked target (LandExperimental > Indirect > Combat > Other), and issues a tracked attack order.
+-- @verify L2
+-- @param oUnit : Object
+-- @param oOptionalTargetToIgnore : Object?
 function GetManualPDTarget(oUnit, oOptionalTargetToIgnore)    
     --Intended for use where PD shot is blocked
     local sFunctionRef = 'GetManualPDTarget'
@@ -6250,25 +6690,30 @@ function GetManualPDTarget(oUnit, oOptionalTargetToIgnore)
             local oOtherToTarget
 
             for iEnemy, oEnemy in tNearbyEnemies do
-                if not(oOptionalTargetToIgnore) or not(oOptionalTargetToIgnore == oEnemy) then
+                if M28UnitInfo.IsUnitValid(oEnemy) and (not(oOptionalTargetToIgnore) or not(oOptionalTargetToIgnore == oEnemy)) then
                     iUnitPriority = nil
-                    if EntityCategoryContains(M28UnitInfo.refCategoryLandExperimental, oExperimentalToTarget.UnitId) then
-                        iUnitPriority = 1
-                    elseif not(oIndirectToTarget) then
-                        if EntityCategoryContains(M28UnitInfo.refCategoryIndirect, oEnemy.UnitId) then
-                            iUnitPriority = 2
-                        elseif not(oCombatToTarget) then
-                            if (oEnemy[M28UnitInfo.refiCombatRange] or 0) > 0 then
-                                iUnitPriority = 3
-                            elseif not(oOtherToTarget) then
-                                iUnitPriority = 4
-                            end
-                        end
+                    if EntityCategoryContains(M28UnitInfo.refCategoryLandExperimental, oEnemy.UnitId) then
+                        iUnitPriority = iPriorityExperimental
+                    elseif not(oIndirectToTarget) and EntityCategoryContains(M28UnitInfo.refCategoryIndirect, oEnemy.UnitId) then
+                        iUnitPriority = iPriorityIndirect
+                    elseif not(oIndirectToTarget) and not(oCombatToTarget) and (oEnemy[M28UnitInfo.refiCombatRange] or 0) > 0 then
+                        iUnitPriority = iPriorityCombat
+                    elseif not(oIndirectToTarget) and not(oCombatToTarget) and not(oOtherToTarget) then
+                        iUnitPriority = iPriorityOther
                     end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if shot blocked for oEnemy='..oEnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEnemy)..'; is shot blocked='..tostring(M28Logic.IsShotBlocked(oUnit, oEnemy))..'; iUnitPriority='..(iUnitPriority or 'nil')) end
                     if iUnitPriority and not(M28Logic.IsShotBlocked(oUnit, oEnemy)) then
                         toUnitByPriorityType[iUnitPriority] = oEnemy
-                        if iUnitPriority == 1 then break end
+                        if iUnitPriority == iPriorityExperimental then
+                            oExperimentalToTarget = oEnemy
+                            break
+                        elseif iUnitPriority == iPriorityIndirect then
+                            oIndirectToTarget = oEnemy
+                        elseif iUnitPriority == iPriorityCombat then
+                            oCombatToTarget = oEnemy
+                        else
+                            oOtherToTarget = oEnemy
+                        end
                     end
                 end
             end
@@ -6288,6 +6733,9 @@ function GetManualPDTarget(oUnit, oOptionalTargetToIgnore)
     end
 end
 
+-- @intent On M28 T3 engineer creation, scan buildable fixed shields for experimental-grade shields (ShieldMaxHealth >= iExperimentalShieldHealthValue, ShieldSize >= 50, cost <= 20000) and register those within 1.2x of the cheapest qualifying cost in aiBrain's experimental shield fields.
+-- @verify L2
+-- @param oUnit : Object
 function AssessT3EngineerConstructionOptions(oUnit)
     --Called when a t3 engi is created - so can check for certain buildings (without worrying about them being present in the list of blueprints but not actually buildable to us in the game due say to unit restrictions or only being available for a particular faction)
     local sFunctionRef = 'AssessT3EngineerConstructionOptions'
@@ -6300,9 +6748,10 @@ function AssessT3EngineerConstructionOptions(oUnit)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; sMostExpensiveShield='..(sMostExpensiveShield or 'nil')) end
         if sMostExpensiveShield then
             local oBP = M28UnitInfo.GetBlueprintFromID(sMostExpensiveShield)
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oBP.Defense.Shield.ShieldMaxHealth='..(oBP.Defense.Shield.ShieldMaxHealth or 'nil')..'; iExperimentalShieldHealthValue='..iExperimentalShieldHealthValue) end
+            local tBPShield = oBP and oBP.Defense and oBP.Defense.Shield
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oBP.Defense.Shield.ShieldMaxHealth='..(tBPShield and tBPShield.ShieldMaxHealth or 'nil')..'; iExperimentalShieldHealthValue='..iExperimentalShieldHealthValue) end
             local iMinShieldSize = 50 --sera t3 shield is 46, i.e. this means we have a very high health and large shield
-            if oBP.Defense.Shield.ShieldMaxHealth >= iExperimentalShieldHealthValue and oBP.Defense.Shield.ShieldSize >= iMinShieldSize then
+            if tBPShield and (tBPShield.ShieldMaxHealth or 0) >= iExperimentalShieldHealthValue and (tBPShield.ShieldSize or 0) >= iMinShieldSize then
                 --Get list of all shields we can build with this unit, and make sure the cheapest of them that satisfies the requirements is recorded
                 local iMaxShieldCost = 20000 --If the shield costs more than 20k mass then there is no point building running our special logic as it'll lead to us just building loads of shields in our base while enemy overruns us with land units
                 local iCheapestShield = iMaxShieldCost
@@ -6310,10 +6759,14 @@ function AssessT3EngineerConstructionOptions(oUnit)
                 local tAllShields = EntityCategoryGetUnitList(M28UnitInfo.refCategoryFixedShield)
                 local oCurBP
                 for _, sShieldBlueprint in  tAllShields do
-                    oCurBP = M28UnitInfo.GetBlueprintFromID(sShieldBlueprint)
-                    if (oCurBP.Defense.Shield.ShieldMaxHealth or 0) >= iExperimentalShieldHealthValue and oCurBP.Economy.BuildCostMass <= iMaxShieldCost then
-                        table.insert(tsShieldsOfInterest, sShieldBlueprint)
-                        iCheapestShield = math.min(iCheapestShield, (oCurBP.Economy.BuildCostMass or 10000000))
+                    if oUnit:CanBuild(sShieldBlueprint) then
+                        oCurBP = M28UnitInfo.GetBlueprintFromID(sShieldBlueprint)
+                        local tCurShield = oCurBP and oCurBP.Defense and oCurBP.Defense.Shield
+                        local iCurMassCost = oCurBP and oCurBP.Economy and oCurBP.Economy.BuildCostMass
+                        if tCurShield and (tCurShield.ShieldMaxHealth or 0) >= iExperimentalShieldHealthValue and iCurMassCost and iCurMassCost <= iMaxShieldCost then
+                            table.insert(tsShieldsOfInterest, sShieldBlueprint)
+                            iCheapestShield = math.min(iCheapestShield, iCurMassCost)
+                        end
                     end
                 end
                 if M28Utilities.IsTableEmpty(tsShieldsOfInterest) == false then
@@ -6338,6 +6791,9 @@ function AssessT3EngineerConstructionOptions(oUnit)
     end
 end
 
+-- @intent When a newly built mass storage lies within 2.749u of an allied teammate's mex and not adjacent to any own-brain mex, transfer the storage to that teammate (M28 ally or when M28Teammate == 1).
+-- @verify L2
+-- @param oJustBuilt : Object
 function ConsiderGiftingMassStorageToNearbyMexOwner(oJustBuilt)
     local sFunctionRef = 'ConsiderGiftingMassStorageToNearbyMexOwner'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -6375,6 +6831,9 @@ function ConsiderGiftingMassStorageToNearbyMexOwner(oJustBuilt)
     end
 end
 
+-- @intent Monitor a T2 radar in a non-core mid-map minor zone (>=800 map, 0.15 <= modDist <= 0.45, >=200u from friendly base, >=100u from map edge, with mexes) and upgrade to Omni once coverage is lacking, the zone has a T3 mex and local safety (refiEnemyAirToGroundThreat == 0 and TeamHasAirControl, P10-A6), team eco/air-offense thresholds are met, and no other T2+ radar is upgrading.
+-- @verify L2
+-- @param oRadar : Object
 function ConsiderUpgradingT2Radar(oRadar)
     --Consider getting omni in minor zones (as an upgrade of existing T2 radar), provided not close to the map edge, and still on our side of the map
     local sFunctionRef = 'ConsiderUpgradingT2Radar'
@@ -6416,7 +6875,7 @@ function ConsiderUpgradingT2Radar(oRadar)
                         else
                             --Do we have the eco to support an omni outside of our core base?
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if we want to upgrade t2 radar '..oRadar.UnitId..M28UnitInfo.GetUnitLifetimeCount(oRadar)..' owned by '..oRadar:GetAIBrain().Nickname..' to omni radar, T3 mex count='..tLZTeamData[M28Map.subrefMexCountByTech][3]..'; Gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..'; Gross E='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy]..'; Enemy combat in zone='..(tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 'nil')..'; Enemy air to ground='..(M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] or 'nil')..'; subrefiOurT1ToT3BomberThreat='..M28Team.tTeamData[iTeam][M28Team.subrefiOurT1ToT3BomberThreat]..'; our gunship threat='..M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat]..'; Time='..GetGameTimeSeconds()) end
-                            if tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 40 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 1500 and tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] == 0 and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] == 0 and (M28Team.tTeamData[iTeam][M28Team.subrefiOurT1ToT3BomberThreat] + (M28Team.tTeamData[iTeam][M28Team.subrefiOurExpBomberThreat] or 0) >= 25000 or M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat] >= 35000) then
+                            if tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 40 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 1500 and (tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) == 0 and (tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) == 0 and M28Conditions.TeamHasAirControl(iTeam) and (M28Team.tTeamData[iTeam][M28Team.subrefiOurT1ToT3BomberThreat] + (M28Team.tTeamData[iTeam][M28Team.subrefiOurExpBomberThreat] or 0) >= 25000 or M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat] >= 35000) then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have low power='..tostring(M28Conditions.HaveLowPower(iTeam))..'; Stalling mass='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass] or false)) end
                                 if not(M28Conditions.HaveLowPower(iTeam)) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) then
                                     --Upgrade unless already upgrading a t3 radar
@@ -6450,6 +6909,11 @@ function ConsiderUpgradingT2Radar(oRadar)
     end
 end
 
+-- @intent Forked anti-teleport mobile-shield defense: estimates teleport ETA (FAF TeleportCostFunction, QUIET/LOUD 30s, default 10s), enables and micro-locks nearby allied mobile shields within 60u just before arrival, moves overlapping shields outside shieldRadius + 3 for up to 60s, and re-disables GE-template mobile shields afterward.
+-- @verify L2
+-- @param oTeleportingUnit : Object
+-- @param tTeleportDestination : Array<Scalar, 3>
+-- @param iTeam : Int
 function GEMobileShieldTeleDefence(oTeleportingUnit, tTeleportDestination, iTeam)
     local sFunctionRef = 'GEMobileShieldTeleDefence'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelBuilding, sFunctionRef)
@@ -6512,22 +6976,27 @@ function GEMobileShieldTeleDefence(oTeleportingUnit, tTeleportDestination, iTeam
                             for iShield, oShield in tNearbyMobileShields do
                                 if oShield:GetAIBrain().M28AI then
                                     iCurDistToTeleport = M28Utilities.GetDistanceBetweenPositions(oShield:GetPosition(), tTeleportOrUnitPosition)
-                                    iMinDistWanted = (oShield.MyShield.Size or oShield:GetBlueprint().Defense.Shield.ShieldSize or 17) * 0.5 + 3
-                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oShield='..oShield.UnitId..M28UnitInfo.GetUnitLifetimeCount(oShield)..'; CurShield health='..oShield.MyShield:GetHealth()..'; refbShieldIsDisabled='..tostring(oShield[M28UnitInfo.refbShieldIsDisabled] or false)..'; iCurDistToTeleport='..iCurDistToTeleport..'; iMinDistWanted='..iMinDistWanted..'; refbSpecialMicroActive='..tostring(oShield[M28UnitInfo.refbSpecialMicroActive] or false)) end
+                                    local oShieldBP = oShield:GetBlueprint()
+                                    local iShieldSize = (oShield.MyShield and oShield.MyShield.Size) or (oShieldBP and oShieldBP.Defense and oShieldBP.Defense.Shield and oShieldBP.Defense.Shield.ShieldSize) or 17
+                                    iMinDistWanted = iShieldSize * 0.5 + 3
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oShield='..oShield.UnitId..M28UnitInfo.GetUnitLifetimeCount(oShield)..'; CurShield health='..(oShield.MyShield and oShield.MyShield.GetHealth and oShield.MyShield:GetHealth() or 0)..'; refbShieldIsDisabled='..tostring(oShield[M28UnitInfo.refbShieldIsDisabled] or false)..'; iCurDistToTeleport='..iCurDistToTeleport..'; iMinDistWanted='..iMinDistWanted..'; refbSpecialMicroActive='..tostring(oShield[M28UnitInfo.refbSpecialMicroActive] or false)) end
                                     if iCurDistToTeleport < iMinDistWanted then
                                         iCurAngleToShieldTarget = nil
+                                        local tShieldLastOrders = oShield[M28Orders.reftiLastOrders]
+                                        local tShieldOrderPos = tShieldLastOrders and tShieldLastOrders[1] and tShieldLastOrders[1][M28Orders.subreftOrderPosition]
                                         if M28UnitInfo.IsUnitValid(oShield[M28Land.refoMobileShieldTarget]) then
                                             tCurShieldTarget = oShield[M28Land.refoMobileShieldTarget]:GetPosition()
-                                        elseif oShield[M28Orders.reftiLastOrders][1][M28Orders.subreftOrderPosition] then
-                                            tCurShieldTarget = {oShield[M28Orders.reftiLastOrders][1][M28Orders.subreftOrderPosition][1], oShield[M28Orders.reftiLastOrders][1][M28Orders.subreftOrderPosition][2], oShield[M28Orders.reftiLastOrders][1][M28Orders.subreftOrderPosition][3]}
+                                        elseif tShieldOrderPos then
+                                            tCurShieldTarget = {tShieldOrderPos[1], tShieldOrderPos[2], tShieldOrderPos[3]}
                                         else
                                             tCurShieldTarget = oShield:GetPosition()
                                             iCurAngleToShieldTarget = M28Utilities.GetAngleFromAToB(tTeleportOrUnitPosition, oShield:GetPosition())
                                         end
-                                        if not(iCurAngleToShieldTarget) then iCurAngleToShieldTarget = M28Utilities.GetAngleFromAToB(oShield:GetPosition(), tCurShieldTarget)
-                                            tTempMovePosition = M28Utilities.MoveInDirection(oShield:GetPosition(), iCurAngleToShieldTarget, math.max(4, iMinDistWanted - iCurDistToTeleport + 2), true, false, bCampaignMap)
-                                            M28Orders.IssueTrackedMove(oShield, tTempMovePosition, 0.1, false, 'MobShTelMv', true)
+                                        if not(iCurAngleToShieldTarget) then
+                                            iCurAngleToShieldTarget = M28Utilities.GetAngleFromAToB(oShield:GetPosition(), tCurShieldTarget)
                                         end
+                                        tTempMovePosition = M28Utilities.MoveInDirection(oShield:GetPosition(), iCurAngleToShieldTarget, math.max(4, iMinDistWanted - iCurDistToTeleport + 2), true, false, bCampaignMap)
+                                        M28Orders.IssueTrackedMove(oShield, tTempMovePosition, 0.1, false, 'MobShTelMv', true)
                                     end
                                 end
                             end
@@ -6553,6 +7022,9 @@ function GEMobileShieldTeleDefence(oTeleportingUnit, tTeleportDestination, iTeam
     end
 end
 
+-- @intent Wait while iTeam is energy-stalling, then queue M28Economy.UpgradeUnit (deduplicated by EntityId) for every non-upgrading T2 fixed shield covering an allied SMD.
+-- @verify L2
+-- @param iTeam : Int
 function UpgradeShieldsCoveringSMD(iTeam)
     --Called via fork thread when enemy has t3 arti/novax and SML, so we make sure any t2 shields covering SMD are upgraded to t3 to make it slightly harder to break through
     while M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy] do
@@ -6570,7 +7042,7 @@ function UpgradeShieldsCoveringSMD(iTeam)
                             if not(oShield.EntityId) or not(toUpgradingShieldsByEntityId[oShield.EntityId]) then
                                 if EntityCategoryContains(categories.TECH2, oShield.UnitId) and oShield:GetBlueprint().General.UpgradesTo then
                                     if not(oShield:IsUnitState('Upgrading')) then --Will recheck this and similar in the logic to upgrade unit
-                                        toUpgradingShieldsByEntityId[oShield.EntityId] = true
+                                        if oShield.EntityId then toUpgradingShieldsByEntityId[oShield.EntityId] = true end
                                         M28Economy.UpgradeUnit(oShield)
                                     end
                                 end

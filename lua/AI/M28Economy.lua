@@ -20,6 +20,7 @@ local M28ACU = import('/mods/M28AI/lua/AI/M28ACU.lua')
 local M28Config = import('/mods/M28AI/lua/M28Config.lua')
 
 _m28Cat = false
+-- @intent Lazily initialize and cache the 40 hoisted LuaPlus category expressions in `_m28Cat` for M28Economy (finalizing once `M28UnitInfo.bRefCategoriesFinalized` is true); returns the category table or nil if `categories` is absent.
 function _m28InitCat()
     if not(categories) then return nil end
     local t = {
@@ -103,7 +104,7 @@ refbSpecialUpgradeMonitor = 'M28ESpecUM' --true if special upgrade monitor (used
 refbTriedIgnoringCanBuildForUpgrade = 'M28ETrNlU' --true if CanBuild returns false but the unit is meant to be able to upgrade - will do a 1-off attempt at upgrading
 
 --global variables
-tiMinEnergyPerTech = {[1]=16,[2]=55,[3]=150,[3]=150}
+tiMinEnergyPerTech = {[1]=16,[2]=55,[3]=150}
 bT3MexCanBeUpgraded = false
 iSpecialHQCategory = 'M28EconomyFactoryHQ' --Used as a way of choosing to pause HQ
 iSpecialSurplusUpgradeCategory = 'M28EconomySurplusUpgrade' --used as a way of choosing to pause excess upgrades
@@ -172,6 +173,9 @@ local iQuietNormalT3MexCategory = M28UnitInfo.refCategoryT3Mex - iQuietT35MexCat
 local tiQuietMexTierByUnitId = {}
 local tbQuietMexCanUpgradeByUnitId = {}
 
+-- @intent Return true iff mex `oMex`'s blueprint declares a non-empty `General.UpgradesTo`, memoizing per `UnitId` in `tbQuietMexCanUpgradeByUnitId`.
+-- @verify L2
+-- @param oMex : Unit?
 local function CanQuietMexUnitUpgrade(oMex)
     local sUnitId = oMex and oMex.UnitId
     if type(sUnitId) == 'string' then
@@ -186,6 +190,9 @@ local function CanQuietMexUnitUpgrade(oMex)
     return not(((oBP and oBP.General and oBP.General.UpgradesTo or '') == ''))
 end
 
+-- @intent Extract and lowercase the blueprint ID string from either a unit ID string or a unit table (`oMexOrUnitId.UnitId`); returns nil if absent.
+-- @verify L2
+-- @param oMexOrUnitId : Any
 local function GetNormalisedMexUnitId(oMexOrUnitId)
     if type(oMexOrUnitId) == 'string' then
         return string.lower(oMexOrUnitId)
@@ -194,6 +201,9 @@ local function GetNormalisedMexUnitId(oMexOrUnitId)
     end
 end
 
+-- @intent Map mex unit or blueprint ID to its QUIET progression rung (`1`=T1, `2`=T2, `25`=T2.5, `3`=T3, `35`=T3.5) with per-ID caching in `tiQuietMexTierByUnitId`; returns nil if ID is missing.
+-- @verify L2
+-- @param oMexOrUnitId : Any
 function GetQuietMexProgressionTier(oMexOrUnitId)
     local sRawId = type(oMexOrUnitId) == 'string' and oMexOrUnitId or (oMexOrUnitId and oMexOrUnitId.UnitId)
     if type(sRawId) == 'string' then
@@ -215,6 +225,10 @@ function GetQuietMexProgressionTier(oMexOrUnitId)
     return iTier
 end
 
+-- @intent Map QUIET mex progression tier (`1`, `2`, `25`, `3`, `35`) to its corresponding Moho mex entity category, or nil for unknown tiers.
+-- @verify L2
+-- @param iTier : Int
+-- @requires iTier >= 1
 function GetQuietMexCategoryForProgressionTier(iTier)
     if iTier == refiMexQuietTierT1 then return M28UnitInfo.refCategoryT1Mex
     elseif iTier == refiMexQuietTierT2 then return iQuietNormalT2MexCategory
@@ -225,16 +239,28 @@ function GetQuietMexCategoryForProgressionTier(iTier)
     return nil
 end
 
+-- @intent Return the game-time timestamp when `oMex` was constructed (`refiTimeMexConstructed`, fallback `refiTimeCreated`, else 0), or 0 if invalid.
+-- @verify L2
+-- @param oMex : Unit?
 local function GetQuietMexConstructedTime(oMex)
     if not(M28UnitInfo.IsUnitValid(oMex)) then return 0 end
     return oMex[M28UnitInfo.refiTimeMexConstructed] or oMex[M28UnitInfo.refiTimeCreated] or 0
 end
 
+-- @intent Return true iff base positions `tBaseA` and `tBaseB` are both non-nil and within 5 distance units of each other.
+-- @verify L2
+-- @param tBaseA : Pos3?
+-- @param tBaseB : Pos3?
 local function AreQuietClusterBasePositionsMatching(tBaseA, tBaseB)
     if not(tBaseA) or not(tBaseB) then return false end
     return M28Utilities.GetDistanceBetweenPositions(tBaseA, tBaseB) <= 5
 end
 
+-- @intent Resolve the spatial mex cluster context (plateau/zone, zone tables, `bBaseCluster` flag for core/near-base `mod <= 0.35`, and closest friendly base position) for `oMex` on `iTeam`; returns nil if unit or zone is invalid.
+-- @verify L2
+-- @param iTeam : Int
+-- @param oMex : Unit?
+-- @requires iTeam >= 1
 local function GetQuietMexClusterContext(iTeam, oMex)
     if not(M28UnitInfo.IsUnitValid(oMex)) then return nil end
     local tPosition = oMex:GetPosition()
@@ -267,6 +293,12 @@ local function GetQuietMexClusterContext(iTeam, oMex)
     }
 end
 
+-- @intent Return true iff valid `oMex` belongs to `tClusterContext` (matching near-base cluster around the same friendly start, same zone, adjacent zone, or land zone within cluster travel threshold; returns true when `tClusterContext` is nil).
+-- @verify L2
+-- @param iTeam : Int
+-- @param oMex : Unit?
+-- @param tClusterContext : Table?
+-- @requires iTeam >= 1
 local function DoesQuietClusterIncludeMex(iTeam, oMex, tClusterContext)
     if not(tClusterContext) then return true end
     if not(M28UnitInfo.IsUnitValid(oMex)) then return false end
@@ -318,6 +350,12 @@ local function DoesQuietClusterIncludeMex(iTeam, oMex, tClusterContext)
     return false
 end
 
+-- @intent Count valid, completed, upgradeable mexes of QUIET tier `iTier` across active friendly M28 brains on `iTeam` that belong to `tOptionalClusterContext`; always returns >= 0.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iTier : Int
+-- @param tOptionalClusterContext : Table?
+-- @requires iTeam >= 1 and iTier >= 1
 local function GetQuietClusterConstructedMexCount(iTeam, iTier, tOptionalClusterContext)
     local tFriendlyBrains = M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]
     local iMexCount = 0
@@ -336,6 +374,11 @@ local function GetQuietClusterConstructedMexCount(iTeam, iTier, tOptionalCluster
     return iMexCount
 end
 
+-- @intent Find the lowest-priority QUIET mex rung (`T1 < T2 < T2.5 < T3 < T3.5`) that still has an idle, completed, upgradeable mex in `tOptionalClusterContext` on `iTeam`, short-circuiting immediately on T1; returns tier or nil.
+-- @verify L2
+-- @param iTeam : Int
+-- @param tOptionalClusterContext : Table?
+-- @requires iTeam >= 1
 function GetLowestOutstandingQuietMexTier(iTeam, tOptionalClusterContext)
     local tFriendlyBrains = M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]
     local iLowestTier
@@ -367,6 +410,10 @@ function GetLowestOutstandingQuietMexTier(iTeam, tOptionalClusterContext)
     return iLowestTier
 end
 
+-- @intent Evaluate team `iTeam`'s macro economy health (stored mass/energy, gross/net rates, factory tech sustainable-growth override, and no-rush flag) and return `{bBufferedEco, bStrongEco, bVeryStrongEco, bRushEco}`.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function GetMexUpgradeAggressionState(iTeam)
     local tTeamData = M28Team.tTeamData[iTeam]
     local iActiveBrains = math.max(1, tTeamData[M28Team.subrefiActiveM28BrainCount] or 1)
@@ -412,6 +459,11 @@ function GetMexUpgradeAggressionState(iTeam)
     }
 end
 
+-- @intent Return true iff team `iTeam` should aggressively open QUIET mex rung `iCandidateTier` based on enemy higher-tier mex pressure or strong/very-strong economy (blocked under severe early mass deficit).
+-- @verify L2
+-- @param iTeam : Int
+-- @param iCandidateTier : Int
+-- @requires iTeam >= 1 and iCandidateTier >= 1
 function DoesTeamWantAggressiveQuietMexTier(iTeam, iCandidateTier)
     local tTeamData = M28Team.tTeamData[iTeam]
     if not(tTeamData) then return false end
@@ -442,6 +494,13 @@ function DoesTeamWantAggressiveQuietMexTier(iTeam, iCandidateTier)
             or (iCandidateTier == refiMexQuietTierT25 and tAggression.bVeryStrongEco)
 end
 
+-- @intent Return true iff `iCandidateTier` is the immediate next QUIET rung after `iOutstandingTier`, at least one upgradeable mex of `iCandidateTier` exists in the cluster, and `DoesTeamWantAggressiveQuietMexTier` holds.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iOutstandingTier : Int
+-- @param iCandidateTier : Int
+-- @param tOptionalClusterContext : Table?
+-- @requires iTeam >= 1 and iOutstandingTier >= 1 and iCandidateTier >= 1
 function ShouldAllowQuietParallelMexTier(iTeam, iOutstandingTier, iCandidateTier, tOptionalClusterContext)
     if not(tiNextQuietMexTier[iOutstandingTier] == iCandidateTier) then return false end
     local iCandidateMexCount = GetQuietClusterConstructedMexCount(iTeam, iCandidateTier, tOptionalClusterContext)
@@ -450,6 +509,12 @@ function ShouldAllowQuietParallelMexTier(iTeam, iOutstandingTier, iCandidateTier
     return DoesTeamWantAggressiveQuietMexTier(iTeam, iCandidateTier)
 end
 
+-- @intent Return the single next-rung QUIET mex tier allowed to upgrade in parallel with `iOutstandingTier` in `tOptionalClusterContext`, or nil if parallel upgrading is not permitted.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iOutstandingTier : Int
+-- @param tOptionalClusterContext : Table?
+-- @requires iTeam >= 1 and iOutstandingTier >= 1
 function GetAllowedQuietParallelMexTier(iTeam, iOutstandingTier, tOptionalClusterContext)
     local iCandidateTier = tiNextQuietMexTier[iOutstandingTier]
     if iCandidateTier and ShouldAllowQuietParallelMexTier(iTeam, iOutstandingTier, iCandidateTier, tOptionalClusterContext) then
@@ -458,6 +523,13 @@ function GetAllowedQuietParallelMexTier(iTeam, iOutstandingTier, tOptionalCluste
     return nil
 end
 
+-- @intent Compute QUIET rung-order gate state `{bBlocked, bTimedOut, iCandidateTier, iOutstandingTier, iParallelTier, tClusterContext}` for `oMex` on `iTeam`, optionally reusing per-pass `tOptionalSelectionScan` cache and allowing 5-minute timeout escape or funded parallel-rung starts.
+-- @verify L2
+-- @param iTeam : Int
+-- @param oMex : Unit?
+-- @param tOptionalClusterContext : Table?
+-- @param tOptionalSelectionScan : Table?
+-- @requires iTeam >= 1
 function GetQuietMexTierGateState(iTeam, oMex, tOptionalClusterContext, tOptionalSelectionScan)
     local tGateState = {
         bBlocked = false,
@@ -537,6 +609,10 @@ function GetQuietMexTierGateState(iTeam, oMex, tOptionalClusterContext, tOptiona
     return tGateState
 end
 
+-- @intent Return true iff team `iTeam` has buffered reserves (`MassStored >= 200`, `MassRatio >= 0.08`, `EnergyRatio >= 0.2`, `NetMass >= -max(1, GrossMass * 0.12)`) safe for mex upgrades.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 DoesTeamHaveBufferedMexUpgradeEco = function(iTeam)
     local tCurTeamData = M28Team.tTeamData[iTeam]
     if not(tCurTeamData) then return false end
@@ -553,6 +629,12 @@ DoesTeamHaveBufferedMexUpgradeEco = function(iTeam)
             and iNetMass >= -math.max(1, iGrossMass * 0.12)
 end
 
+-- @intent Determine whether non-T1/non-T3.5 `oMex` should be prioritized for higher-tier upgrading (`bPrioritise`, `bTimedOut`, `iPriorityTechLevel`, `iWaitCap`) subject to its QUIET tier gate.
+-- @verify L2
+-- @param iTeam : Int
+-- @param oMex : Unit?
+-- @param tOptionalQuietGateState : Table?
+-- @requires iTeam >= 1
 function GetHigherTierMexPriorityState(iTeam, oMex, tOptionalQuietGateState)
     local tPriorityState = {
         bPrioritise = false,
@@ -590,6 +672,11 @@ function GetHigherTierMexPriorityState(iTeam, oMex, tOptionalQuietGateState)
     return tPriorityState
 end
 
+-- @intent Return the highest mex tech level (at least `iDefaultTechLevel or 1`, up to 2 or 3 when `bT3MexCanBeUpgraded`) that team `iTeam` currently wants to upgrade aggressively.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iDefaultTechLevel : Int?
+-- @requires iTeam >= 1 and (isNil(iDefaultTechLevel) or iDefaultTechLevel >= 1)
 function GetPriorityMexTechLevelToUpgrade(iTeam, iDefaultTechLevel)
     local iTechLevelToUpgrade = iDefaultTechLevel or 1
     if DoesTeamWantAggressiveQuietMexTier(iTeam, refiMexQuietTierT2) or DoesTeamWantAggressiveQuietMexTier(iTeam, refiMexQuietTierT25) then
@@ -601,6 +688,11 @@ function GetPriorityMexTechLevelToUpgrade(iTeam, iDefaultTechLevel)
     return iTechLevelToUpgrade
 end
 
+-- @intent Compute the max mex upgrade starts allowed per 1.5s burst window for `iTeam` (2..6 based on economy aggression, overflow, and parallel QUIET tier eligibility; defaults to 3 if team data missing).
+-- @verify L2
+-- @param iTeam : Int
+-- @param oCandidateMex : Unit?
+-- @requires iTeam >= 1
 local function GetTeamMexUpgradeStartBurstCap(iTeam, oCandidateMex)
     local tCurTeamData = M28Team.tTeamData[iTeam]
     if not(tCurTeamData) then return 3 end
@@ -635,6 +727,10 @@ local function GetTeamMexUpgradeStartBurstCap(iTeam, oCandidateMex)
     return iBurstCap
 end
 
+-- @intent Return concurrency weight for an upgrading mex (`1` for T1, `2.5` for T2, `1.5` for higher tech, or `0` if invalid).
+-- @verify L2
+-- @param oMex : Unit?
+-- @ensures result >= 0 and result <= 2.5
 local function GetMexUpgradeValueForUnit(oMex)
     if not(M28UnitInfo.IsUnitValid(oMex)) then return 0 end
     if EntityCategoryContains(categories.TECH1, oMex.UnitId) then
@@ -645,6 +741,10 @@ local function GetMexUpgradeValueForUnit(oMex)
     return 1.5
 end
 
+-- @intent Return true iff team `iTeam` is essentially out of energy (`TeamEnergyStored <= 1` and `AverageEnergyPercentStored <= 0.001`).
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 local function IsTeamInCatastrophicMexUpgradeCrash(iTeam)
     local tTeamData = M28Team.tTeamData[iTeam]
     if not(tTeamData) then return false end
@@ -653,6 +753,10 @@ local function IsTeamInCatastrophicMexUpgradeCrash(iTeam)
             and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) <= 0.001
 end
 
+-- @intent Sum concurrency weight and integer count across all valid currently upgrading mexes in `subreftTeamUpgradingMexes` for `iTeam`, returning `(iValue, iCount)` with `iValue >= 0`.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 local function GetCurrentMexUpgradeValueAndCount(iTeam)
     local tCurTeamData = M28Team.tTeamData[iTeam]
     if not(tCurTeamData) then return 0, 0 end
@@ -668,6 +772,10 @@ local function GetCurrentMexUpgradeValueAndCount(iTeam)
     return iCurrentMexUpgradeValue, iCurrentMexUpgradeCount
 end
 
+-- @intent Compute team `iTeam`'s maximum allowed concurrent mex upgrade weight (>= 3) from active brain count, highest factory tech, and economy aggression state.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 local function GetMaxConcurrentMexUpgradeValue(iTeam)
     local tCurTeamData = M28Team.tTeamData[iTeam]
     if not(tCurTeamData) then return 3 end
@@ -704,6 +812,10 @@ local function GetMaxConcurrentMexUpgradeValue(iTeam)
     return iMaxConcurrentMexUpgradeValue
 end
 
+-- @intent Return the minimum number of concurrent active mex upgrades (>= 1) team `iTeam` should keep running (1 during energy crash; 2-3+ by factory tech/income/buffer, floored by mass-stall keep count when stalling or low mass).
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function GetMinimumActiveMexUpgradeFloor(iTeam)
     local tCurTeamData = M28Team.tTeamData[iTeam]
     if not(tCurTeamData) then return 1 end
@@ -726,6 +838,12 @@ function GetMinimumActiveMexUpgradeFloor(iTeam)
     return iMinimumActiveMexUpgrades
 end
 
+-- @intent Return the count (>= 0) of unclaimed mex spots in `oMex`'s land zone if `oMex` is T1 and the zone is safe and outside no-rush restrictions, or 0 otherwise.
+-- @verify L2
+-- @param oMex : Unit
+-- @param iTeam : Int
+-- @requires iTeam >= 1
+-- @ensures result >= 0
 local function GetSafeUnclaimedMexCountInCandidateLandZone(oMex, iTeam)
     if M28UnitInfo.GetUnitTechLevel(oMex) > 1 then return 0 end
 
@@ -740,6 +858,10 @@ local function GetSafeUnclaimedMexCountInCandidateLandZone(oMex, iTeam)
     return table.getn(tLZData[M28Map.subrefMexUnbuiltLocations])
 end
 
+-- @intent Compute `(iExpectedPerTickDrain, iActualPerTickConsumption)` for `oMex` plus its active unpaused guards upgrading into `GetUnitUpgradeBlueprint(oMex, true)` (mass if `bMass`, else energy); returns `0, 0` if blueprint/buildtime missing.
+-- @verify L2
+-- @param oMex : Unit
+-- @param bMass : Bool?
 local function GetMexUpgradeResourceDrain(oMex, bMass)
     local sUpgrade = M28UnitInfo.GetUnitUpgradeBlueprint(oMex, true)
     local tEconomy = sUpgrade and __blueprints[sUpgrade] and __blueprints[sUpgrade].Economy
@@ -760,6 +882,12 @@ local function GetMexUpgradeResourceDrain(oMex, bMass)
     return 0.1 * (iCost or 0) * iBuildRate / tEconomy.BuildTime, iConsumption
 end
 
+-- @intent Compute `(iEnergyBudgetPerTick, iCommittedPerTick)` for team `iTeam`'s active unpaused mex upgrades plus optional `oCandidateMex`, capping at 35% of gross energy plus stored reserve above 35% after combat and paused demands; budget is always >= 0.
+-- @verify L2
+-- @param iTeam : Int
+-- @param oCandidateMex : Unit?
+-- @requires iTeam >= 1
+-- @ensures result >= 0
 local function GetMexUpgradeEnergyBudget(iTeam, oCandidateMex)
     local tTeam = M28Team.tTeamData[iTeam]
     local iCommitted, iRefund, bCountedCandidate = 0, 0, false
@@ -785,11 +913,20 @@ local function GetMexUpgradeEnergyBudget(iTeam, oCandidateMex)
     return math.max(0, math.min(iGross * 0.35 + iBuffer, iAvailable)), iCommitted
 end
 
+-- @intent Return `(bFunded, iBudget)` checking whether team `iTeam`'s mex upgrade energy budget covers active upgrades plus `oCandidateMex`.
+-- @verify L2
+-- @param iTeam : Int
+-- @param oCandidateMex : Unit?
+-- @requires iTeam >= 1
 local function CanFundMexUpgradeEnergy(iTeam, oCandidateMex)
     local iBudget, iCommitted = GetMexUpgradeEnergyBudget(iTeam, oCandidateMex)
     return iCommitted <= iBudget, iBudget
 end
 
+-- @intent Prune dead entries from `subreftoPausedUnitsByPriority` on `iTeam` and return true iff every remaining paused unit is a mex upgrade that still fails `CanFundMexUpgradeEnergy`.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 local function OnlyUnfundedMexUpgradesPaused(iTeam)
     -- A mex held by the upgrade budget is not a team stall; the not-stalling
     -- redundancy retries it each cycle. Dead entries cannot be unpaused at all.
@@ -808,6 +945,11 @@ local function OnlyUnfundedMexUpgradesPaused(iTeam)
     return true
 end
 
+-- @intent Return `(bFunded, iBudget)` checking whether recurring mass headroom (at most 50% of gross mass and current net mass + active mex consumption refund, excluding banked reclaim) can sustain `oCandidateMex` alongside active upgrades.
+-- @verify L2
+-- @param iTeam : Int
+-- @param oCandidateMex : Unit
+-- @requires iTeam >= 1
 local function CanFundAdditionalMexUpgradeMass(iTeam, oCandidateMex)
     local tTeam = M28Team.tTeamData[iTeam]
     local iCommitted, iRefund = GetMexUpgradeResourceDrain(oCandidateMex, true), 0
@@ -825,6 +967,12 @@ local function CanFundAdditionalMexUpgradeMass(iTeam, oCandidateMex)
     return iCommitted <= iBudget, iBudget
 end
 
+-- @intent Admit or reject starting a mex upgrade on `oCandidateMex` for `iTeam` across unclaimed-local-mex, energy-budget, safety, T1-spam, mass-budget, concurrent-value, and 1.5s burst-window gates (consuming a burst slot when `bConsumeSlot` is true); returns `(bAllowed, sReason, iLimit)`.
+-- @verify L2
+-- @param iTeam : Int
+-- @param oCandidateMex : Unit?
+-- @param bConsumeSlot : Bool?
+-- @requires iTeam >= 1
 function CanTeamStartMexUpgradeNow(iTeam, oCandidateMex, bConsumeSlot)
     local tCurTeamData = M28Team.tTeamData[iTeam]
     if not(tCurTeamData) then return true end
@@ -881,6 +1029,10 @@ function CanTeamStartMexUpgradeNow(iTeam, oCandidateMex, bConsumeSlot)
     return true, 'allowed', iBurstCap
 end
 
+-- @intent Compute the minimum number of upgrading mexes (>= 1) team `iTeam` preserves unpaused during a mass stall based on gross/net mass per active brain and buffered economy.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function GetMinimumMexUpgradesToKeepDuringMassStall(iTeam)
     local tTeamData = M28Team.tTeamData[iTeam]
     if not(tTeamData) then return 1 end
@@ -905,6 +1057,11 @@ function GetMinimumMexUpgradesToKeepDuringMassStall(iTeam)
     return iMexRecoveryFloor
 end
 
+-- @intent Return the target count (>= 1) of upgrading mexes to keep unpaused during mass stalls, scaling above `GetMinimumMexUpgradesToKeepDuringMassStall` with active brains, gross mass, and `iExistingMexesOfTech`.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iExistingMexesOfTech : Int?
+-- @requires iTeam >= 1
 local function GetMassStallMexUpgradeKeepCount(iTeam, iExistingMexesOfTech)
     local tTeamData = M28Team.tTeamData[iTeam]
     if not(tTeamData) then return 1 end
@@ -929,6 +1086,10 @@ local function GetMassStallMexUpgradeKeepCount(iTeam, iExistingMexesOfTech)
     return iKeepCount
 end
 
+-- @intent Count how many upgrading mexes on `iTeam` (already paused plus highest-progress unpaused upgrades fitting inside `GetMexUpgradeEnergyBudget`, tie-broken deterministically by EntityId) should stay protected during an energy stall; returns >= 0.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 local function GetEnergyStallMexUpgradeKeepCount(iTeam)
     local tTeam = M28Team.tTeamData[iTeam]
     if not(tTeam) then return 0 end
@@ -959,6 +1120,12 @@ local function GetEnergyStallMexUpgradeKeepCount(iTeam)
     return iPaused + iKeep
 end
 
+-- @intent Return true iff team `iTeam` is in mass-recovery mode, local active mex upgrades are <= 1, and team active mex upgrades are below `GetMinimumMexUpgradesToKeepDuringMassStall` (or +1 for a prioritized higher-tier mex).
+-- @verify L2
+-- @param iTeam : Int
+-- @param iLocalActiveMexUpgrades : Int?
+-- @param oOptionalCandidateMex : Unit?
+-- @requires iTeam >= 1
 function ShouldAllowMexRecoveryUpgradeStart(iTeam, iLocalActiveMexUpgrades, oOptionalCandidateMex)
     local tTeamData = M28Team.tTeamData[iTeam]
     if not(tTeamData) then return false end
@@ -981,14 +1148,30 @@ function ShouldAllowMexRecoveryUpgradeStart(iTeam, iLocalActiveMexUpgrades, oOpt
     return false
 end
 
+-- @intent Enforce P4-A1 QUIET rung ordering: return false if `oMex` is not tier-blocked or if team active mex upgrades are below `GetMinimumActiveMexUpgradeFloor(iTeam)` (allowing higher-rung fallback so upgrading never stalls at 0), else return true.
+-- @verify L2
+-- @param oMex : Unit?
+-- @param iTeam : Int
+-- @param tOptionalClusterContext : Table?
+-- @param tOptionalSelectionScan : Table?
+-- @requires iTeam >= 1
 function ShouldDelayMexUpgradeForQuietTierOrder(oMex, iTeam, tOptionalClusterContext, tOptionalSelectionScan)
     local tGateState = GetQuietMexTierGateState(iTeam, oMex, tOptionalClusterContext, tOptionalSelectionScan)
     if not(tGateState.bBlocked) then return false end
 
+    -- P4-A1: Allow higher-rung fallback when below minimum active floor so mex upgrading never stalls at 0;
+    -- enforce strict QUIET rung order once at or above the floor.
     local _, iCurrentMexUpgradeCount = GetCurrentMexUpgradeValueAndCount(iTeam)
-    return iCurrentMexUpgradeCount < GetMinimumActiveMexUpgradeFloor(iTeam)
+    return iCurrentMexUpgradeCount >= GetMinimumActiveMexUpgradeFloor(iTeam)
 end
 
+-- @intent Resolve target upgrade blueprint (applying P4-A5 restricted/HQ-prereq-checked one-off `CanBuild` fallback), enforce campaign objective safety, mass-fab funding, QUIET rung order, factory HQ claim/deferral, mex admission gates, pre-upgrade transport/engi queueing, issue tracked upgrade, unpause, and optionally update `M28Team` upgrade tracking; returns boolean/nil.
+-- @verify L2
+-- @param oUnitToUpgrade : Unit
+-- @param bUpdateUpgradeTracker : Bool?
+-- @param iOptionalWait : Scalar?
+-- @param sReasonRef : String?
+-- @param bStartPendingFactoryUpgrade : Bool?
 function UpgradeUnit(oUnitToUpgrade, bUpdateUpgradeTracker, iOptionalWait, sReasonRef, bStartPendingFactoryUpgrade)
     --Work out the upgrade ID wanted; if bUpdateUpgradeTracker is true then records upgrade against unit's aiBrain
     local sFunctionRef = 'UpgradeUnit'
@@ -1008,10 +1191,30 @@ function UpgradeUnit(oUnitToUpgrade, bUpdateUpgradeTracker, iOptionalWait, sReas
     end
     --Do we have any HQs of the same factory type of a higher tech level?
     local sUpgradeID = M28UnitInfo.GetUnitUpgradeBlueprint(oUnitToUpgrade, true) --If not a factory or dont recognise the faction then just returns the normal unit ID
-    --Redundancy if unit is capable of upgrading but the CanBuild check fails
-    if not(sUpgradeID) and not(oUnitToUpgrade[refbTriedIgnoringCanBuildForUpgrade]) then
+    --Redundancy if unit is capable of upgrading but the CanBuild check fails (P4-A5: only if not restricted and tech/HQ prerequisites are met)
+    if not(sUpgradeID) and not(oUnitToUpgrade[refbTriedIgnoringCanBuildForUpgrade]) and M28UnitInfo.IsUnitValid(oUnitToUpgrade) then
         oUnitToUpgrade[refbTriedIgnoringCanBuildForUpgrade] = true
-        sUpgradeID = oUnitToUpgrade:GetBlueprint().General.UpgradesTo
+        local oBP = oUnitToUpgrade:GetBlueprint()
+        local sFallbackUpgrade = oBP and oBP.General and oBP.General.UpgradesTo
+        if sFallbackUpgrade and __blueprints[sFallbackUpgrade] and not(M28UnitInfo.IsUnitRestricted and M28UnitInfo.IsUnitRestricted(sFallbackUpgrade)) then
+            local bPrereqsMet = true
+            if EntityCategoryContains(M28UnitInfo.refCategoryFactory, oUnitToUpgrade.UnitId) and not(M28Team.IsFactoryHQUpgradeBlueprint(sFallbackUpgrade)) then
+                local oOwnerBrain = oUnitToUpgrade:GetAIBrain()
+                local iTargetTech = M28UnitInfo.GetBlueprintTechLevel and M28UnitInfo.GetBlueprintTechLevel(sFallbackUpgrade) or 2
+                local iBrainTech = 1
+                if EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oUnitToUpgrade.UnitId) then
+                    iBrainTech = oOwnerBrain[refiOurHighestLandFactoryTech] or 1
+                elseif EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oUnitToUpgrade.UnitId) then
+                    iBrainTech = oOwnerBrain[refiOurHighestAirFactoryTech] or 1
+                elseif EntityCategoryContains(M28UnitInfo.refCategoryNavalFactory, oUnitToUpgrade.UnitId) then
+                    iBrainTech = oOwnerBrain[refiOurHighestNavalFactoryTech] or 1
+                end
+                bPrereqsMet = (iBrainTech >= iTargetTech)
+            end
+            if bPrereqsMet then
+                sUpgradeID = sFallbackUpgrade
+            end
+        end
     end
 
     if sUpgradeID and M28UnitInfo.IsUnitValid(oUnitToUpgrade) then
@@ -1152,6 +1355,10 @@ function UpgradeUnit(oUnitToUpgrade, bUpdateUpgradeTracker, iOptionalWait, sReas
     return bIssuedUpgrade
 end
 
+-- @intent Select the closest-to-base upgradeable, non-restricted unit from `toPotentialUnits` by `GetModDistanceFromStart` (penalizing non-HQ units by +1000 when `bPrioritiseFactoryHQ` is true); returns unit or nil.
+-- @verify L2
+-- @param toPotentialUnits : Table
+-- @param bPrioritiseFactoryHQ : Bool?
 function GetBestUnitToUpgrade(toPotentialUnits, bPrioritiseFactoryHQ)
     --Assumes have already checked units are valid/not upgrading and factored in whether safe or not already, so just need to do distance type check
     local sFunctionRef = 'GetBestUnitToUpgrade'
@@ -1179,6 +1386,14 @@ function GetBestUnitToUpgrade(toPotentialUnits, bPrioritiseFactoryHQ)
     return oClosestUnitToBase
 end
 
+-- @intent Recompute `subrefMexCountByTech` (`[1..3]`) for `aiBrain`'s team in land/water zone `(iPlateauOrZero, iLandOrWaterZone)` (deduplicating overlapping upgrade coordinates and excluding `oOptionalUnitThatDied`), scheduling a retry on transient overcounts or unbuilt-location recheck on unexplained drops.
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param iPlateauOrZero : Int
+-- @param iLandOrWaterZone : Int
+-- @param oOptionalUnitThatDied : Unit?
+-- @param iOptionalWait : Int?
+-- @requires iPlateauOrZero >= 0 and iLandOrWaterZone >= 1
 function UpdateZoneM28AllMexByTech(aiBrain, iPlateauOrZero, iLandOrWaterZone, oOptionalUnitThatDied, iOptionalWait)
     local sFunctionRef = 'UpdateZoneM28AllMexByTech'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEconomy, sFunctionRef)
@@ -1242,7 +1457,7 @@ function UpdateZoneM28AllMexByTech(aiBrain, iPlateauOrZero, iLandOrWaterZone, oO
                 end
             end
         end
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished updating mex count, tLZOrWZTeamData[M28Map.subrefMexCountByTech]='..repru(tLZOrWZTeamData[M28Map.subrefMexCountByTech])..'; iMexCount='..iMexCount..'; Table size of mex locations for this LZ='..table.getn( M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone][M28Map.subrefLZOrWZMexLocations])..'; iMexCount from this function='..iMexCount..'; iOptionalWait='..(iOptionalWait or 'nil')..'; tiRecordedMexPositionsXZ='..repru(tiRecordedMexPositionsXZ)) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished updating mex count, tLZOrWZTeamData[M28Map.subrefMexCountByTech]='..repru(tLZOrWZTeamData[M28Map.subrefMexCountByTech])..'; iMexCount='..iMexCount..'; Table size of mex locations for this zone='..table.getn(tLZOrWZData[M28Map.subrefLZOrWZMexLocations] or {})..'; iMexCount from this function='..iMexCount..'; iOptionalWait='..(iOptionalWait or 'nil')..'; tiRecordedMexPositionsXZ='..repru(tiRecordedMexPositionsXZ)) end
         --If have somehow ended up with more mexes than there are locations, then redo the check in 1 second
         if iMexCount > 0 and M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefLZOrWZMexLocations]) == false and iMexCount > table.getn( tLZOrWZData[M28Map.subrefLZOrWZMexLocations]) then
             if (iOptionalWait or 0) >= 10 then
@@ -1263,6 +1478,13 @@ function UpdateZoneM28AllMexByTech(aiBrain, iPlateauOrZero, iLandOrWaterZone, oO
     end
 end
 
+-- @intent After waiting `iWaitInSeconds`, scan `subrefLZOrWZMexLocations` via `GetUnitsInRect` if `subrefMexUnbuiltLocations` is unexpectedly empty and restore any vacant mex points.
+-- @verify L2
+-- @param iPlateauOrZero : Int
+-- @param iLandOrWaterZone : Int
+-- @param tLZOrWZData : Table
+-- @param iWaitInSeconds : Scalar
+-- @requires iPlateauOrZero >= 0 and iLandOrWaterZone >= 1 and iWaitInSeconds >= 0
 function ManuallyRecheckUnbuiltMexLocationsInZone(iPlateauOrZero, iLandOrWaterZone, tLZOrWZData, iWaitInSeconds)
     --Calll via forkthread when had unexpected mex result that in some cases might be valid but in others invalid
     local sFunctionRef = 'ManuallyRecheckUnbuiltMexLocationsInZone'
@@ -1299,6 +1521,11 @@ function ManuallyRecheckUnbuiltMexLocationsInZone(iPlateauOrZero, iLandOrWaterZo
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': end of code, tLZOrWZData[M28Map.subrefMexUnbuiltLocations]='..repru(tLZOrWZData[M28Map.subrefMexUnbuiltLocations])) end
 end
 
+-- @intent Dispatch `UpdateZoneM28AllMexByTech` (synchronously or via `ForkThread` when `iOptionalWait` is given) for the zone containing M28-owned `oMexJustBuiltOrDied`.
+-- @verify L2
+-- @param oMexJustBuiltOrDied : Unit
+-- @param bJustDied : Bool?
+-- @param iOptionalWait : Int?
 function UpdateZoneM28MexByTechCount(oMexJustBuiltOrDied, bJustDied, iOptionalWait)
     --Call via fork thread on mex creation due to potential timing issue with an upgrading mex being destroyed and replaced with the new (upgraded) mex
     local sFunctionRef = 'UpdateZoneM28MexByTechCount'
@@ -1329,6 +1556,11 @@ function UpdateZoneM28MexByTechCount(oMexJustBuiltOrDied, bJustDied, iOptionalWa
     end
 end
 
+-- @intent Find the completed, non-upgrading unit of `iCategoryWanted` on `aiBrain` with at least `iOptionalMinUnitsToHaveBuilt` (default 2) builds that is closest to start (preferring safe zones) and call `UpgradeUnit`; returns true iff upgrade started.
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param iOptionalMinUnitsToHaveBuilt : Int?
+-- @param sReasonRef : String?
 function FindAndUpgradeUnitOfCategory(aiBrain, iCategoryWanted, iOptionalMinUnitsToHaveBuilt, sReasonRef)
     local sFunctionRef = 'FindAndUpgradeUnitOfCategory'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEconomy, sFunctionRef)
@@ -1380,6 +1612,10 @@ function FindAndUpgradeUnitOfCategory(aiBrain, iCategoryWanted, iOptionalMinUnit
     return bUpgradeStarted
 end
 
+-- @intent Idempotently increment (`bIsDead=false`) or decrement (`bIsDead=true`, floored at 0) `subrefiTotalFactoryCountByType[iFactoryType]` on the factory owner's team using `oFactory['M28RecordedCount']`.
+-- @verify L2
+-- @param oFactory : Unit
+-- @param bIsDead : Bool?
 function UpdateFactoryCountForFactoryKilledOrBuilt(oFactory, bIsDead)
     local sFunctionRef = 'UpdateFactoryCountForFactoryKilledOrBuilt'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEconomy, sFunctionRef)
@@ -1406,6 +1642,9 @@ function UpdateFactoryCountForFactoryKilledOrBuilt(oFactory, bIsDead)
     end
 end
 
+-- @intent On completion of a factory or quantum gateway `oUnitJustBuilt`, update team factory counts, primary island/pond factory flags, forward-factory counters, per-brain/team highest HQ tech levels, subteam factory tables, and T2-air bomber-snipe assessment.
+-- @verify L2
+-- @param oUnitJustBuilt : Unit
 function UpdateHighestFactoryTechLevelForBuiltUnit(oUnitJustBuilt)
     local sFunctionRef = 'UpdateHighestFactoryTechLevelForBuiltUnit'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEconomy, sFunctionRef)
@@ -1521,13 +1760,10 @@ function UpdateHighestFactoryTechLevelForBuiltUnit(oUnitJustBuilt)
                 local iSegmentX, iSegmentZ = M28Map.GetPathingSegmentFromPosition(oUnitJustBuilt:GetPosition())
                 local iPond = M28Map.tPondBySegment[iSegmentX][iSegmentZ]
                 if iPond then
+                    if not(M28Team.tTeamData[iTeam][M28Team.refoPrimaryPondNavalFactory]) then
+                        M28Team.tTeamData[iTeam][M28Team.refoPrimaryPondNavalFactory] = {}
+                    end
                     if not(M28UnitInfo.IsUnitValid(M28Team.tTeamData[iTeam][M28Team.refoPrimaryPondNavalFactory][iPond])) then
-                        if not(M28Team.tTeamData[iTeam][M28Team.refoPrimaryPondNavalFactory][iPond]) then
-                            if not(M28Team.tTeamData[iTeam][M28Team.refoPrimaryPondNavalFactory]) then
-                                M28Team.tTeamData[iTeam][M28Team.refoPrimaryPondNavalFactory] = {}
-                            end
-                            M28Team.tTeamData[iTeam][M28Team.refoPrimaryPondNavalFactory][iPond] = {}
-                        end
                         M28Team.tTeamData[iTeam][M28Team.refoPrimaryPondNavalFactory][iPond] = oUnitJustBuilt
                         oUnitJustBuilt[M28Factory.refbPrimaryFactoryForIslandOrPond] = true
                     end
@@ -1570,6 +1806,9 @@ function UpdateHighestFactoryTechLevelForBuiltUnit(oUnitJustBuilt)
     end
 end
 
+-- @intent On destruction of factory `oUnitJustDestroyed`, decrement team and forward-factory counts, recompute per-brain/team highest HQ tech levels and subteam tables, and check whether a defeated teammate's base is now lost.
+-- @verify L2
+-- @param oUnitJustDestroyed : Unit
 function UpdateHighestFactoryTechLevelForDestroyedUnit(oUnitJustDestroyed)
     --Dont call via forkthread as causes issues with the unit being removed
     local sFunctionRef = 'UpdateHighestFactoryTechLevelForDestroyedUnit'
@@ -1596,6 +1835,8 @@ function UpdateHighestFactoryTechLevelForDestroyedUnit(oUnitJustDestroyed)
         if EntityCategoryContains(M28UnitInfo.refCategoryAllHQFactories, oUnitJustDestroyed.UnitId) then
             local iUnitTechLevel = M28UnitInfo.GetUnitTechLevel(oUnitJustDestroyed)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iUnitTechLevel='..iUnitTechLevel..'; owned by brain '..aiBrain.Nickname) end
+            -- @intent Return true iff `aiBrain` owns at least one valid unit in `iCategory` other than `oUnitJustDestroyed`.
+            -- @verify L2
             local function UnitsStillValid(iCategory)
                 local tUnitsOfType = aiBrain:GetListOfUnits(iCategory, false, true)
                 if M28Utilities.IsTableEmpty(tUnitsOfType) == false then
@@ -1684,6 +1925,9 @@ function UpdateHighestFactoryTechLevelForDestroyedUnit(oUnitJustDestroyed)
     end
 end
 
+-- @intent Spawn a per-hydro periodic loop (`refbSpecialUpgradeMonitor`) that upgrades `oUnit` once team storage is healthy, power is wanted, and both energy and mass net/gross/storage thresholds are satisfied.
+-- @verify L2
+-- @param oUnit : Unit
 function ConsiderHydroUpgradeLoop(oUnit)
     --Every 30s consider upgrading unit
     local sFunctionRef = 'ConsiderHydroUpgradeLoop'
@@ -1746,7 +1990,7 @@ function ConsiderHydroUpgradeLoop(oUnit)
 
                     local bExcellentEconomy = M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.5 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.7
 
-                    if bExcellentEconomy and M28Conditions.WantMorePower(iTeam) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] >= iEnergyPerTickWanted or (iEnergyPerTickWanted > 0 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= iGrossEnergyPerTickAlternative) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] >= iMassPerTickWanted or ((aiBrain:GetEconomyStored('MASS') >= iStoredMassAlternative and (aiBrain:GetEconomyStored('MASS') >= iStoredMassAlternative * 2 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] >= -1)) or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] > 0 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= iGrossMassPerTickAlternative)))) then
+                    if bExcellentEconomy and M28Conditions.WantMorePower(iTeam) and ((M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] >= iEnergyPerTickWanted or (iEnergyPerTickWanted > 0 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= iGrossEnergyPerTickAlternative)) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] >= iMassPerTickWanted or ((aiBrain:GetEconomyStored('MASS') >= iStoredMassAlternative and (aiBrain:GetEconomyStored('MASS') >= iStoredMassAlternative * 2 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] >= -1)) or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] > 0 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= iGrossMassPerTickAlternative)))) then
                         UpgradeUnit(oUnit, false)
                         break
                     end
@@ -1758,6 +2002,11 @@ function ConsiderHydroUpgradeLoop(oUnit)
     end
 end
 
+-- @intent Apply per-tick `(iMass, iEnergy)` deltas to `aiBrain` and its `M28Team.tTeamData` gross (clamped >= 0) and net base-income accumulators.
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param iMass : Scalar
+-- @param iEnergy : Scalar
 local function ApplyResourceIncomeChange(aiBrain, iMass, iEnergy)
     aiBrain[refiGrossMassBaseIncome] = math.max(0, (aiBrain[refiGrossMassBaseIncome] or 0) + iMass)
     aiBrain[refiGrossEnergyBaseIncome] = math.max(0, (aiBrain[refiGrossEnergyBaseIncome] or 0) + iEnergy)
@@ -1772,6 +2021,9 @@ local function ApplyResourceIncomeChange(aiBrain, iMass, iEnergy)
     end
 end
 
+-- @intent Subtract `oUnit[reftRecordedResourceIncome]` from its recorded brain/team totals and unlink `oUnit` from `reftoRecordedEconomyUnits` and `refoBrainRecordedForEconomy`.
+-- @verify L2
+-- @param oUnit : Unit
 local function RemoveRecordedResourceIncome(oUnit)
     local tRecorded = oUnit[reftRecordedResourceIncome]
     if not(tRecorded) then return end
@@ -1782,6 +2034,9 @@ local function RemoveRecordedResourceIncome(oUnit)
     oUnit[refoBrainRecordedForEconomy] = nil
 end
 
+-- @intent Filter `toUnits` to valid, completed `refCategoryResourceUnit` entities (ensuring `EntityId` is cached) and sort deterministically by `tostring(EntityId)`.
+-- @verify L2
+-- @param toUnits : Table?
 local function GetCompletedResourceUnitsInOrder(toUnits)
     local toCompleted = {}
     for _, oUnit in toUnits or {} do
@@ -1797,6 +2052,9 @@ local function GetCompletedResourceUnitsInOrder(toUnits)
     return toCompleted
 end
 
+-- @intent Fork a 2-tick delayed scan within 12 units of `oUnit`'s position to call `UpdateGrossIncomeForUnit` on completed nearby resource structures after adjacency buffs settle.
+-- @verify L2
+-- @param oUnit : Unit
 local function RefreshAdjacentResourceIncome(oUnit)
     local tPosition = oUnit.M28EconomyAdjacencyPosition
     if not(tPosition) and not(oUnit.Dead) then tPosition = oUnit:GetPosition() end
@@ -1815,6 +2073,10 @@ local function RefreshAdjacentResourceIncome(oUnit)
     end)
 end
 
+-- @intent Incrementally reconcile `oUnit`'s native per-tick mass and energy production delta into brain/team totals (handling destruction, ownership transfer, paused mass fabs, storage adjacency refresh, power-completion cooldowns, power reclaim, and hydro upgrade loops).
+-- @verify L2
+-- @param oUnit : Unit?
+-- @param bDestroyed : Bool?
 function UpdateGrossIncomeForUnit(oUnit, bDestroyed)
     if not(oUnit) then return end
     local tRecorded = oUnit[reftRecordedResourceIncome]
@@ -1904,6 +2166,8 @@ function UpdateGrossIncomeForUnit(oUnit, bDestroyed)
 end
 
 
+-- @intent Periodic loop stepping AIx cheat resource/build multipliers by `M28OvwR` every `M28OvwT` minutes, clamping both global options and per-brain `CheatValue` within `[iLowerCap, iUpperCap]` until all active AIx brains reach the cap.
+-- @verify L2
 function AdjustAIxOverwhelmRate()
     --Waits the indicated number of seconds and then adjusts the AIx overwhelm rate
     local sFunctionRef = 'AdjustAIxOverwhelmRate'
@@ -1959,18 +2223,22 @@ function AdjustAIxOverwhelmRate()
             else
                 --Adjust each brain (which should also adjust all units owned by them and updates the team modifier)
                 local bChangedAnyAI = not(bHaveIndividualAIBrainMods)
+                -- @intent Compute the next clamped per-brain `CheatValue` step (`[iLowerCap, iUpperCap]`) for `oBrain` and set enclosing `bChangedModifier = true` if the cap has not been reached; returns new modifier or nil.
+                -- @verify L2
+                -- @param oBrain : Brain
                 local function GetIndividualModifier(oBrain)
                     bChangedModifier = false
                     if iRateAdjustment > 0 then
                         if oBrain.CheatValue < iUpperCap then
                             bChangedModifier = true
+                            return math.min(iUpperCap, oBrain.CheatValue + iRateAdjustment)
                         end
                     else
                         if oBrain.CheatValue > iLowerCap then
                             bChangedModifier = true
+                            return math.max(iLowerCap, oBrain.CheatValue + iRateAdjustment)
                         end
                     end
-                    if bChangedModifier then return oBrain.CheatValue + iRateAdjustment end
                 end
                 local iIndividualModifier
                 for iBrain, oBrain in M28Overseer.tAllActiveM28Brains do
@@ -1996,6 +2264,9 @@ function AdjustAIxOverwhelmRate()
     end
 end
 
+-- @intent Periodically prune dead/transferred units from `aiBrain[reftoRecordedEconomyUnits]`, refresh every completed resource unit in deterministic `EntityId` order, reconcile floating-point drift in gross base totals, and refresh storage maxima.
+-- @verify L2
+-- @param aiBrain : Brain
 function RefreshEconomyGrossValues(aiBrain)
     local toRecorded = {}
     for _, oUnit in aiBrain[reftoRecordedEconomyUnits] or {} do table.insert(toRecorded, oUnit) end
@@ -2020,6 +2291,9 @@ function RefreshEconomyGrossValues(aiBrain)
     GetEnergyStorageMaximum(aiBrain, true)
 end
 
+-- @intent Update `aiBrain[refiNetEnergyBaseIncome]` and `aiBrain[refiNetMassBaseIncome]` to the conservative minimum of `(grossBase - requested)` and native `GetEconomyTrend`.
+-- @verify L2
+-- @param aiBrain : Brain
 function RefreshEconomyData(aiBrain)
     local sFunctionRef = 'RefreshEconomyData'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEconomy, sFunctionRef)
@@ -2029,6 +2303,9 @@ function RefreshEconomyData(aiBrain)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished refreshing economy data, time='..GetGameTimeSeconds()..'; Energy gross='..aiBrain[refiGrossEnergyBaseIncome]..'; Energy net='..aiBrain[refiNetEnergyBaseIncome]..'; Mass gross='..aiBrain[refiGrossMassBaseIncome]..'; Mass net='..aiBrain[refiNetMassBaseIncome]..'; aiBrain:GetEconomyRequested(\'MASS\')='..aiBrain:GetEconomyRequested('MASS')..'; aiBrain:GetEconomyTrend(\'MASS\')='..aiBrain:GetEconomyTrend('MASS')) end
 end
 
+-- @intent Per-brain 1-second loop forking `RefreshEconomyData` every second and `RefreshEconomyGrossValues` every 30 seconds until `aiBrain.M28IsDefeated`.
+-- @verify L2
+-- @param aiBrain : Brain
 function EconomyMainLoop(aiBrain)
     local iSlowRefreshCount = 0
 
@@ -2046,6 +2323,9 @@ function EconomyMainLoop(aiBrain)
     end
 end
 
+-- @intent Wait up to 5s for `aiBrain[M28Overseer.refbInitialised]`, zero-initialize brain base-income fields if nil, and start `EconomyMainLoop`.
+-- @verify L2
+-- @param aiBrain : Brain
 function EconomyInitialisation(aiBrain)
     while not(aiBrain[M28Overseer.refbInitialised]) do
         WaitTicks(1)
@@ -2064,6 +2344,10 @@ function EconomyInitialisation(aiBrain)
     ForkThread(EconomyMainLoop, aiBrain)
 end
 
+-- @intent Across all land zones for `iTeam`, append allied units matching `iCategory` (deduplicated) to `subreftoUnitsToReclaim` and flag `refbDontIncludeAsPartCompleteBuildingForConstruction`.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function RecordUnitsOfCategoryToBeReclaimed(iTeam, iCategory)
     local sFunctionRef = 'RecordUnitsOfCategoryToBeReclaimed'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEconomy, sFunctionRef)
@@ -2110,6 +2394,12 @@ function RecordUnitsOfCategoryToBeReclaimed(iTeam, iCategory)
     end
 end
 
+-- @intent Compact `subreftoUnitsToReclaim` for `(iTeam, iPlateau, iLandZone)` by removing any dead or invalid unit entries in place.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPlateau : Int
+-- @param iLandZone : Int
+-- @requires iTeam >= 1 and iPlateau >= 1 and iLandZone >= 1
 function RefreshUnitsToReclaim(iTeam, iPlateau, iLandZone)
     --Removes any dead units
     local sFunctionRef = 'RefreshUnitsToReclaim'
@@ -2123,6 +2413,11 @@ function RefreshUnitsToReclaim(iTeam, iPlateau, iLandZone)
         end
     end
 
+    -- @intent Predicate returning true iff `tArray[iEntry]` is still a valid unit for array compaction.
+    -- @verify L2
+    -- @param tArray : Table
+    -- @param iEntry : Int
+    -- @requires iEntry >= 1
     local function KeepCurEntry(tArray, iEntry)
         return M28UnitInfo.IsUnitValid(tArray[iEntry])
     end
@@ -2132,6 +2427,11 @@ function RefreshUnitsToReclaim(iTeam, iPlateau, iLandZone)
     end
 end
 
+-- @intent Mark `sTeamSubrefFlag` active and poll every 1s while team owns units of `iCategory`, calling `RecordUnitsOfCategoryToBeReclaimed` once team has low mass (and sufficient power when reclaiming power structures), then clear the flag.
+-- @verify L2
+-- @param iTeam : Int
+-- @param sTeamSubrefFlag : String
+-- @requires iTeam >= 1
 function CheckForUnitsToReclaimOfCategory(iTeam, iCategory, sTeamSubrefFlag)
     --Checks if we have any units of iCategory, and if so then checks if we have low enough mass to reclaim them; if we have enough mass then starts a while loop and only aborts once we no longer have any units of the category
     --CheckForUnitsToReclaimOfCategory - e.g. subrefbActiveT2PowerReclaimer
@@ -2156,6 +2456,11 @@ function CheckForUnitsToReclaimOfCategory(iTeam, iCategory, sTeamSubrefFlag)
     M28Team.tTeamData[iTeam][sTeamSubrefFlag] = false
 end
 
+-- @intent Upon completing a T2 or T3 PGen `oPowerJustBuilt`, start `CheckForUnitsToReclaimOfCategory` for obsolete T1 PGens (or T1+T2 PGens once T3 PGens are online in QUIET/FAF per P4-A4) and clear T1-spam mode once multiple T2+ PGens exist.
+-- @verify L2
+-- @param iTeam : Int
+-- @param oPowerJustBuilt : Unit
+-- @requires iTeam >= 1
 function ConsiderReclaimingPower(iTeam, oPowerJustBuilt)
     --Intended to be called whenever we build a PGen
     local sFunctionRef = 'ConsiderReclaimingPower'
@@ -2194,6 +2499,10 @@ function ConsiderReclaimingPower(iTeam, oPowerJustBuilt)
 
 end
 
+-- @intent Return `(tCategories, tEngineerActions)` from cached stall tables, cloning `tCategories` with recovery-only `T2Mex`/`T1Mex` appended on unpause (`bPauseNotUnpause == false`) without mutating the cached pause list.
+-- @verify L2
+-- @param tCategoryAndEngineerTables : Table
+-- @param bPauseNotUnpause : Bool?
 local function GetStallCategoriesForAction(tCategoryAndEngineerTables, bPauseNotUnpause)
     local tCategories = tCategoryAndEngineerTables[1]
     if bPauseNotUnpause == false then
@@ -2208,17 +2517,25 @@ local function GetStallCategoriesForAction(tCategoryAndEngineerTables, bPauseNot
     return tCategories, tCategoryAndEngineerTables[2]
 end
 
+-- @intent Build (or retrieve from team cache) priority-ordered unit categories and engineer-action tiers for mass or energy stalls, keeping `categories.COMMAND` permanently exempt from mass-stall pausing (P4-A2), pausing optional engineers before land factories, and keeping factories exempt from energy-stall pausing.
+-- @verify L2
+-- @param iTeam : Int
+-- @param bStallingMass : Bool
+-- @param bPauseNotUnpause : Bool?
+-- @requires iTeam >= 1
 function GetCategoryAndActionsToPauseWhenStalling(iTeam, bStallingMass, bPauseNotUnpause)
     --First check if we already have the category tables determiend from when the stall started
     --local tCategoriesByPriority, tEngineerActionsByPriority
     if bStallingMass then
-        if M28Team.tTeamData[iTeam][M28Team.refiLastMassStallCategoryAndEngineerTables][1] and M28Team.tTeamData[iTeam][M28Team.refiLastMassStallCategoryAndEngineerTables][2] then
-            --LOG('About to return category and engineer tables,  category size='..table.getn(M28Team.tTeamData[iTeam][M28Team.refiLastMassStallCategoryAndEngineerTables][1])..'; Engineer size='..table.getn(M28Team.tTeamData[iTeam][M28Team.refiLastMassStallCategoryAndEngineerTables][2]))
-            return GetStallCategoriesForAction(M28Team.tTeamData[iTeam][M28Team.refiLastMassStallCategoryAndEngineerTables], bPauseNotUnpause)
+        local tLastMassTables = M28Team.tTeamData[iTeam][M28Team.refiLastMassStallCategoryAndEngineerTables]
+        if tLastMassTables and tLastMassTables[1] and tLastMassTables[2] then
+            --LOG('About to return category and engineer tables,  category size='..table.getn(tLastMassTables[1])..'; Engineer size='..table.getn(tLastMassTables[2]))
+            return GetStallCategoriesForAction(tLastMassTables, bPauseNotUnpause)
         end
     else
-        if M28Team.tTeamData[iTeam][M28Team.refiLastEnergyStallCategoryAndEngineerTables][1] and M28Team.tTeamData[iTeam][M28Team.refiLastEnergyStallCategoryAndEngineerTables][2] then
-            return GetStallCategoriesForAction(M28Team.tTeamData[iTeam][M28Team.refiLastEnergyStallCategoryAndEngineerTables], bPauseNotUnpause)
+        local tLastEnergyTables = M28Team.tTeamData[iTeam][M28Team.refiLastEnergyStallCategoryAndEngineerTables]
+        if tLastEnergyTables and tLastEnergyTables[1] and tLastEnergyTables[2] then
+            return GetStallCategoriesForAction(tLastEnergyTables, bPauseNotUnpause)
         end
     end
 
@@ -2262,7 +2579,8 @@ function GetCategoryAndActionsToPauseWhenStalling(iTeam, bStallingMass, bPauseNo
             if not(bImminentThreat) then
                 -- Pause optional engineer construction/assists and surplus upgrades BEFORE pausing active land factories
                 -- so engineer mass dips do not hard-pause army production, and reverse-order unpausing resumes factories first.
-                tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryEngineerStation, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategorySpecialFactory, M28UnitInfo.refCategoryEngineer, M28UnitInfo.refCategoryQuantumGateway, categories.SUBCOMMANDER, M28UnitInfo.refCategoryEngineer, (_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryLandFactory * categories.TECH1)), (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryNavalFactory * categories.TECH1)), (_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryLandFactory * categories.TECH2)), (_m28Cat and _m28Cat[19] or _m28InitCat and _m28InitCat()[19] or (M28UnitInfo.refCategoryAirFactory - categories.TECH3)), (_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), M28UnitInfo.refCategoryNavalFactory, M28UnitInfo.refCategoryAirFactory, categories.COMMAND, M28UnitInfo.refCategoryTML, iSpecialHQCategory }
+                -- P4-A2: ACU (categories.COMMAND) is permanently exempt from mass-stall pausing.
+                tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryEngineerStation, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategorySpecialFactory, M28UnitInfo.refCategoryEngineer, M28UnitInfo.refCategoryQuantumGateway, categories.SUBCOMMANDER, M28UnitInfo.refCategoryEngineer, (_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryLandFactory * categories.TECH1)), (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryNavalFactory * categories.TECH1)), (_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryLandFactory * categories.TECH2)), (_m28Cat and _m28Cat[19] or _m28InitCat and _m28InitCat()[19] or (M28UnitInfo.refCategoryAirFactory - categories.TECH3)), (_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), M28UnitInfo.refCategoryNavalFactory, M28UnitInfo.refCategoryAirFactory, M28UnitInfo.refCategoryTML, iSpecialHQCategory }
 
 
                 tCategoryAndEngineerTables[2] = { { M28Engineer.refActionBuildQuantumOptics, M28Engineer.refActionBuildHive, M28Engineer.refActionBuildT3Radar, M28Engineer.refActionBuildGameEnder, M28Engineer.refActionBuildLandExperimental, M28Engineer.refActionBuildSecondExperimental, M28Engineer.refActionNavalSpareAction, M28Engineer.refActionBuildT2Sonar, M28Engineer.refActionBuildThirdPower, M28Engineer.refActionBuildSecondAirFactory, M28Engineer.refActionBuildSecondLandFactory, M28Engineer.refActionBuildLandFactory, M28Engineer.refActionSAMCreep, M28Engineer.refActionBuildNavalFactory, M28Engineer.refActionBuildAirFactory, M28Engineer.refActionBuildT1Sonar, M28Engineer.refActionBuildT2Radar, M28Engineer.refActionBuildT1Radar, M28Engineer.refActionBuildQuantumGateway, M28Engineer.refActionBuildSecondPower, M28Engineer.refActionBuildEnergyStorage, M28Engineer.refActionManageGameEnderTemplate, M28Engineer.refActionBuildShield, M28Engineer.refActionBuildSecondShield, M28Engineer.refActionBuildExperimental, M28Engineer.refActionAssistAirFactory, M28Engineer.refActionUpgradeBuilding, M28Engineer.refActionBuildPower },
@@ -2281,11 +2599,11 @@ function GetCategoryAndActionsToPauseWhenStalling(iTeam, bStallingMass, bPauseNo
             else
                 --Under imminent threat keep air factories exempt and pause both optional and assist engineer tiers before active land factories
                 if M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] == 3 then
-                    tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryEngineerStation, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategorySpecialFactory, M28UnitInfo.refCategoryEngineer, M28UnitInfo.refCategoryQuantumGateway, categories.SUBCOMMANDER, M28UnitInfo.refCategoryEngineer, (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryNavalFactory * categories.TECH1)), (_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryLandFactory * categories.TECH1)), (_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryLandFactory * categories.TECH2)), M28UnitInfo.refCategoryNavalFactory, (_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), categories.COMMAND, M28UnitInfo.refCategoryTML, M28UnitInfo.refCategoryEngineer, iSpecialHQCategory }
+                    tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryEngineerStation, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategorySpecialFactory, M28UnitInfo.refCategoryEngineer, M28UnitInfo.refCategoryQuantumGateway, categories.SUBCOMMANDER, M28UnitInfo.refCategoryEngineer, (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryNavalFactory * categories.TECH1)), (_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryLandFactory * categories.TECH1)), (_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryLandFactory * categories.TECH2)), M28UnitInfo.refCategoryNavalFactory, (_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), M28UnitInfo.refCategoryTML, M28UnitInfo.refCategoryEngineer, iSpecialHQCategory }
                 elseif M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] == 2 then
-                    tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryEngineerStation, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategorySpecialFactory, M28UnitInfo.refCategoryEngineer, M28UnitInfo.refCategoryQuantumGateway, categories.SUBCOMMANDER, M28UnitInfo.refCategoryEngineer, (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryNavalFactory * categories.TECH1)), (_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryLandFactory * categories.TECH1)), M28UnitInfo.refCategoryNavalFactory, (_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryLandFactory * categories.TECH2)), (_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), categories.COMMAND, M28UnitInfo.refCategoryTML, M28UnitInfo.refCategoryEngineer, iSpecialHQCategory }
+                    tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryEngineerStation, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategorySpecialFactory, M28UnitInfo.refCategoryEngineer, M28UnitInfo.refCategoryQuantumGateway, categories.SUBCOMMANDER, M28UnitInfo.refCategoryEngineer, (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryNavalFactory * categories.TECH1)), (_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryLandFactory * categories.TECH1)), M28UnitInfo.refCategoryNavalFactory, (_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryLandFactory * categories.TECH2)), (_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), M28UnitInfo.refCategoryTML, M28UnitInfo.refCategoryEngineer, iSpecialHQCategory }
                 else
-                    tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryEngineerStation, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategorySpecialFactory, M28UnitInfo.refCategoryEngineer, M28UnitInfo.refCategoryQuantumGateway, categories.SUBCOMMANDER, M28UnitInfo.refCategoryEngineer, M28UnitInfo.refCategoryNavalFactory, (_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryLandFactory * categories.TECH1)), (_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryLandFactory * categories.TECH2)), (_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), categories.COMMAND, M28UnitInfo.refCategoryTML, M28UnitInfo.refCategoryEngineer, iSpecialHQCategory }
+                    tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryEngineerStation, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategorySpecialFactory, M28UnitInfo.refCategoryEngineer, M28UnitInfo.refCategoryQuantumGateway, categories.SUBCOMMANDER, M28UnitInfo.refCategoryEngineer, M28UnitInfo.refCategoryNavalFactory, (_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryLandFactory * categories.TECH1)), (_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryLandFactory * categories.TECH2)), (_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), M28UnitInfo.refCategoryTML, M28UnitInfo.refCategoryEngineer, iSpecialHQCategory }
                 end
 
                 tCategoryAndEngineerTables[2] = { { M28Engineer.refActionBuildQuantumOptics, M28Engineer.refActionBuildHive, M28Engineer.refActionBuildT3Radar, M28Engineer.refActionBuildGameEnder, M28Engineer.refActionBuildLandExperimental, M28Engineer.refActionBuildSecondExperimental, M28Engineer.refActionNavalSpareAction, M28Engineer.refActionBuildT2Sonar, M28Engineer.refActionBuildThirdPower, M28Engineer.refActionBuildSecondAirFactory, M28Engineer.refActionBuildSecondLandFactory, M28Engineer.refActionBuildLandFactory, M28Engineer.refActionSAMCreep, M28Engineer.refActionBuildNavalFactory, M28Engineer.refActionBuildAirFactory, M28Engineer.refActionBuildT1Sonar, M28Engineer.refActionBuildT2Radar, M28Engineer.refActionBuildT1Radar, M28Engineer.refActionBuildQuantumGateway, M28Engineer.refActionBuildSecondPower, M28Engineer.refActionBuildEnergyStorage, M28Engineer.refActionManageGameEnderTemplate, M28Engineer.refActionBuildShield, M28Engineer.refActionBuildSecondShield, M28Engineer.refActionUpgradeBuilding, M28Engineer.refActionBuildPower },
@@ -2298,19 +2616,19 @@ function GetCategoryAndActionsToPauseWhenStalling(iTeam, bStallingMass, bPauseNo
             if not(bImminentThreat) then
                 if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.3 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] >= 200 then
                     --Dont pause factories during energy stalls; make ACU and optional systems pause sooner instead
-                    tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategoryQuantumOptics, M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryMassFab, M28UnitInfo.refCategoryEngineerStation, M28UnitInfo.refCategoryQuantumOptics, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategoryTML, M28UnitInfo.refCategoryEngineer, categories.SUBCOMMANDER, categories.COMMAND, M28UnitInfo.refCategoryT3Radar, M28UnitInfo.refCategoryEngineer, (_m28Cat and _m28Cat[20] or _m28InitCat and _m28InitCat()[20] or (M28UnitInfo.refCategorySML - categories.EXPERIMENTAL)), M28UnitInfo.refCategoryStealthGenerator, M28UnitInfo.refCategoryStealthAndCloakPersonal, M28UnitInfo.refCategoryRadar, M28UnitInfo.refCategoryPersonalShield, M28UnitInfo.refCategoryFixedShield, M28UnitInfo.refCategoryMobileLandShield, M28UnitInfo.refCategoryEngineer }
+                    tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategoryQuantumOptics, M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryMassFab, M28UnitInfo.refCategoryEngineerStation, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategoryTML, M28UnitInfo.refCategoryEngineer, categories.SUBCOMMANDER, categories.COMMAND, M28UnitInfo.refCategoryT3Radar, M28UnitInfo.refCategoryEngineer, (_m28Cat and _m28Cat[20] or _m28InitCat and _m28InitCat()[20] or (M28UnitInfo.refCategorySML - categories.EXPERIMENTAL)), M28UnitInfo.refCategoryStealthGenerator, M28UnitInfo.refCategoryStealthAndCloakPersonal, M28UnitInfo.refCategoryRadar, M28UnitInfo.refCategoryPersonalShield, M28UnitInfo.refCategoryFixedShield, M28UnitInfo.refCategoryMobileLandShield, M28UnitInfo.refCategoryEngineer }
                     tCategoryAndEngineerTables[2] = { { M28Engineer.refActionBuildQuantumOptics, M28Engineer.refActionBuildT3MassFab, M28Engineer.refActionBuildHive, M28Engineer.refActionBuildT3Radar, M28Engineer.refActionBuildGameEnder, M28Engineer.refActionBuildLandExperimental, M28Engineer.refActionBuildSecondExperimental, M28Engineer.refActionNavalSpareAction, M28Engineer.refActionBuildT2Sonar, M28Engineer.refActionBuildT1Sonar, M28Engineer.refActionBuildT2Radar, M28Engineer.refActionBuildT1Radar, M28Engineer.refActionBuildExperimental, M28Engineer.refActionBuildQuantumGateway, M28Engineer.refActionBuildEnergyStorage, M28Engineer.refActionBuildAirStaging, M28Engineer.refActionManageGameEnderTemplate, M28Engineer.refActionBuildShield, M28Engineer.refActionBuildSecondShield, M28Engineer.refActionBuildThirdPower, M28Engineer.refActionBuildSecondAirFactory, M28Engineer.refActionBuildAirFactory, M28Engineer.refActionBuildSecondLandFactory, M28Engineer.refActionSAMCreep, M28Engineer.refActionBuildNavalFactory, M28Engineer.refActionAssistMexUpgrade, M28Engineer.refActionUpgradeBuilding, M28Engineer.refActionAssistUpgrade },
                                                       { M28Engineer.refActionAssistAirFactory, M28Engineer.refActionBuildSecondMassStorage, M28Engineer.refActionBuildMassStorage, M28Engineer.refActionSpare, M28Engineer.refActionBuildTML, M28Engineer.refActionAssistNavalFactory, M28Engineer.refActionBuildSecondPower, M28Engineer.refActionFortifyFirebase },
                                                       { M28Engineer.refActionBuildLandFactory, M28Engineer.refActionBuildSMD, M28Engineer.refActionBuildEmergencyArti } }
                 else
-                    tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategoryQuantumOptics, M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryMassFab, M28UnitInfo.refCategoryEngineerStation, M28UnitInfo.refCategoryQuantumOptics, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategoryTML, M28UnitInfo.refCategoryEngineer, categories.SUBCOMMANDER, M28UnitInfo.refCategoryT3Radar, categories.COMMAND, M28UnitInfo.refCategoryEngineer, (_m28Cat and _m28Cat[20] or _m28InitCat and _m28InitCat()[20] or (M28UnitInfo.refCategorySML - categories.EXPERIMENTAL)), M28UnitInfo.refCategoryStealthGenerator, M28UnitInfo.refCategoryStealthAndCloakPersonal, M28UnitInfo.refCategoryRadar, M28UnitInfo.refCategoryPersonalShield, M28UnitInfo.refCategoryFixedShield, M28UnitInfo.refCategoryMobileLandShield, M28UnitInfo.refCategoryEngineer }
+                    tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategoryQuantumOptics, M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryMassFab, M28UnitInfo.refCategoryEngineerStation, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategoryTML, M28UnitInfo.refCategoryEngineer, categories.SUBCOMMANDER, M28UnitInfo.refCategoryT3Radar, categories.COMMAND, M28UnitInfo.refCategoryEngineer, (_m28Cat and _m28Cat[20] or _m28InitCat and _m28InitCat()[20] or (M28UnitInfo.refCategorySML - categories.EXPERIMENTAL)), M28UnitInfo.refCategoryStealthGenerator, M28UnitInfo.refCategoryStealthAndCloakPersonal, M28UnitInfo.refCategoryRadar, M28UnitInfo.refCategoryPersonalShield, M28UnitInfo.refCategoryFixedShield, M28UnitInfo.refCategoryMobileLandShield, M28UnitInfo.refCategoryEngineer }
                     tCategoryAndEngineerTables[2] = { { M28Engineer.refActionBuildQuantumOptics, M28Engineer.refActionBuildT3MassFab, M28Engineer.refActionBuildHive, M28Engineer.refActionBuildT3Radar, M28Engineer.refActionBuildGameEnder, M28Engineer.refActionBuildLandExperimental, M28Engineer.refActionBuildSecondExperimental, M28Engineer.refActionNavalSpareAction, M28Engineer.refActionBuildT2Sonar, M28Engineer.refActionBuildT1Sonar, M28Engineer.refActionBuildT2Radar, M28Engineer.refActionBuildT1Radar, M28Engineer.refActionBuildQuantumGateway, M28Engineer.refActionBuildEnergyStorage, M28Engineer.refActionBuildAirStaging, M28Engineer.refActionManageGameEnderTemplate, M28Engineer.refActionBuildShield, M28Engineer.refActionBuildSecondShield, M28Engineer.refActionBuildThirdPower, M28Engineer.refActionBuildSecondAirFactory, M28Engineer.refActionBuildAirFactory, M28Engineer.refActionBuildSecondLandFactory, M28Engineer.refActionSAMCreep, M28Engineer.refActionBuildNavalFactory, M28Engineer.refActionAssistMexUpgrade, M28Engineer.refActionUpgradeBuilding, M28Engineer.refActionAssistUpgrade },
                                                       { M28Engineer.refActionBuildSecondMassStorage, M28Engineer.refActionAssistAirFactory, M28Engineer.refActionBuildExperimental, M28Engineer.refActionBuildMassStorage, M28Engineer.refActionSpare, M28Engineer.refActionAssistNavalFactory,  M28Engineer.refActionBuildTML, M28Engineer.refActionBuildSecondPower, M28Engineer.refActionFortifyFirebase },
                                                       { M28Engineer.refActionBuildLandFactory, M28Engineer.refActionBuildSMD, M28Engineer.refActionBuildEmergencyArti } }
                 end
             else
                 --As above but factories stay exempt even under imminent threat
-                tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategoryQuantumOptics, M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryMassFab, M28UnitInfo.refCategoryEngineerStation, M28UnitInfo.refCategoryQuantumOptics, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategoryTML, M28UnitInfo.refCategoryEngineer, categories.SUBCOMMANDER, M28UnitInfo.refCategoryT3Radar, categories.COMMAND, M28UnitInfo.refCategoryEngineer, (_m28Cat and _m28Cat[20] or _m28InitCat and _m28InitCat()[20] or (M28UnitInfo.refCategorySML - categories.EXPERIMENTAL)), M28UnitInfo.refCategoryStealthGenerator, M28UnitInfo.refCategoryStealthAndCloakPersonal, M28UnitInfo.refCategoryRadar, M28UnitInfo.refCategoryPersonalShield, M28UnitInfo.refCategoryFixedShield, M28UnitInfo.refCategoryMobileLandShield, M28UnitInfo.refCategoryEngineer }
+                tCategoryAndEngineerTables[1] = { M28UnitInfo.refCategoryQuantumOptics, M28UnitInfo.refCategorySMD, M28UnitInfo.refCategoryMassFab, M28UnitInfo.refCategoryEngineerStation, iSpecialSurplusUpgradeCategory, M28UnitInfo.refCategoryTML, M28UnitInfo.refCategoryEngineer, categories.SUBCOMMANDER, M28UnitInfo.refCategoryT3Radar, categories.COMMAND, M28UnitInfo.refCategoryEngineer, (_m28Cat and _m28Cat[20] or _m28InitCat and _m28InitCat()[20] or (M28UnitInfo.refCategorySML - categories.EXPERIMENTAL)), M28UnitInfo.refCategoryStealthGenerator, M28UnitInfo.refCategoryStealthAndCloakPersonal, M28UnitInfo.refCategoryRadar, M28UnitInfo.refCategoryPersonalShield, M28UnitInfo.refCategoryFixedShield, M28UnitInfo.refCategoryMobileLandShield, M28UnitInfo.refCategoryEngineer }
                 tCategoryAndEngineerTables[2] = { { M28Engineer.refActionBuildQuantumOptics, M28Engineer.refActionBuildT3MassFab, M28Engineer.refActionBuildHive, M28Engineer.refActionBuildT3Radar, M28Engineer.refActionBuildGameEnder, M28Engineer.refActionBuildLandExperimental, M28Engineer.refActionBuildSecondExperimental, M28Engineer.refActionNavalSpareAction, M28Engineer.refActionBuildT2Sonar, M28Engineer.refActionBuildT1Sonar, M28Engineer.refActionBuildT2Radar, M28Engineer.refActionBuildT1Radar, M28Engineer.refActionBuildExperimental, M28Engineer.refActionBuildQuantumGateway, M28Engineer.refActionBuildEnergyStorage, M28Engineer.refActionBuildAirStaging, M28Engineer.refActionManageGameEnderTemplate, M28Engineer.refActionBuildShield, M28Engineer.refActionBuildSecondShield, M28Engineer.refActionBuildThirdPower, M28Engineer.refActionBuildSecondAirFactory, M28Engineer.refActionBuildAirFactory, M28Engineer.refActionBuildSecondLandFactory, M28Engineer.refActionSAMCreep, M28Engineer.refActionBuildNavalFactory, M28Engineer.refActionAssistMexUpgrade, M28Engineer.refActionUpgradeBuilding, M28Engineer.refActionAssistUpgrade},
                                                   { M28Engineer.refActionAssistAirFactory, M28Engineer.refActionBuildSecondMassStorage, M28Engineer.refActionBuildMassStorage, M28Engineer.refActionSpare, M28Engineer.refActionAssistNavalFactory,  M28Engineer.refActionBuildTML, M28Engineer.refActionBuildSecondPower,  M28Engineer.refActionFortifyFirebase },
                                                   { M28Engineer.refActionBuildLandFactory, M28Engineer.refActionBuildSMD, M28Engineer.refActionBuildEmergencyArti } }
@@ -2329,6 +2647,10 @@ function GetCategoryAndActionsToPauseWhenStalling(iTeam, bStallingMass, bPauseNo
     end
 end
 
+-- @intent Detect and manage team `iTeam` mass stalls by pausing/unpausing units by priority (keeping ACU permanently exempt per P4-A2, exempting non-upgrading combat factories, pausing/reclaiming excess engineers and restricting Ctrl-K to extreme excess `>= 40`/brain per P4-A3, keeping QUIET mex pause rules per P4-A4, and preserving mex recovery floor).
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function ManageMassStalls(iTeam)
     --For now focus is on if we are trying to build a missile for an SML, or we are massively mass stalling
     local sFunctionRef = 'ManageMassStalls'
@@ -2473,6 +2795,7 @@ function ManageMassStalls(iTeam)
                 local iCategoryStartPoint, iIntervalChange, iCategoryEndPoint, iCategoryRef
                 local bWasUnitAlreadyPaused
                 local bConsiderReclaimingEngineer = false
+                local bAllowExtremeEngiCtrlK = false
                 local iKillCount = 0
                 local iCurPlateau, iCurLandZone
                 local iBuildRateMod
@@ -2494,9 +2817,10 @@ function ManageMassStalls(iTeam)
                         iCurEngis = iCurEngis / math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])
 
                         if iCurEngis >= 10 then
-                            --If are defending against arti then want a lot more engineers before start considering ctrl-king any
-                            if (not(M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti]) and (iCurEngis >= 40 or (GetGameTimeSeconds() >= 300 and iCurEngis >= 25 - GetGameTimeSeconds() / 60))) or iCurEngis >= 70 then
-                                bConsiderReclaimingEngineer = true
+                            bConsiderReclaimingEngineer = true
+                            -- P4-A3: Pause/reclaim excess engineers rather than self-destructing them; only Ctrl-K at extreme excess (>= 40/brain, or >= 70 vs arti).
+                            if (not(M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti]) and iCurEngis >= 40) or iCurEngis >= 70 then
+                                bAllowExtremeEngiCtrlK = true
                             end
                         end
                     end
@@ -2702,13 +3026,13 @@ function ManageMassStalls(iTeam)
                                             -- throttles new builds cleanly between units without freezing half-built units on pads.
                                             bApplyActionToUnit = false
                                             --Factories, ACU and engineers - dont pause if >=85% done, or if is land factory that hasn't built many units (so e.g. if have just placed a land factory on a core expansion we dont immediately pause it)
-                                        elseif oUnit.GetWorkProgress and EntityCategoryContains((_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategoryEngineer + categories.COMMAND + M28UnitInfo.refCategoryFactory)), oUnit.UnitId) and ((oUnit:GetWorkProgress() or 0) >= 0.85 or ((oUnit:GetWorkProgress() or 0) >= 0.8 and oUnit:GetFocusUnit().UnitId and EntityCategoryContains(M28UnitInfo.refCategoryExperimentalLevel, oUnit:GetFocusUnit().UnitId)) or (EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oUnit.UnitId) and (oUnit[M28Factory.refiTotalBuildCount] or 0) <= iMinBuildCountBeforePausingHQ and (not(M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) or oBrain[refiOurHighestLandFactoryTech] <= M28UnitInfo.GetUnitTechLevel(oUnit)))) then
+                                        elseif oUnit.GetWorkProgress and EntityCategoryContains((_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategoryEngineer + categories.COMMAND + M28UnitInfo.refCategoryFactory)), oUnit.UnitId) and ((oUnit:GetWorkProgress() or 0) >= 0.85 or ((oUnit:GetWorkProgress() or 0) >= 0.8 and oUnit.GetFocusUnit and oUnit:GetFocusUnit() and oUnit:GetFocusUnit().UnitId and EntityCategoryContains(M28UnitInfo.refCategoryExperimentalLevel, oUnit:GetFocusUnit().UnitId)) or (EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oUnit.UnitId) and (oUnit[M28Factory.refiTotalBuildCount] or 0) <= iMinBuildCountBeforePausingHQ and (not(M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) or oBrain[refiOurHighestLandFactoryTech] <= M28UnitInfo.GetUnitTechLevel(oUnit)))) then
                                             bApplyActionToUnit = false
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Either 85% completion or pausing a land factory that hasnt built much') end
                                         elseif oUnit[M28Factory.refbPrimaryFactoryForIslandOrPond] then bApplyActionToUnit = false
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want to pause primary factory for island/pond') end
                                             --Air HQ - dont pause first ever unit or transport
-                                        elseif EntityCategoryContains(M28UnitInfo.refCategoryAirHQ, oUnit.UnitId) and (oUnit[M28Factory.refiTotalBuildCount] == 0 or EntityCategoryContains(M28UnitInfo.refCategoryTransport, (oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]][M28Orders.subrefsOrderBlueprint] or 'ueb1105'))) then
+                                        elseif EntityCategoryContains(M28UnitInfo.refCategoryAirHQ, oUnit.UnitId) and (oUnit[M28Factory.refiTotalBuildCount] == 0 or EntityCategoryContains(M28UnitInfo.refCategoryTransport, ((oUnit[M28Orders.reftiLastOrders] and oUnit[M28Orders.refiOrderCount] and oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]] and oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]][M28Orders.subrefsOrderBlueprint]) or 'ueb1105'))) then
                                             bApplyActionToUnit = false
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want to pause an air factory that hasnt built much') end
                                         elseif EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oUnit.UnitId) and ((bDontPauseUpgradingT1LandOrT2Land and (oUnit:IsUnitState('Upgrading') or oUnit:IsUnitState('BeingUpgraded'))) or (oUnit[M28Factory.refiTotalBuildCount] or 0) <= 10) then
@@ -2769,8 +3093,13 @@ function ManageMassStalls(iTeam)
                                                                 end
                                                                 --exception - primary engi trying to build land fac, and not in core zone
                                                             elseif iActionRef == M28Engineer.refActionBuildLandFactory then
-                                                                local sBlueprint = oUnit[M28Orders.reftiLastOrders][1][M28Orders.subrefsOrderBlueprint]
-                                                                if not(sBlueprint) and oUnit[M28Orders.reftiLastOrders][1][M28Orders.subrefiOrderType] == M28Orders.refiOrderIssueGuard then sBlueprint = oUnit[M28Orders.reftiLastOrders][1][M28Orders.subrefoOrderUnitTarget][M28Orders.reftiLastOrders][1][M28Orders.subrefsOrderBlueprint] end
+                                                                local tFirstOrder = oUnit[M28Orders.reftiLastOrders] and oUnit[M28Orders.reftiLastOrders][1]
+                                                                local sBlueprint = tFirstOrder and tFirstOrder[M28Orders.subrefsOrderBlueprint]
+                                                                if not(sBlueprint) and tFirstOrder and tFirstOrder[M28Orders.subrefiOrderType] == M28Orders.refiOrderIssueGuard then
+                                                                    local oGuardTarget = tFirstOrder[M28Orders.subrefoOrderUnitTarget]
+                                                                    local tGuardOrder = oGuardTarget and oGuardTarget[M28Orders.reftiLastOrders] and oGuardTarget[M28Orders.reftiLastOrders][1]
+                                                                    sBlueprint = tGuardOrder and tGuardOrder[M28Orders.subrefsOrderBlueprint]
+                                                                end
                                                                 if sBlueprint and EntityCategoryContains((_m28Cat and _m28Cat[27] or _m28InitCat and _m28InitCat()[27] or (M28UnitInfo.refCategoryLandFactory - categories.TECH3)), sBlueprint) then
                                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We have queued up a land fac, want to build it if we are not in a core zone (since presumably are at an expansion point') end
                                                                     local tEngiZone, tEngiTeamData = M28Map.GetLandOrWaterZoneData(oUnit:GetPosition(), true, iTeam)
@@ -2785,12 +3114,12 @@ function ManageMassStalls(iTeam)
                                                             M28Team.TransferUnitsToPlayer({ oUnit }, oBrainWithParagon:GetArmyIndex(), false)
                                                         end
                                                         if bApplyActionToUnit and bConsiderReclaimingEngineer and not(oUnit[M28Engineer.refbPrimaryBuilder]) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), M28Map.PlayerStartPoints[oBrain:GetArmyIndex()]) <= 90 then
-                                                            --Is there reclaim near the engineer? If so clear its orders and have it reclaim, otherwise kill it
+                                                            --Is there reclaim near the engineer? If so redirect to reclaim; only Ctrl-K at extreme excess (>= 40/brain, P4-A3), otherwise leave bApplyActionToUnit = true so it pauses cleanly.
                                                             local oBP = oUnit:GetBlueprint()
                                                             if oBP.Economy.BuildCostMass < 500 and oBP.Economy.MaxBuildDistance then --redundancy so we dont ctrl-K SACUs or a unit with no build radius
-                                                                bApplyActionToUnit = false
-
-
+                                                                -- @intent Issue a tracked self-destruct order on `GetBestEngiToKill(oUnit)` during extreme engineer excess (P4-A3), increment `iKillCount` (stopping at >= 2), and stamp `refiTimeOfLastEngiSelfDestruct`.
+                                                                -- @verify L2
+                                                                -- @param oUnit : Unit
                                                                 local function KillEngineer(oUnit)
                                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to kill engineer '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; unless it is T3 and there is a T1 or T2 engi we can kill instead in the same zone') end
                                                                     local oEngiToKill = GetBestEngiToKill(oUnit)
@@ -2807,10 +3136,11 @@ function ManageMassStalls(iTeam)
                                                                 if (iCurPlateau or 0) > 0 and (iCurLandZone or 0) > 0 then
                                                                     if M28Map.tAllPlateaus[iCurPlateau][M28Map.subrefPlateauLandZones][iCurLandZone][M28Map.subrefTotalMassReclaim] > 30 then
                                                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to tell unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' to clear its current orders and try to reclaim nearby area due to mass stall') end
+                                                                        bApplyActionToUnit = false
                                                                         M28Orders.IssueTrackedClearCommands(oUnit)
                                                                         M28Engineer.GetEngineerToReclaimNearbyArea(oUnit, 1, M28Map.tAllPlateaus[iCurPlateau][M28Map.subrefPlateauLandZones][iCurLandZone][M28Map.subrefLZTeamData][iTeam], iCurPlateau, iCurLandZone, false, true)
-                                                                        --Kill engineers if htey are in a core LZ
-                                                                    elseif M28Map.tAllPlateaus[iCurPlateau][M28Map.subrefPlateauLandZones][iCurLandZone][M28Map.subrefLZTeamData][iTeam][M28Map.subrefLZbCoreBase] and (not(oUnit[M28UnitInfo.refbCampaignTriggerAdded]) or not(M28Map.bIsCampaignMap)) then
+                                                                    elseif bAllowExtremeEngiCtrlK and M28Map.tAllPlateaus[iCurPlateau][M28Map.subrefPlateauLandZones][iCurLandZone][M28Map.subrefLZTeamData][iTeam][M28Map.subrefLZbCoreBase] and (not(oUnit[M28UnitInfo.refbCampaignTriggerAdded]) or not(M28Map.bIsCampaignMap)) then
+                                                                        bApplyActionToUnit = false
                                                                         KillEngineer(oUnit)
                                                                     end
                                                                 end
@@ -2826,23 +3156,9 @@ function ManageMassStalls(iTeam)
                                         elseif iCategoryRef == M28UnitInfo.refCategoryTML and M28UnitInfo.GetMissileCount(oUnit) == 0 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 1.2 then
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dealing with TML that has no missile so dont want to pause it') end
                                             bApplyActionToUnit = false
-                                        end
-
-
-
-                                        if iCategoryRef == categories.COMMAND then
-                                            --want in addition to above as ACU might have personal shield
-
-                                            if oUnit:IsUnitState('Upgrading') or oUnit:IsUnitState('BeingUpgraded') then
-                                                bApplyActionToUnit = false
-                                            elseif oUnit.GetWorkProgress then
-                                                --if oUnit:GetWorkProgress() >= 0.85 then
-                                                bApplyActionToUnit = false
-                                                --dont pause t1 mex construction
-                                                if oUnit.GetFocusUnit and oUnit:GetFocusUnit() and oUnit:GetFocusUnit().UnitId and EntityCategoryContains(M28UnitInfo.refCategoryT1Mex, oUnit:GetFocusUnit().UnitId) then
-                                                    bApplyActionToUnit = false
-                                                end
-                                            end
+                                        elseif EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then
+                                            -- P4-A2: ACU is permanently exempt from mass-stall pausing
+                                            bApplyActionToUnit = false
                                         end
                                     end
                                 end
@@ -2877,9 +3193,11 @@ function ManageMassStalls(iTeam)
                                                 end
                                             end
                                         else
-                                            if iCategoryRef == categories.COMMAND and (oUnit[M28Orders.refiOrderCount] or 0) > 0 and oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]][M28Orders.subrefiOrderType] == M28Orders.refiOrderEnhancement then
+                                            local iLastOrderIdx = oUnit[M28Orders.refiOrderCount] or 0
+                                            local tLastOrder = iLastOrderIdx > 0 and oUnit[M28Orders.reftiLastOrders] and oUnit[M28Orders.reftiLastOrders][iLastOrderIdx]
+                                            if iCategoryRef == categories.COMMAND and tLastOrder and tLastOrder[M28Orders.subrefiOrderType] == M28Orders.refiOrderEnhancement then
                                                 --Determine mass cost per BP
-                                                local sUpgradeRef = oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]][M28Orders.subrefsOrderBlueprint]
+                                                local sUpgradeRef = tLastOrder[M28Orders.subrefsOrderBlueprint]
                                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': aiBrain='..oUnit:GetAIBrain():GetArmyIndex()..'; Unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; sUpgradeRef='..(sUpgradeRef or 'nil')..'; Upgrade mass cost='..(M28UnitInfo.GetUpgradeMassCost(oUnit, sUpgradeRef) or 'nil')..'; Upgrade build time='..(M28UnitInfo.GetUpgradeBuildTime(oUnit, sUpgradeRef) or 'nil')) end
                                                 iMassPerBP = M28UnitInfo.GetUpgradeMassCost(oUnit, sUpgradeRef) / (M28UnitInfo.GetUpgradeBuildTime(oUnit, sUpgradeRef) or 1)
                                             end
@@ -2989,7 +3307,9 @@ function ManageMassStalls(iTeam)
                                         end
                                     end
                                 end
-                                tUnits = nil
+                                if not(tUnits) or table.getn(tUnits) == 0 then
+                                    M28Team.tTeamData[iTeam][M28Team.subreftoPausedUnitsByPriority][iCategory] = nil
+                                end
                             end
                         end
                         if M28Team.tTeamData[iTeam][M28Team.refiPausedUnitCount] <= 0 or OnlyUnfundedMexUpgradesPaused(iTeam) then
@@ -3012,15 +3332,24 @@ function ManageMassStalls(iTeam)
     end
 end
 
+-- @intent Return true iff engineer action `iAction` is `BuildPower`, `BuildSecondPower`, or `BuildThirdPower`.
+-- @verify L2
+-- @param iAction : Int?
 function IsPowerConstructionAction(iAction)
     return iAction == M28Engineer.refActionBuildPower or iAction == M28Engineer.refActionBuildSecondPower
         or iAction == M28Engineer.refActionBuildThirdPower
 end
 
+-- @intent Return truthy iff `oEngineer` is marked `refbPrimaryBuilder` on a power construction action.
+-- @verify L2
+-- @param oEngineer : Unit
 function IsPrimaryPowerBuilder(oEngineer)
     return oEngineer[M28Engineer.refbPrimaryBuilder] and IsPowerConstructionAction(oEngineer[M28Engineer.refiAssignedAction])
 end
 
+-- @intent Return true iff `aiBrain` has negative net energy per second and either <= 15% energy stored or <= 8 seconds of energy runway remaining.
+-- @verify L2
+-- @param aiBrain : Brain
 function ShouldPauseRadarForEnergy(aiBrain)
     -- A reserve shortfall should not blind the army while construction can be paused instead.
     local iNetPerSecond = math.min(aiBrain[refiNetEnergyBaseIncome] or 0, aiBrain:GetEconomyTrend('ENERGY')) * 10
@@ -3028,6 +3357,10 @@ function ShouldPauseRadarForEnergy(aiBrain)
         or aiBrain:GetEconomyStored('ENERGY') <= -iNetPerSecond * 8)
 end
 
+-- @intent Detect and manage team `iTeam` energy stalls (including overcharge reserves, factory-like energy-pause exemptions, radar/shield protection, funded mex-upgrade protection, accurate per-unit saving accounting inside `bApplyActionToUnit`, and fallback unpausing), forwarding to `ManageMassStalls` when energy is healthy.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function ManageEnergyStalls(iTeam)
     local sFunctionRef = 'ManageEnergyStalls'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEconomy, sFunctionRef)
@@ -3440,7 +3773,7 @@ function ManageEnergyStalls(iTeam)
                                                             end
                                                         elseif iActionRef == M28Engineer.refActionManageGameEnderTemplate and oUnit[M28Engineer.refbPrimaryBuilder] then
                                                             bApplyActionToUnit = false
-                                                        elseif oUnit:GetWorkProgress() >= 0.9 and oUnit:GetFocusUnit().UnitId and EntityCategoryContains((_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (M28UnitInfo.refCategoryExperimentalLevel + M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryGroundAA + M28UnitInfo.refCategoryPower)), oUnit:GetFocusUnit().UnitId) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.1 or oUnit:GetWorkProgress() >= 0.98) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.5 or not(M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti])) then
+                                                        elseif oUnit:GetWorkProgress() >= 0.9 and oUnit.GetFocusUnit and oUnit:GetFocusUnit() and oUnit:GetFocusUnit().UnitId and EntityCategoryContains((_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (M28UnitInfo.refCategoryExperimentalLevel + M28UnitInfo.refCategoryPD + M28UnitInfo.refCategoryGroundAA + M28UnitInfo.refCategoryPower)), oUnit:GetFocusUnit().UnitId) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.1 or oUnit:GetWorkProgress() >= 0.98) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.5 or not(M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti])) then
                                                             bApplyActionToUnit = false
                                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Almost completed an experimental unit so dont want to stop now unless really stalling E') end
                                                         end
@@ -3469,15 +3802,16 @@ function ManageEnergyStalls(iTeam)
                                                         end
                                                     end
                                                 end
+                                                local sFirstOrderBP = oUnit[M28Orders.reftiLastOrders] and oUnit[M28Orders.reftiLastOrders][1] and oUnit[M28Orders.reftiLastOrders][1][M28Orders.subrefsOrderBlueprint]
                                                 if bApplyActionToUnit then
-                                                    if oUnit[M28Orders.reftiLastOrders][1][M28Orders.subrefsOrderBlueprint] and EntityCategoryContains(M28UnitInfo.refCategoryEngineer, oUnit[M28Orders.reftiLastOrders][1][M28Orders.subrefsOrderBlueprint]) and (oUnit[M28Orders.refiOrderCount] or 0) <= 1 then
+                                                    if sFirstOrderBP and EntityCategoryContains(M28UnitInfo.refCategoryEngineer, sFirstOrderBP) and (oUnit[M28Orders.refiOrderCount] or 0) <= 1 then
                                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit last order was to build an engineer so dont want to pause it as more engieneers might help us recover from a power stall by building more power') end
                                                         bApplyActionToUnit = false
                                                     elseif bStopPausingIfGotToFactoriesAndHaveSomeEnergy and EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oUnit.UnitId) and not(oUnit:IsUnitState('Upgrading')) and not(oUnit:IsUnitState('BeingUpgraded')) then
                                                         bApplyActionToUnit = false
                                                     end
                                                 end
-                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Deciding whether to pause unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Cur blueprint building='..(oUnit[M28Orders.reftiLastOrders][1][M28Orders.subrefsOrderBlueprint] or 'nil')..'; bConsideringHQ='..tostring(bConsideringHQ)..'; bApplyActionToUnit='..tostring(bApplyActionToUnit)..'; Time='..GetGameTimeSeconds()) end
+                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Deciding whether to pause unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Cur blueprint building='..(sFirstOrderBP or 'nil')..'; bConsideringHQ='..tostring(bConsideringHQ)..'; bApplyActionToUnit='..tostring(bApplyActionToUnit)..'; Time='..GetGameTimeSeconds()) end
 
                                                 if bApplyActionToUnit then
                                                     --Dont pause factory that is building an engineer or is an air factory that isnt building an air unit, if its our highest tech level and we dont have at least 5 engis of that tech level
@@ -3498,16 +3832,10 @@ function ManageEnergyStalls(iTeam)
 
                                             if iCategoryRef == categories.COMMAND then
                                                 --want in addition to above as ACU might have personal shield
-
                                                 if not (oUnit:IsUnitState('Upgrading')) and not(oUnit:IsUnitState('BeingUpgraded')) then
                                                     bApplyActionToUnit = false
-                                                elseif oUnit.GetWorkProgress then
-                                                    if oUnit:GetWorkProgress() >= 0.85 then
-                                                        bApplyActionToUnit = false
-                                                        --dont pause t1 mex construction
-                                                    elseif oUnit.GetFocusUnit and oUnit:GetFocusUnit() and oUnit:GetFocusUnit().UnitId and EntityCategoryContains(M28UnitInfo.refCategoryT1Mex, oUnit:GetFocusUnit().UnitId) then
-                                                        bApplyActionToUnit = false
-                                                    end
+                                                elseif oUnit.GetWorkProgress and oUnit:GetWorkProgress() >= 0.85 then
+                                                    bApplyActionToUnit = false
                                                 end
                                             end
                                         end
@@ -3530,6 +3858,7 @@ function ManageEnergyStalls(iTeam)
                                         bWasUnitAlreadyPaused = oUnit[M28UnitInfo.refbPaused] --Means we will ignore the energy usage when calculating how much we have saved
                                         oBP = oUnit:GetBlueprint()
                                         iCurUnitEnergyUsage = oBP.Economy.MaintenanceConsumptionPerSecondEnergy
+                                        local bAlreadyScaledIdle = false
 
                                         if (iCurUnitEnergyUsage or 0) == 0 or EntityCategoryContains((_m28Cat and _m28Cat[28] or _m28InitCat and _m28InitCat()[28] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryMex + categories.COMMAND)), oUnit.UnitId) then
                                             --Approximate energy usage based on build rate as a very rough guide
@@ -3551,22 +3880,25 @@ function ManageEnergyStalls(iTeam)
                                                     end
                                                 end
                                             else
-                                                if iCategoryRef == categories.COMMAND and (oUnit[M28Orders.refiOrderCount] or 0) > 0 and oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]][M28Orders.subrefiOrderType] == M28Orders.refiOrderEnhancement then
+                                                local bACUEnhancementOrder = false
+                                                local iLastOrderIdx = oUnit[M28Orders.refiOrderCount] or 0
+                                                local tLastOrder = iLastOrderIdx > 0 and oUnit[M28Orders.reftiLastOrders] and oUnit[M28Orders.reftiLastOrders][iLastOrderIdx]
+                                                if iCategoryRef == categories.COMMAND and tLastOrder and tLastOrder[M28Orders.subrefiOrderType] == M28Orders.refiOrderEnhancement then
                                                     --Determine energy cost per BP
-                                                    local sUpgradeRef = oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]][M28Orders.subrefsOrderBlueprint]
+                                                    local sUpgradeRef = tLastOrder[M28Orders.subrefsOrderBlueprint]
                                                     iEnergyPerBP = M28UnitInfo.GetUpgradeEnergyCost(oUnit, sUpgradeRef) / (M28UnitInfo.GetUpgradeBuildTime(oUnit, sUpgradeRef) or 1)
-                                                    oUnit[refiLastEnergyUsage] = iCurUnitEnergyUsage
+                                                    bACUEnhancementOrder = true
                                                 else
                                                     --Engineer - adjust energy consumption based on what are building
                                                     iEnergyPerBP = 3
                                                 end
 
                                                 if oBP.Economy.BuildRate then
-                                                    --iCurUnitEnergyUsage = oBP.Economy.BuildRate * iEnergyPerBP
                                                     --Reduce this massively if unit isn't actually building anything
                                                     if bPauseNotUnpause then
                                                         if (not(oUnit:IsUnitState('Building')) and not(oUnit:IsUnitState('Repairing')) and not(oUnit.GetWorkProgress and oUnit:GetWorkProgress() > 0)) then
                                                             iCurUnitEnergyUsage = oBP.Economy.BuildRate * iBuildRateMod * 0.01
+                                                            bAlreadyScaledIdle = true
                                                         else
                                                             if M28UnitInfo.IsUnitValid(oUnit:GetFocusUnit()) then
                                                                 oFocusUnitBP = oUnit:GetFocusUnit():GetBlueprint()
@@ -3574,6 +3906,9 @@ function ManageEnergyStalls(iTeam)
                                                                 oUnit[refiLastEnergyUsage] = iCurUnitEnergyUsage
                                                             else
                                                                 iCurUnitEnergyUsage = oBP.Economy.BuildRate * iBuildRateMod * iEnergyPerBP
+                                                                if bACUEnhancementOrder then
+                                                                    oUnit[refiLastEnergyUsage] = iCurUnitEnergyUsage
+                                                                end
                                                             end
                                                         end
                                                     else
@@ -3583,14 +3918,14 @@ function ManageEnergyStalls(iTeam)
                                             end
                                         end
                                         --We're working in ticks so adjust energy usage accordingly
-                                        iCurUnitEnergyUsage = iCurUnitEnergyUsage * 0.1
+                                        iCurUnitEnergyUsage = (iCurUnitEnergyUsage or 0) * 0.1
                                         if bDebugMessages == true then
                                             LOG(sFunctionRef .. ': Estimated energy usage before factoring in unit state=' .. iCurUnitEnergyUsage..'; About to call the function PauseOrUnpauseEnergyUsage on unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; bPauseNotUnpause='..tostring(bPauseNotUnpause)..'; iUnitsAdjusted where expected to save energy='..iUnitsAdjusted)
                                         end
 
                                         if not((iCurUnitEnergyUsage or 0) == 0) then
                                             iUnitsAdjusted = iUnitsAdjusted + 1
-                                            if bPauseNotUnpause and EntityCategoryContains((_m28Cat and _m28Cat[35] or _m28InitCat and _m28InitCat()[35] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory)), oUnit.UnitId) then
+                                            if bPauseNotUnpause and not(bAlreadyScaledIdle) and EntityCategoryContains((_m28Cat and _m28Cat[35] or _m28InitCat and _m28InitCat()[35] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryFactory)), oUnit.UnitId) then
                                                 if not(oUnit:IsUnitState('Upgrading') or oUnit:IsUnitState('Repairing') or oUnit:IsUnitState('Building') or oUnit:IsUnitState('BeingUpgraded')) then
                                                     iCurUnitEnergyUsage = iCurUnitEnergyUsage * 0.01
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit state='..M28UnitInfo.GetUnitState(oUnit)..' so will set the amount of energy saved equal to just 1% of the actual value, so it is now '..iCurUnitEnergyUsage) end
@@ -3598,36 +3933,13 @@ function ManageEnergyStalls(iTeam)
                                             end
                                         end
                                         M28UnitInfo.PauseOrUnpauseEnergyUsage(oUnit, bPauseNotUnpause, nil, iTeam, iCategoryCount, iCurUnitEnergyUsage)
-                                        --Cant move the below into unitinfo as get a crash if unitinfo tries to refernce the table of paused units
-                                        --Managed to avoid the crash by making a localised import of M28Economy into the pauseorunpause function; want it in unitinfo as then m28orders can call the same function when clearing an engineer's orders
-
-
-                                        --[[if bPauseNotUnpause then
-                                            table.insert(oBrain[reftPausedUnits], oUnit)
-                                            if bDebugMessages == true then
-                                                LOG(sFunctionRef .. ': Added unit to tracker table, size=' .. table.getn(oBrain[reftPausedUnits]))
-                                            end
-                                        else
-                                            if bDebugMessages == true then
-                                                LOG(sFunctionRef .. ': Will remove unit from reftPausedUnits. Size of table before removal=' .. table.getn(oBrain[reftPausedUnits]))
-                                            end
-                                            for iPausedUnit, oPausedUnit in oBrain[reftPausedUnits] do
-                                                if oPausedUnit == oUnit then
-                                                    table.remove(oBrain[reftPausedUnits], iPausedUnit)
-                                                end
-                                            end
-                                            if bDebugMessages == true then
-                                                LOG(sFunctionRef .. ': Size of table after removal =' .. table.getn(oBrain[reftPausedUnits]))
-                                            end
-                                        end--]]
-
+                                        if not (bWasUnitAlreadyPaused) and bPauseNotUnpause then
+                                            iEnergySavingManaged = iEnergySavingManaged + iCurUnitEnergyUsage
+                                        elseif bWasUnitAlreadyPaused and not (bPauseNotUnpause) then
+                                            iEnergySavingManaged = iEnergySavingManaged - iCurUnitEnergyUsage
+                                        end
                                     end
 
-                                    if not (bWasUnitAlreadyPaused) and bPauseNotUnpause then
-                                        iEnergySavingManaged = iEnergySavingManaged + iCurUnitEnergyUsage
-                                    elseif bWasUnitAlreadyPaused and not (bPauseNotUnpause) then
-                                        iEnergySavingManaged = iEnergySavingManaged - iCurUnitEnergyUsage
-                                    end
                                     if bDebugMessages == true then
                                         LOG(sFunctionRef .. ': iEnergySavingManaged=' .. iEnergySavingManaged .. '; iEnergyPerTickSavingNeeded=' .. iEnergyPerTickSavingNeeded .. '; M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]=' .. tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])..'; bWasUnitAlreadyPaused='..tostring(bWasUnitAlreadyPaused)..'; bPauseNotUnpause='..tostring(bPauseNotUnpause)..'; iCurUnitEnergyUsage='..iCurUnitEnergyUsage)
                                     end
@@ -3642,6 +3954,7 @@ function ManageEnergyStalls(iTeam)
                                         end
                                     else
                                         if iEnergySavingManaged < iEnergyPerTickSavingNeeded then
+                                            bHaveWeCappedUnpauseAmount = true
                                             bAbort = true
                                             break
                                         end
@@ -3704,7 +4017,9 @@ function ManageEnergyStalls(iTeam)
                                             end
                                         end
                                     end
-                                    tUnits = nil
+                                    if not(tUnits) or table.getn(tUnits) == 0 then
+                                        M28Team.tTeamData[iTeam][M28Team.subreftoPausedUnitsByPriority][iCategory] = nil
+                                    end
                                 end
                             end
                             if M28Team.tTeamData[iTeam][M28Team.refiPausedUnitCount] <= 0 or OnlyUnfundedMexUpgradesPaused(iTeam) then
@@ -3736,6 +4051,10 @@ function ManageEnergyStalls(iTeam)
 
 end
 
+-- @intent Return `aiBrain`'s total energy storage capacity (`Stored / Ratio` when `Ratio > 0`, otherwise recalculating or using cached `refiMaxEnergyStorage` with 4000 fallback so result is never nil and >= 0).
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param bDetailedUpdate : Bool?
 function GetEnergyStorageMaximum(aiBrain, bDetailedUpdate)
     --bDetailedUpdate - called periodically (but not by the every tick team resource sharer)
     local iRatio = aiBrain:GetEconomyStoredRatio('ENERGY')
@@ -3743,27 +4062,38 @@ function GetEnergyStorageMaximum(aiBrain, bDetailedUpdate)
         aiBrain[refiMaxEnergyStorage] = aiBrain:GetEconomyStored('ENERGY') / iRatio
         return aiBrain[refiMaxEnergyStorage]
     else
-        if bDetailedUpdate then
+        if bDetailedUpdate or not(aiBrain[refiMaxEnergyStorage]) then
             aiBrain[refiMaxEnergyStorage] = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEnergyStorage) * M28Building.iEnergyStorageExpectedCapacity + aiBrain:GetCurrentUnits(categories.COMMAND) * 3900 + 100 + aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryQuantumOptics) * 10000
         end
-        return aiBrain[refiMaxEnergyStorage]
+        return aiBrain[refiMaxEnergyStorage] or 4000
     end
 end
 
+-- @intent Return `aiBrain`'s total mass storage capacity (`Stored / Ratio` when `Ratio > 0`, otherwise recalculating or using cached `refiMaxMassStorage` with 800 fallback so result is never nil and >= 0).
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param bDetailedUpdate : Bool?
 function GetMassStorageMaximum(aiBrain, bDetailedUpdate)
     local iRatio = aiBrain:GetEconomyStoredRatio('MASS')
     if iRatio > 0 then
         aiBrain[refiMaxMassStorage] = aiBrain:GetEconomyStored('MASS') / iRatio
         return aiBrain[refiMaxMassStorage]
     else
-        if bDetailedUpdate then
+        if bDetailedUpdate or not(aiBrain[refiMaxMassStorage]) then
             aiBrain[refiMaxMassStorage] = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryMassStorage) * 500 + aiBrain:GetCurrentUnits(categories.COMMAND) * 650 + 150
         end
-        return aiBrain[refiMaxMassStorage]
+        return aiBrain[refiMaxMassStorage] or 800
     end
 end
 
 
+-- @intent Transfer positive `iMass` and/or `iEnergy` from `oBrainGiver` to `oBrainReceiver` whenever the giver holds enough stored resources and the receiver has sufficient free storage capacity.
+-- @verify L2
+-- @param oBrainGiver : Brain
+-- @param oBrainReceiver : Brain
+-- @param iMass : Scalar
+-- @param iEnergy : Scalar
+-- @requires iMass >= 0 and iEnergy >= 0
 function GiveResourcesToPlayer(oBrainGiver, oBrainReceiver, iMass, iEnergy)
     local sFunctionRef = 'GiveResourcesToPlayer'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEconomy, sFunctionRef)
@@ -3788,6 +4118,10 @@ function GiveResourcesToPlayer(oBrainGiver, oBrainReceiver, iMass, iEnergy)
 
 end
 
+-- @intent Equalize mass and energy reserves across participating brains on `iTeam` (including human+AI pooling in MOBA mode `M28CombinedArmy == 3` per P4-A6), dividing by participating brain count and capping receipts at 95% storage.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function AllocateTeamEnergyAndMassResources(iTeam)
     --Smoothes out energy storage for M28 brains on the same team, where % storage is <95%
 
@@ -3813,15 +4147,17 @@ function AllocateTeamEnergyAndMassResources(iTeam)
 
         local iTotalEnergyStored = 0
         local iTotalMassStored = 0
+        local iParticipatingBrains = 0
         local bMobaOrNoCombinedArmies = M28Orders.bDontConsiderCombinedArmy or tonumber(ScenarioInfo.Options.M28CombinedArmy or 2) == 3 --if in MOBA mode then want to have human players share resources
 
         for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
             if bMobaOrNoCombinedArmies or oBrain.BrainType == 'AI' then
+                iParticipatingBrains = iParticipatingBrains + 1
                 iTotalEnergyStored = iTotalEnergyStored + oBrain:GetEconomyStored('ENERGY')
                 iTotalMassStored = iTotalMassStored + oBrain:GetEconomyStored('MASS')
             end
         end
-        local iActiveBrainDiv = math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])
+        local iActiveBrainDiv = math.max(1, iParticipatingBrains)
         local iAverageEnergyStored = iTotalEnergyStored / iActiveBrainDiv
         local iAverageMassStored = iTotalMassStored / iActiveBrainDiv
         local iCurEnergySpare, iCurMassSpare
@@ -3923,6 +4259,10 @@ function AllocateTeamEnergyAndMassResources(iTeam)
     end
 end
 
+-- @intent Wait until team `iTeam` reaches T2 or sufficient mass (max 120s), then call `AllocateTeamEnergyAndMassResources` every tick while > 1 active M28 brain remains on the team.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function TeamResourceSharingMonitor(iTeam)
     --Monitors resources for AI in the team and shares resources
     local sFunctionRef = 'TeamResourceSharingMonitor'
@@ -3948,6 +4288,10 @@ function TeamResourceSharingMonitor(iTeam)
     end
 end
 
+-- @intent Prune invalid or dead entries from `M28Team.tTeamData[iTeam][subreftTeamUpgradingMexes]` in reverse index order.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function UpdateTableOfUpgradingMexesForTeam(iTeam)
     if ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil) then
         local tUpgradingMexes = M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]
@@ -3961,6 +4305,10 @@ function UpdateTableOfUpgradingMexesForTeam(iTeam)
     end
 end
 
+-- @intent Throttled to once per second, clear orders on active M28 engineers performing `ReclaimArea` or `ReclaimFriendlyUnit` (preserving `ReclaimPath`/`MexBuildPath`) when team mass is overflowing.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function ManageMassOverflow(iTeam)
     --Stop any engineers that have a reclaim area order
     local sFunctionRef = 'ManageMassOverflow'
@@ -3994,6 +4342,10 @@ function ManageMassOverflow(iTeam)
     end
 end
 
+-- @intent Delayed per-mex upgrade evaluator computing an economy/personality/tech wait interval, re-validating safety, local/adjacent upgrade caps, age threshold, and QUIET tier ordering, then calling `UpgradeUnit` or re-scheduling itself.
+-- @verify L2
+-- @param oMex : Unit
+-- @param iOverrideSecondsToWait : Scalar?
 function ConsiderFutureMexUpgrade(oMex, iOverrideSecondsToWait)
     --Called when we have just constructed a mex - considers upgrading the mex in the future if we have no active upgrades
     local sFunctionRef = 'ConsiderFutureMexUpgrade'
@@ -4226,7 +4578,7 @@ function ConsiderFutureMexUpgrade(oMex, iOverrideSecondsToWait)
 
                     --Are there enough mexes that we want to consider upgrading?
                     if bDebugMessages == true then
-                        LOG(sFunctionRef..': Safe to upgrade, will proceed if enoguh mexes in this zone to support an upgrade, or dealing with a 2 mex plateau, tLZOrWZData[M28Map.subrefLZOrWZMexCount]='..tLZOrWZData[M28Map.subrefLZOrWZMexCount]..'; Plateau mex count='..M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauTotalMexCount]..'; tLZOrWZTeamData[M28Map.refiModDistancePercent]='..tLZOrWZTeamData[M28Map.refiModDistancePercent]..'; Team upgrading mex count='..table.getn(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes] or {})..'; M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass])
+                        LOG(sFunctionRef..': Safe to upgrade, will proceed if enoguh mexes in this zone to support an upgrade, or dealing with a 2 mex plateau, tLZOrWZData[M28Map.subrefLZOrWZMexCount]='..tLZOrWZData[M28Map.subrefLZOrWZMexCount]..'; Plateau mex count='..((iPlateauOrZero > 0 and M28Map.tAllPlateaus[iPlateauOrZero] and M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauTotalMexCount]) or 'water')..'; tLZOrWZTeamData[M28Map.refiModDistancePercent]='..tLZOrWZTeamData[M28Map.refiModDistancePercent]..'; Team upgrading mex count='..table.getn(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes] or {})..'; M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass])
                         if table.getn(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes] or {}) >= 5 then
                             for iUpgradingMex, oUpgradingMex in M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes] do
                                 if M28UnitInfo.IsUnitValid(oUpgradingMex) then
@@ -4253,7 +4605,7 @@ function ConsiderFutureMexUpgrade(oMex, iOverrideSecondsToWait)
                                 (not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) or
                                         ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil) or
                                         (tLZOrWZData[M28Map.subrefLZOrWZMexCount] >= 3 and aiBrain[refiGrossMassBaseIncome] >= 2.5 * iMexTechLevel) or
-                                        ((tLZOrWZData[M28Map.subrefLZOrWZMexCount] >= 4 or tLZOrWZData[M28Map.subrefLZbCoreBase]) and tHigherTierPriorityState.bPrioritise)
+                                        (tLZOrWZData[M28Map.subrefLZOrWZMexCount] >= 4 or tLZOrWZTeamData[M28Map.subrefLZbCoreBase])
                                 ) then
                             -- The cluster gate preserves QUIET rung order and its funded adjacent-rung exception.
                             if ShouldDelayMexUpgradeForQuietTierOrder(oMex, iTeam) then
@@ -4286,6 +4638,10 @@ function ConsiderFutureMexUpgrade(oMex, iOverrideSecondsToWait)
     end
 end
 
+-- @intent Immediately chain-upgrade another eligible mex in the same (or safe adjacent) zone upon completing a mex upgrade `oJustBuilt`, enforcing parenthesized tech/cap/mass-stall gates and QUIET rung ordering, or re-scheduling on delay.
+-- @verify L2
+-- @param oJustBuilt : Unit
+-- @param oOptionalEngineer : Unit?
 function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
     --Idea - if we have just completed a mex upgrade in a zone, then look to immediately start upgrading another mex (since the one we just built should be able to help fund it); this is separate to logic considering future upgrade which is intended for the mex that has just been built to then upgrade to a higher tier after a period of time
     --oOptionalEngineer - if specified then will wait 1 tick to allow active upgrades to refresh
@@ -4357,7 +4713,7 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
                     local bTryingToUpgradeMex = false
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades]='..(tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] or 'nil')..'; tLZOrWZTeamData[M28Map.subrefMexCountByTech][2]='..tLZOrWZTeamData[M28Map.subrefMexCountByTech][2]..'; tLZOrWZData[M28Map.subrefLZOrWZMexCount]='..tLZOrWZData[M28Map.subrefLZOrWZMexCount]) end
                     if iMexTechLevel >= 3 or
-                            (iMexTechLevel > 1 or (tLZOrWZTeamData[M28Map.subrefLZbCoreBase] and tLZOrWZTeamData[M28Map.subrefMexCountByTech][1] >= tLZOrWZData[M28Map.subrefLZOrWZMexCount] and tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] <= 1) and (tLZOrWZData[M28Map.subrefLZOrWZMexCount] > 1 or tLZOrWZTeamData[M28Map.subrefLZbCoreBase]) and
+                            ((iMexTechLevel > 1 or (tLZOrWZTeamData[M28Map.subrefLZbCoreBase] and tLZOrWZTeamData[M28Map.subrefMexCountByTech][1] >= tLZOrWZData[M28Map.subrefLZOrWZMexCount] and tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] <= 1)) and (tLZOrWZData[M28Map.subrefLZOrWZMexCount] > 1 or tLZOrWZTeamData[M28Map.subrefLZbCoreBase]) and
                                     ((M28Map.iMapSize >= 1000 and tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] < iLocalActiveMexUpgradeCap) or tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] < tLZOrWZData[M28Map.subrefLZOrWZMexCount] * 0.3 or ((EntityCategoryContains(M28UnitInfo.refCategoryT3Mex, oJustBuilt.UnitId) or (not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) and tLZOrWZTeamData[M28Map.subrefMexCountByTech][1] > 0 and iMexesOnMap <= 20 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])))
                                             and (tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] < math.max(iLocalActiveMexUpgradeCap - 1, tLZOrWZTeamData[M28Map.subrefMexCountByTech][2] * 0.5 + tLZOrWZData[M28Map.subrefLZOrWZMexCount] * 0.15 + tLZOrWZTeamData[M28Map.subrefMexCountByTech][3]) or (tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades] <= iLocalActiveMexUpgradeCap - 1 and M28Map.iMapSize >= 1000)))) then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking mex completion chain gate, iMexTechLevel='..iMexTechLevel..'; Active mex upgrades='..tLZOrWZTeamData[M28Map.subrefiActiveMexUpgrades]..'; LZ Mex count='..tLZOrWZData[M28Map.subrefLZOrWZMexCount]..'; Gross mass income='..aiBrain[refiGrossMassBaseIncome]) end
@@ -4493,6 +4849,13 @@ function ConsiderUpgradingMexDueToCompletion(oJustBuilt, oOptionalEngineer)
     end
 end
 
+-- @intent Return true if upgrading PGen `oUnit` should be deferred due to lack of power demand, insufficient mass reserves, high-tech power holdoff, or sub-T3 ground/frontline pressure.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param iTeam : Int
+-- @param tLZOrWZData : Table
+-- @param tLZOrWZTeamData : Table
+-- @requires iTeam >= 1
 local function ShouldDelayPowerPgenUpgrade(oUnit, iTeam, tLZOrWZData, tLZOrWZTeamData)
     local aiBrain = oUnit:GetAIBrain()
     local iActiveBrains = math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or 1)
@@ -4522,6 +4885,10 @@ local function ShouldDelayPowerPgenUpgrade(oUnit, iTeam, tLZOrWZData, tLZOrWZTea
     return false
 end
 
+-- @intent Wait `iOverrideSecondsToWait` (default 0) and upgrade upgradeable PGen `oUnit` once mass, safety, power-demand, and non-T1-spam conditions hold (marking `refbTriedUpgrading`), otherwise re-schedule in 10s.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param iOverrideSecondsToWait : Scalar?
 function ConsiderPowerPgenUpgrade(oUnit, iOverrideSecondsToWait)
     --Called when we have just constructed a t3 pgen that is capable of being upgraded - tries to upgrade immediately unless are stalling mass
     local sFunctionRef = 'ConsiderPowerPgenUpgrade'
@@ -4564,6 +4931,10 @@ function ConsiderPowerPgenUpgrade(oUnit, iOverrideSecondsToWait)
     end
 end
 
+-- @intent Sum unique `refiEnergyUnpauseDemand` across valid paused units on `iTeam` excluding `iExcludedCategory` so energy budgets reserve capacity to resume paused work.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function GetPausedEnergyDemand(iTeam, iExcludedCategory)
     -- Energy saved by pausing is still needed to resume the suspended work.
     -- Mass-only pauses have no energy reservation; repeated entries count once.
@@ -4582,11 +4953,16 @@ function GetPausedEnergyDemand(iTeam, iExcludedCategory)
     return iEnergy
 end
 
+-- @intent Sum per-tick uncommitted energy maintenance and construction demand across all incomplete, upgrading, paused, and engineer-queued mass fabs on `iTeam` (excluding `oExcludedUnit`).
+-- @verify L2
+-- @param iTeam : Int
+-- @param oExcludedUnit : Unit?
+-- @requires iTeam >= 1
 function GetCommittedMassFabEnergy(iTeam, oExcludedUnit)
     local iEnergy = 0
     local tQueuedBuilders = {}
     for _, aiBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] or {} do
-        for _, oFab in aiBrain:GetListOfUnits(M28UnitInfo.refCategoryMassFab, false, true) do
+        for _, oFab in aiBrain:GetListOfUnits(M28UnitInfo.refCategoryMassFab, false, false) do
             if M28UnitInfo.IsUnitValid(oFab) and oFab ~= oExcludedUnit then
                 local oBP = oFab:GetBlueprint()
                 local iMaintenance = (oBP.Economy.MaintenanceConsumptionPerSecondEnergy or 0)
@@ -4628,6 +5004,12 @@ function GetCommittedMassFabEnergy(iTeam, oExcludedUnit)
     return iEnergy
 end
 
+-- @intent Return true iff team `iTeam` is not energy-stalling/low-power and net energy minus `GetCommittedMassFabEnergy` and incremental maintenance+construction drain of `sBlueprint` still leaves the required energy reserve.
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param sBlueprint : String?
+-- @param iBuildPower : Scalar?
+-- @param oUpgradeUnit : Unit?
 function CanFundMassFab(aiBrain, sBlueprint, iBuildPower, oUpgradeUnit)
     local tTeam = aiBrain and M28Team.tTeamData[aiBrain.M28Team]
     local oBP = sBlueprint and __blueprints[sBlueprint]
@@ -4643,6 +5025,10 @@ function CanFundMassFab(aiBrain, sBlueprint, iBuildPower, oUpgradeUnit)
         - (iMaintenance + iConstruction) * 0.1 >= iReserve
 end
 
+-- @intent Wait `iOverrideSecondsToWait` (default 0) and upgrade mass fab `oUnit` when energy is healthy, unit is safe, and zone is not in T1 spam mode; otherwise retry in 10s.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param iOverrideSecondsToWait : Scalar?
 function ConsiderMassFabUpgrade(oUnit, iOverrideSecondsToWait)
     --Called when we have just constructed a t3 mass fab that is capable of being upgraded - tries to upgrade immediately unless are stalling energy
     local sFunctionRef = 'ConsiderMassFabUpgrade'
@@ -4683,6 +5069,9 @@ function ConsiderMassFabUpgrade(oUnit, iOverrideSecondsToWait)
     end
 end
 
+-- @intent On completing a T2+ PGen or experimental in a safe core/near-base zone with 0 active mex upgrades, pick the midpoint-closest T1 (fallback T2) mex in that zone and start `UpgradeUnit`.
+-- @verify L2
+-- @param oPGen : Unit
 function JustBuiltT2PlusPowerOrExperimentalInZone(oPGen)
     --If we dont have an activem ex upgrade in the zone then will try and upgrade a mex, assuming it is safe
     local sFunctionRef = 'JustBuiltT2PlusPowerOrExperimentalInZone'
@@ -4699,6 +5088,9 @@ function JustBuiltT2PlusPowerOrExperimentalInZone(oPGen)
                         local oMexToUpgrade
                         local iCurDist
                         local iClosestDist = 10000
+                        -- @intent Scan `tUnitsToConsider` for the valid mex closest to `tLZOrWZData[subrefMidpoint]`, updating enclosing `iClosestDist` and `oMexToUpgrade`.
+                        -- @verify L2
+                        -- @param tUnitsToConsider : Table?
                         local function ConsiderUnits(tUnitsToConsider)
                             if M28Utilities.IsTableEmpty(tUnitsToConsider) == false then
                                 for iUnit, oUnit in tUnitsToConsider do
@@ -4725,6 +5117,9 @@ function JustBuiltT2PlusPowerOrExperimentalInZone(oPGen)
     end
 end
 
+-- @intent When self-destructing a T2/T3 engineer `oUnit`, prefer substituting the lowest-priority non-reclaiming T1/T2 engineer in the same zone (preserving faction access if factories/T3 engis exist); returns `oUnit` or the replacement.
+-- @verify L2
+-- @param oUnit : Unit
 function GetBestEngiToKill(oUnit)
     --If we are planning on killing oUnit, and it is T3, and we have T1 or T2 engis in the esame area, then consider switching to killing the T1/T2 unit instead
     --returns either oUnit, or the replacement engineer
@@ -4780,6 +5175,9 @@ function GetBestEngiToKill(oUnit)
     return oUnit
 end
 
+-- @intent Immediately invoke `UpgradeUnit` on a newly constructed Land/Air/Naval HQ `oFactory` whose tech level is below 3 and strictly below `aiBrain`'s highest HQ tech of that layer.
+-- @verify L2
+-- @param oFactory : Unit
 function ConsiderImmediateUpgradeOfFactory(oFactory)
     local sFunctionRef = 'ConsiderImmediateUpgradeOfFactory'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelEconomy, sFunctionRef)
@@ -4806,7 +5204,12 @@ function ConsiderImmediateUpgradeOfFactory(oFactory)
     end
 end
 
+-- @intent On completing a non-T1 mex during a mass/energy stall, unpause the 1 (or 2 if maxed during mass stall) valid paused upgrading mexes with highest `GetWorkProgress()` that satisfy `CanFundMexUpgradeEnergy`.
+-- @verify L2
+-- @param oJustBuilt : Unit?
+-- @param bBuiltMexCanUpgrade : Bool?
 function UnpausePausedMexFollowingUpgrade(oJustBuilt, bBuiltMexCanUpgrade)
+    if not(M28UnitInfo.IsUnitValid(oJustBuilt)) then return end
     local iTeam = oJustBuilt:GetAIBrain().M28Team
     if not(EntityCategoryContains(categories.TECH1, oJustBuilt.UnitId)) and (M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass] or M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) then
         if ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) ~= nil) then
@@ -4815,12 +5218,15 @@ function UnpausePausedMexFollowingUpgrade(oJustBuilt, bBuiltMexCanUpgrade)
             local iClosestToCompletion, oMexToUnpause, iCurProgress
             while iMexToUnpause > 0 do
                 iClosestToCompletion = -1
+                oMexToUnpause = nil
                 iMexToUnpause = iMexToUnpause - 1
                 for iMex, oMex in M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes] do
-                    iCurProgress = oMex:GetWorkProgress()
-                    if iCurProgress > iClosestToCompletion and oMex[M28UnitInfo.refbPaused] then
-                        iClosestToCompletion = iCurProgress
-                        oMexToUnpause = oMex
+                    if M28UnitInfo.IsUnitValid(oMex) and oMex[M28UnitInfo.refbPaused] and CanFundMexUpgradeEnergy(iTeam, oMex) then
+                        iCurProgress = oMex:GetWorkProgress()
+                        if iCurProgress > iClosestToCompletion then
+                            iClosestToCompletion = iCurProgress
+                            oMexToUnpause = oMex
+                        end
                     end
                 end
                 if oMexToUnpause then
@@ -4833,6 +5239,12 @@ function UnpausePausedMexFollowingUpgrade(oJustBuilt, bBuiltMexCanUpgrade)
         end
     end
 end
+-- @intent Hold `refbJustBuiltLotsOfPower` active for 6..`iMaxTimeToWait` seconds while energy net/storage remains elevated, clearing the flag only if this monitor still owns `refiTimeEndingActiveCheckOfLotsOfPower`.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iMaxTimeToWait : Scalar
+-- @param iEnergyGenPerTick : Scalar
+-- @requires iTeam >= 1 and iMaxTimeToWait >= 0 and iEnergyGenPerTick >= 0
 function JustBuiltSignificantPowerMonitor(iTeam, iMaxTimeToWait, iEnergyGenPerTick)
     --Called if we have built first 1-2 T2-T3 pgen on the team and want to wait more than standard 6s before resetting
     local iTimeToStopMonitoring = GetGameTimeSeconds() + iMaxTimeToWait
@@ -4854,7 +5266,9 @@ function JustBuiltSignificantPowerMonitor(iTeam, iMaxTimeToWait, iEnergyGenPerTi
             iTimeWaited = iTimeWaited + 1
             if iTimeWaited >= iMaxTimeToWait then break end
         end
-        M28Team.tTeamData[iTeam][M28Team.refbJustBuiltLotsOfPower] = false
-        M28Team.tTeamData[iTeam][M28Team.refiTimeEndingActiveCheckOfLotsOfPower] = nil
+        if M28Team.tTeamData[iTeam][M28Team.refiTimeEndingActiveCheckOfLotsOfPower] == iTimeToStopMonitoring then
+            M28Team.tTeamData[iTeam][M28Team.refbJustBuiltLotsOfPower] = false
+            M28Team.tTeamData[iTeam][M28Team.refiTimeEndingActiveCheckOfLotsOfPower] = nil
+        end
     end
 end

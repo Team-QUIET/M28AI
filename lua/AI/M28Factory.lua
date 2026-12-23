@@ -24,6 +24,7 @@ local M28Config = import('/mods/M28AI/lua/M28Config.lua')
 M28EcoFactoryGuards = import('/mods/M28AI/lua/AI/guards/eco_factory_guards.lua')
 
 _m28Cat = false
+-- @intent Lazily build and return the module-level precomposed unit category lookup table for M28Factory; caches it into _m28Cat once M28UnitInfo.bRefCategoriesFinalized is true, or returns nil if global categories is unavailable.
 function _m28InitCat()
     if not(categories) then return nil end
     local t = {
@@ -263,6 +264,10 @@ local iCombatEnergyShare = 0.55
 local iWaterMapLandShareFactor = 0.25 -- without a land route to the enemy base, land keeps a quarter of its share
 
 -- Without a land route to the enemy base, the rest of land's share moves: half to workers, half from land to naval combat.
+-- @intent Compute the mass-share shift moved out of land combat on non-campaign water maps without a land path to the enemy base (half of unused land mass share, or 0 otherwise).
+-- @verify L2
+-- @param aiBrain : Object
+-- @ensures result >= 0 and result <= 0.35
 local function GetWaterMapShareShift(aiBrain)
     if aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] == false and not(M28Map.bIsCampaignMap) then
         return iLandMassShare * (1 - iWaterMapLandShareFactor) * 0.5
@@ -275,6 +280,10 @@ local tFactoryEcoStateCacheByTeam = {}
 -- Module-level helper functions (assigned below; kept non-local to stay well
 -- under LuaPlus 5.0's 32-upvalue limit in GetBlueprintToBuildForLandFactory).
 
+-- @intent Compute and per-tick cache the team's factory economy state table (low mass/power, mass/energy stall with overflow bypass at >=70% mass and >=35% energy, hard pause via M28EcoFactoryGuards.EvalFactoryPaused, and queue-limit flag).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int?
 local function GetFactoryEcoState(aiBrain, iTeam)
     iTeam = iTeam or aiBrain.M28Team
     local iCacheTime = math.floor(GetGameTimeSeconds() * 10)
@@ -310,14 +319,30 @@ local function GetFactoryEcoState(aiBrain, iTeam)
     return tFactoryEco
 end
 
+-- @intent Return true iff factory economy state is nil or not hard-paused for high-tech production.
+-- @verify L2
+-- @param tFactoryEco : Table?
+-- @ensures (tFactoryEco == nil) => result
 local function FactoryEcoAllowsHighTechProduction(tFactoryEco)
     return not(tFactoryEco and tFactoryEco.bProductionPaused)
 end
 
+-- @intent Return true iff factory economy state is nil or not hard-paused for optional production.
+-- @verify L2
+-- @param tFactoryEco : Table?
+-- @ensures (tFactoryEco == nil) => result
 function FactoryEcoAllowsOptionalProduction(tFactoryEco)
     return not(tFactoryEco and tFactoryEco.bProductionPaused)
 end
 
+-- @intent Return true when an air factory should enter low-power/low-mass recovery mode instead of normal air spending, returning false if tFactoryEco is nil.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param tFactoryEco : Table?
+-- @param iFactoryTechLevel : Int
+-- @param iTeam : Int
+-- @param iAirSubteam : Int
+-- @ensures (tFactoryEco == nil) => not result
 local function FactoryEcoWantsAirRecoveryMode(aiBrain, tFactoryEco, iFactoryTechLevel, iTeam, iAirSubteam)
     if not(tFactoryEco) then
         return false
@@ -332,6 +357,10 @@ local function FactoryEcoWantsAirRecoveryMode(aiBrain, tFactoryEco, iFactoryTech
     return false
 end
 
+-- @intent If aiBrain is a hostile campaign AI before ScenarioInfo.Options.CmpAIDelay, yield via WaitSeconds for the remaining delay and return true; otherwise return false without yielding.
+-- @verify L2
+-- @param aiBrain : Object?
+-- @ensures (aiBrain == nil) => not result
 local function WaitForFactoryCampaignDelayIfNeeded(aiBrain)
     if not(aiBrain and aiBrain.HostileCampaignAI) then
         return false
@@ -345,10 +374,16 @@ local function WaitForFactoryCampaignDelayIfNeeded(aiBrain)
     return false
 end
 
+-- @intent Return true iff oFactory is a valid unit with positive work progress or in the Building or Busy engine state.
+-- @verify L2
+-- @param oFactory : Object?
 local function IsFactoryActivelyBuilding(oFactory)
     return M28UnitInfo.IsUnitValid(oFactory) and ((oFactory:GetWorkProgress() or 0) > 0 or oFactory:IsUnitState('Building') or oFactory:IsUnitState('Busy'))
 end
 
+-- @intent Map a support/specialist unit blueprint ID to the category that should be temporarily blacklisted during a single factory queue-plan fill pass, or return nil for core combat units.
+-- @verify L2
+-- @param sBlueprint : String?
 local function GetFactoryBuildPlanBlacklistCategory(sBlueprint)
     if not(sBlueprint) then
         return nil
@@ -384,16 +419,26 @@ local function GetFactoryBuildPlanBlacklistCategory(sBlueprint)
     return nil
 end
 
+-- @intent Return truthy iff sBlueprint is non-nil and falls into a temporary build-plan support blacklist category.
+-- @verify L2
+-- @param sBlueprint : String?
 local function IsFactoryBuildPlanSupportBlueprint(sBlueprint)
     return sBlueprint and (GetFactoryBuildPlanBlacklistCategory(sBlueprint) ~= nil)
 end
 
+-- @intent Return truthy iff sBlueprint is a repeatable non-support, non-SACU/experimental/factory combat unit blueprint suitable for queue refill repetition.
+-- @verify L2
+-- @param sBlueprint : String?
 local function CanRepeatFactoryQueueCombatBlueprint(sBlueprint)
     return sBlueprint
             and not(EntityCategoryContains((_m28Cat and _m28Cat[1] or _m28InitCat and _m28InitCat()[1] or (categories.SUBCOMMANDER + categories.EXPERIMENTAL + M28UnitInfo.refCategoryFactory)), sBlueprint))
             and not(IsFactoryBuildPlanSupportBlueprint(sBlueprint))
 end
 
+-- @intent Return true before 210s for repeatable combat blueprints to avoid premature queue lock-in, exempting air-factory AirAA/bombers and land-pathable T1 land direct-fire tanks.
+-- @verify L2
+-- @param sBlueprint : String?
+-- @param oFactory : Object?
 local function IsCombatQueueRefillSuppressed(sBlueprint, oFactory)
     if sBlueprint and oFactory and EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oFactory.UnitId)
             and EntityCategoryContains((_m28Cat and _m28Cat[2] or _m28InitCat and _m28InitCat()[2] or (M28UnitInfo.refCategoryAirAA + M28UnitInfo.refCategoryBomber)), sBlueprint) then
@@ -407,6 +452,10 @@ local function IsCombatQueueRefillSuppressed(sBlueprint, oFactory)
     return GetGameTimeSeconds() < 210 and CanRepeatFactoryQueueCombatBlueprint(sBlueprint)
 end
 
+-- @intent Select the most recent repeatable combat blueprint from tBuildPlan or oFactory's last ordered/built blueprint when a live factory decision returns nil, or return nil if none qualifies.
+-- @verify L2
+-- @param oFactory : Object
+-- @param tBuildPlan : Table?
 local function GetFactoryBuildPlanRepeatFallbackBlueprint(oFactory, tBuildPlan)
     if M28Utilities.IsTableEmpty(tBuildPlan) == false then
         for iEntry = table.getn(tBuildPlan), 1, -1 do
@@ -424,6 +473,9 @@ local function GetFactoryBuildPlanRepeatFallbackBlueprint(oFactory, tBuildPlan)
     return nil
 end
 
+-- @intent Return the combined indirect-fire and MML unit category, optionally intersected with iFactoryTechLevel's tech category.
+-- @verify L2
+-- @param iFactoryTechLevel : Int?
 local function GetFactoryIndirectBuildCategory(iFactoryTechLevel)
     local iIndirectCategory = (_m28Cat and _m28Cat[5] or _m28InitCat and _m28InitCat()[5] or (M28UnitInfo.refCategoryIndirect + M28UnitInfo.refCategoryMML))
     if iFactoryTechLevel then
@@ -432,6 +484,10 @@ local function GetFactoryIndirectBuildCategory(iFactoryTechLevel)
     return iIndirectCategory
 end
 
+-- @intent Return the team-wide live-plus-pending land scout cap: 26 on >=768 maps or >=3 active M28 brains, otherwise 12.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int?
 local function GetTeamLandScoutCap(aiBrain, iTeam)
     iTeam = iTeam or aiBrain.M28Team
     local iCap = 12
@@ -441,6 +497,10 @@ local function GetTeamLandScoutCap(aiBrain, iTeam)
     return iCap
 end
 
+-- @intent Return total land scout coverage for a land zone (constructed + under construction + traveling + spare scouts), or 0 when tLZTeamData is nil.
+-- @verify L2
+-- @param tLZTeamData : Table?
+-- @ensures (tLZTeamData == nil) => (result == 0)
 local function GetLandScoutCoverageForZone(tLZTeamData)
     if not(tLZTeamData) then
         return 0
@@ -455,6 +515,9 @@ local function GetLandScoutCoverageForZone(tLZTeamData)
             + (tLZTeamData[M28Map.refiSpareLandScouts] or 0)
 end
 
+-- @intent Query the engine's live GetNumBuildOrders count for oFactory filtered by iCategoryWanted (defaulting to ALLUNITS), or return nil if the factory is invalid or lacks GetNumBuildOrders.
+-- @verify L2
+-- @param oFactory : Object?
 local function GetFactoryActualBuildOrderCount(oFactory, iCategoryWanted)
     if not(M28UnitInfo.IsUnitValid(oFactory)) or not(oFactory.GetNumBuildOrders) then
         return nil
@@ -463,6 +526,10 @@ local function GetFactoryActualBuildOrderCount(oFactory, iCategoryWanted)
     return oFactory:GetNumBuildOrders(iCategoryWanted or categories.ALLUNITS)
 end
 
+-- @intent Return the max of planned/recorded and engine-queued pending build orders matching iCategoryWanted for oFactory, or 0 when oFactory is nil.
+-- @verify L2
+-- @param oFactory : Object?
+-- @ensures (oFactory == nil) => (result == 0)
 local function GetFactoryPendingBuildCountByCategory(oFactory, iCategoryWanted)
     if not(oFactory) then
         return 0
@@ -496,8 +563,11 @@ local function GetFactoryPendingBuildCountByCategory(oFactory, iCategoryWanted)
     return math.max(iRecordedPendingBuilds, iActualPendingBuilds)
 end
 
+-- @intent Classify a T1.5/T2.5/T3.5 intermediate land blueprint into (specialCategory, regularSameTechDFCategory), returning nil if not intermediate or if M28PrioritiseBPs == 2.
+-- @verify L2
+-- @param sBlueprint : String?
 local function GetIntermediateLandUnitCategories(sBlueprint)
-    if not(sBlueprint) or ScenarioInfo.Options.M28PrioritiseBPs == 2 then return nil end
+    if not(sBlueprint) or tonumber(ScenarioInfo.Options.M28PrioritiseBPs) == 2 then return nil end
     local iSpecialCategory, iTech
     if EntityCategoryContains(M28UnitInfo.refCategoryT15Units, sBlueprint) then
         iSpecialCategory, iTech = M28UnitInfo.refCategoryT15Units, 1
@@ -512,8 +582,14 @@ local function GetIntermediateLandUnitCategories(sBlueprint)
     return iSpecialCategory, iRegularCategory
 end
 
+-- @intent Compute the remaining non-negative build allowance and regular fallback category for LABs (capped at 2 lifetime+pending) or protector bots (25% mass share after >=4 regular units), returning nil for non-specialists.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String?
+-- @param bIssuedOnly : Bool?
+-- @param bReplaceQueue : Bool?
 local function GetLandSpecialistBuildAllowance(oFactory, sBlueprint, bIssuedOnly, bReplaceQueue)
-    if not(sBlueprint) or ScenarioInfo.Options.M28PrioritiseBPs == 2 then return nil end
+    if not(sBlueprint) or tonumber(ScenarioInfo.Options.M28PrioritiseBPs) == 2 then return nil end
     local bLAB = EntityCategoryContains(M28UnitInfo.refCategoryLightAttackBot, sBlueprint)
     if not(bLAB or EntityCategoryContains(M28UnitInfo.refCategoryProtectorBot, sBlueprint)) then return nil end
     local aiBrain = oFactory:GetAIBrain()
@@ -552,6 +628,7 @@ local function GetLandSpecialistBuildAllowance(oFactory, sBlueprint, bIssuedOnly
     return math.max(0, iAllowance - iPending), iRegularCategory
 end
 
+-- @intent Return the category of ordinary T3 direct-fire land combat units excluding skirmishers, protectors, absolvers, mobile shields/stealth, indirect/silo, engineers, commanders, and experimentals.
 local function GetOrdinaryT3LandCategory()
     return (_m28Cat and _m28Cat[6] or _m28InitCat and _m28InitCat()[6] or (M28UnitInfo.refCategoryMobileDFLand * categories.TECH3 - M28UnitInfo.refCategorySkirmisher
         - M28UnitInfo.refCategoryProtectorBot - M28UnitInfo.refCategoryAbsolver
@@ -559,6 +636,9 @@ local function GetOrdinaryT3LandCategory()
         - categories.INDIRECTFIRE - categories.SILO - categories.ENGINEER - categories.COMMAND - categories.EXPERIMENTAL))
 end
 
+-- @intent Compute and monotonically persist aiBrain.M28T3LandHeavyShare from 0.35 up to 0.5/0.75/1.0 as completed ordinary T3 land builds (8/16/24) or elapsed T3 production time (120/240/360s) matures.
+-- @verify L2
+-- @param aiBrain : Object
 local function GetT3LandHeavyShare(aiBrain)
     local iShare = aiBrain.M28T3LandHeavyShare or 0.35
     if iShare == 1 then return iShare end
@@ -574,6 +654,12 @@ local function GetT3LandHeavyShare(aiBrain)
     return iShare
 end
 
+-- @intent Return (eligibleHeavyT3Category, lexicographicallyFirstBlueprint) that oFactory can build to replace a light ordinary T3 land blueprint while preserving amphibious/hover mobility and optional funding admission.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sBlueprint : String?
+-- @param bRequireFunding : Bool?
 local function GetHeavyLandReplacementCategory(aiBrain, oFactory, sBlueprint, bRequireFunding)
     if not(sBlueprint)
             or not(EntityCategoryContains(GetOrdinaryT3LandCategory() - M28UnitInfo.refCategoryT35Units, sBlueprint)) then return nil end
@@ -595,6 +681,12 @@ local function GetHeavyLandReplacementCategory(aiBrain, oFactory, sBlueprint, bR
     return iEligibleCategory, sBudgetBlueprint
 end
 
+-- @intent Return true iff sBlueprint is a light ordinary T3 land unit, T3 heavy maturity has reached 1.0, and oFactory has at least one eligible heavy T3 replacement.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sBlueprint : String?
+-- @ensures (sBlueprint == nil) => not result
 local function IsObsoleteLightT3LandBlueprint(aiBrain, oFactory, sBlueprint)
     if not(sBlueprint) or not(EntityCategoryContains(GetOrdinaryT3LandCategory() - M28UnitInfo.refCategoryT35Units, sBlueprint))
             or GetT3LandHeavyShare(aiBrain) < 1 then return false end
@@ -603,6 +695,12 @@ local function IsObsoleteLightT3LandBlueprint(aiBrain, oFactory, sBlueprint)
     return GetHeavyLandReplacementCategory(aiBrain, oFactory, sBlueprint, false) ~= nil
 end
 
+-- @intent Compute the remaining build allowance (and regular fallback category, plus optional T3 mass budget) for specialist or T1.5/T2.5/T3.5 intermediate land units; returns 1e9 at mature T3 heavy share == 1.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String?
+-- @param bIssuedOnly : Bool?
+-- @param bReplaceQueue : Bool?
 function GetIntermediateLandBuildAllowance(oFactory, sBlueprint, bIssuedOnly, bReplaceQueue)
     local iSupportAllowance, iSupportRegularCategory = GetLandSpecialistBuildAllowance(oFactory, sBlueprint, bIssuedOnly, bReplaceQueue)
     if iSupportAllowance then return iSupportAllowance, iSupportRegularCategory end
@@ -656,8 +754,13 @@ function GetIntermediateLandBuildAllowance(oFactory, sBlueprint, bIssuedOnly, bR
     return math.max(0, math.floor(iRegular / 5) - iSpecial - iPending), iRegularCategory
 end
 
+-- @intent Enforce intermediate/specialist land unit quotas by downgrading over-quota picks to regular units and promoting ordinary light T3 units to eligible heavy T3 replacements (retiring obsolete lights when mature).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sBlueprint : String?
 local function AdjustIntermediateLandBlueprint(aiBrain, oFactory, sBlueprint)
-    if not(sBlueprint) or (ScenarioInfo.Options.M28PrioritiseBPs == 2 and not(IsObsoleteLightT3LandBlueprint(aiBrain, oFactory, sBlueprint))) then return sBlueprint end
+    if not(sBlueprint) or (tonumber(ScenarioInfo.Options.M28PrioritiseBPs) == 2 and not(IsObsoleteLightT3LandBlueprint(aiBrain, oFactory, sBlueprint))) then return sBlueprint end
     local iAllowance, iRegularCategory = GetIntermediateLandBuildAllowance(oFactory, sBlueprint)
     if iAllowance and iAllowance < 1 then
         local sFallback = GetBlueprintThatCanBuildOfCategory(aiBrain, iRegularCategory, oFactory)
@@ -700,6 +803,9 @@ local function AdjustIntermediateLandBlueprint(aiBrain, oFactory, sBlueprint)
     return sBlueprint
 end
 
+-- @intent Evaluate whether the air subteam has an urgent AirAA interception deficit (FarBehindOnAir, EnemyAirAAAdvantage, or EnemyAirToGroundThreat) below the proactive fighter target, returning (reason, threat metrics, flags).
+-- @verify L2
+-- @param aiBrain : Object
 local function GetAirQueuePriorityState(aiBrain)
     local tAirSubteamData = M28Team.tAirSubteamData[aiBrain.M28AirSubteam]
     local tTeamData = M28Team.tTeamData[aiBrain.M28Team]
@@ -725,6 +831,9 @@ local function GetAirQueuePriorityState(aiBrain)
     return sPriorityReason, iOurAirAAThreat, iEnemyAirAAThreat, iEnemyAirToGroundThreat, bHaveAirControl, bFarBehindOnAir
 end
 
+-- @intent Return oFactory's lifetime completed plus live pending (including in-progress focus unit) air combat build count for iCategory.
+-- @verify L2
+-- @param oFactory : Object
 local function GetFactoryAirCombatProductionCount(oFactory, iCategory)
     local iPending = GetFactoryPendingBuildCountByCategory(oFactory, iCategory)
     local oFocus = oFactory:GetFocusUnit()
@@ -734,6 +843,9 @@ local function GetFactoryAirCombatProductionCount(oFactory, iCategory)
     return M28Conditions.GetFactoryLifetimeCount(oFactory, iCategory) + iPending
 end
 
+-- @intent Return iBomberCategory when oFactory's completed+pending bomber ratio is below the air-control-scaled target share (20% contested, 40%-65% with air control) and at least one fighter exists; otherwise nil.
+-- @verify L2
+-- @param oFactory : Object
 local function GetFactoryAttackAirMixCategories(oFactory, iBomberCategory)
     local iBombers = GetFactoryAirCombatProductionCount(oFactory, M28UnitInfo.refCategoryBomber)
     local iFighters = GetFactoryAirCombatProductionCount(oFactory, (_m28Cat and _m28Cat[9] or _m28InitCat and _m28InitCat()[9] or (M28UnitInfo.refCategoryAirAA - M28UnitInfo.refCategoryBomber - M28UnitInfo.refCategoryGunship)))
@@ -751,6 +863,10 @@ local function GetFactoryAttackAirMixCategories(oFactory, iBomberCategory)
     return iBomberCategory
 end
 
+-- @intent Return the per-factory live queue cap for attack-air blueprints: 1 under urgent AirAA priority, 2 without air control, or 4 with air control.
+-- @verify L2
+-- @param oFactory : Object
+-- @ensures result >= 1 and result <= 4
 local function GetFactoryAttackAirQueueCap(oFactory)
     local tAirSubteamData = M28Team.tAirSubteamData[oFactory:GetAIBrain().M28AirSubteam]
     if GetAirQueuePriorityState(oFactory:GetAIBrain()) then
@@ -761,6 +877,10 @@ local function GetFactoryAttackAirQueueCap(oFactory)
     return 4
 end
 
+-- @intent Return the per-factory live queue cap for AirAA blueprints: 8 when far behind on air, 6 without air control, or 4 with air control.
+-- @verify L2
+-- @param oFactory : Object
+-- @ensures result >= 4 and result <= 8
 local function GetFactoryAirAAQueueCap(oFactory)
     local tAirSubteamData = M28Team.tAirSubteamData[oFactory:GetAIBrain().M28AirSubteam]
     if tAirSubteamData[M28Team.refbFarBehindOnAir] then
@@ -771,6 +891,9 @@ local function GetFactoryAirAAQueueCap(oFactory)
     return 4
 end
 
+-- @intent Map a blueprint ID to the live queue-cap bucket category (T3 sniper, T2 Aeon sniper, T3 mobile arti, attack-air, AirAA, or support blacklist category), or nil if uncapped.
+-- @verify L2
+-- @param sBlueprint : String?
 local function GetFactoryLiveQueueCapCategory(sBlueprint)
     if not(sBlueprint) then
         return nil
@@ -794,6 +917,10 @@ local function GetFactoryLiveQueueCapCategory(sBlueprint)
     return nil
 end
 
+-- @intent Compute the per-factory MAA queue cap (1..12) and local/team air-to-ground and low-tech gunship pressure telemetry table for a land factory.
+-- @verify L2
+-- @param oFactory : Object?
+-- @param iTeam : Int?
 local function GetFactoryMAAQueueState(oFactory, iTeam)
     local iEnemyAirToGroundThreat = 0
     local iLocalAirToGroundThreat = 0
@@ -876,20 +1003,38 @@ local function GetFactoryMAAQueueState(oFactory, iTeam)
     }
 end
 
+-- @intent Return the integer MAA live queue cap computed by GetFactoryMAAQueueState for oFactory and iTeam.
+-- @verify L2
+-- @param oFactory : Object?
+-- @param iTeam : Int?
 local function GetFactoryMAAQueueCap(oFactory, iTeam)
     return GetFactoryMAAQueueState(oFactory, iTeam).iCap
 end
 
+-- @intent Return truthy iff sBlueprint is an MAA blueprint and oFactory's current MAA queue cap exceeds 1.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String?
 local function ShouldAllowRepeatedFactoryPlanMAA(oFactory, sBlueprint)
     return sBlueprint and EntityCategoryContains(M28UnitInfo.refCategoryMAA, sBlueprint) and GetFactoryMAAQueueCap(oFactory) > 1
 end
 
+-- @intent Return how many consecutive MAA entries (clamped to [0, iRemainingPlanDepth]) may be appended to oFactory's build plan without exceeding its MAA queue cap.
+-- @verify L2
+-- @param oFactory : Object
+-- @param iRemainingPlanDepth : Int
+-- @requires iRemainingPlanDepth >= 0
+-- @ensures result >= 0 and result <= iRemainingPlanDepth
 local function GetFactoryMAAQueueRunLength(oFactory, iRemainingPlanDepth)
     local iCap = GetFactoryMAAQueueCap(oFactory)
     local iPendingMAA = GetFactoryPendingBuildCountByCategory(oFactory, M28UnitInfo.refCategoryMAA)
     return math.min(iRemainingPlanDepth, math.max(0, iCap - iPendingMAA))
 end
 
+-- @intent Compute and per-tick cache safe serviceable map-wide and nearby significant mass reclaim discounted by already-committed local/traveling/planned engineer capacity.
+-- @verify L2
+-- @param oFactory : Object?
+-- @param iTeam : Int
 local function GetFactoryReclaimQueueEvidence(oFactory, iTeam)
     local tEvidence = {
         iRawMapReclaim = 0,
@@ -927,6 +1072,11 @@ local function GetFactoryReclaimQueueEvidence(oFactory, iTeam)
     local toNearbyEngineerCapacity = {}
     local toMapFactoryCapacity = {}
     local toNearbyFactoryCapacity = {}
+    -- @intent Nested helper inside GetFactoryReclaimQueueEvidence: deduplicate and return committed engineer capacity contributed by a completed engineer (1) or a factory's pending/planned engineer queue.
+    -- @verify L2
+    -- @param oUnit : Object?
+    -- @param toCapacity : Table
+    -- @param bCountFactoryPlan : Bool
     local function RecordUnit(oUnit, toCapacity, bCountFactoryPlan)
         if not(M28UnitInfo.IsUnitValid(oUnit)) then return 0 end
         if EntityCategoryContains(M28UnitInfo.refCategoryEngineer, oUnit.UnitId) then
@@ -950,6 +1100,10 @@ local function GetFactoryReclaimQueueEvidence(oFactory, iTeam)
         return 0
     end
 
+    -- @intent Nested helper inside GetFactoryReclaimQueueEvidence: accumulate map-wide and optional nearby committed engineer capacity from allied units and traveling engineers in tLZTeamData.
+    -- @verify L2
+    -- @param tLZTeamData : Table
+    -- @param bNearby : Bool
     local function RecordEngineerCapacity(tLZTeamData, bNearby)
         if ((tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil and next(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) ~= nil) then
             for _, oUnit in tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits] do
@@ -970,6 +1124,10 @@ local function GetFactoryReclaimQueueEvidence(oFactory, iTeam)
         end
     end
 
+    -- @intent Nested helper inside GetFactoryReclaimQueueEvidence: return (true, tLZTeamData) iff tLZData is free of dangerous ground/air threats, reclaim-available, and either nearby or within safe friendly reach.
+    -- @verify L2
+    -- @param tLZData : Table?
+    -- @param bNearby : Bool
     local function IsSafeServiceableZone(tLZData, bNearby)
         local tLZTeamData = tLZData and tLZData[M28Map.subrefLZTeamData] and tLZData[M28Map.subrefLZTeamData][iTeam]
         if not(tLZTeamData)
@@ -1006,6 +1164,9 @@ local function GetFactoryReclaimQueueEvidence(oFactory, iTeam)
 end
 
 
+-- @intent Compute the engineer queue cap, stored mass ratio, reclaim evidence, and consecutive reclaim run limit for oFactory based on game time, stored mass, and serviceable reclaim.
+-- @verify L2
+-- @param oFactory : Object?
 local function GetFactoryEngineerQueueState(oFactory)
     local tQueueState = {
         iCap = iFactoryEngineerStandardQueueCap,
@@ -1072,11 +1233,17 @@ local function GetFactoryEngineerQueueState(oFactory)
 end
 
 
+-- @intent Return (iCap, iMassStoredRatio) from GetFactoryEngineerQueueState for oFactory.
+-- @verify L2
+-- @param oFactory : Object?
 local function GetFactoryEngineerQueueCap(oFactory)
     local tQueueState = GetFactoryEngineerQueueState(oFactory)
     return tQueueState.iCap, tQueueState.iMassStoredRatio
 end
 
+-- @intent Return the per-factory live queue cap for a capped unit category (e.g., scouts, engineers, attack-air, AirAA, MAA, shields/stealth, transports), or nil if the category has no fixed cap.
+-- @verify L2
+-- @param oFactory : Object?
 local function GetFactoryLiveQueueCapForCategory(iCategoryWanted, oFactory)
     if not(iCategoryWanted) then
         return nil
@@ -1116,6 +1283,12 @@ local function GetFactoryLiveQueueCapForCategory(iCategoryWanted, oFactory)
     return nil
 end
 
+-- @intent Return how many consecutive engineer entries (bounded by iRemainingPlanDepth, reclaim run limit, and remaining engineer queue cap) to append to oFactory's build plan.
+-- @verify L2
+-- @param oFactory : Object
+-- @param iRemainingPlanDepth : Int
+-- @requires iRemainingPlanDepth >= 0
+-- @ensures result <= iRemainingPlanDepth
 local function GetFactoryEngineerQueueRunLength(oFactory, iRemainingPlanDepth)
     local iPendingEngineers = GetFactoryPendingBuildCountByCategory(oFactory, M28UnitInfo.refCategoryEngineer)
     local tQueueState = GetFactoryEngineerQueueState(oFactory)
@@ -1126,16 +1299,30 @@ local function GetFactoryEngineerQueueRunLength(oFactory, iRemainingPlanDepth)
     return math.min(iRemainingPlanDepth, iMaxRunLength, math.max(0, tQueueState.iCap - iPendingEngineers))
 end
 
+-- @intent Return how many consecutive attack-air entries (clamped to [0, min(2, iRemainingPlanDepth)]) may be appended to oFactory's build plan without exceeding its attack-air cap.
+-- @verify L2
+-- @param oFactory : Object
+-- @param iRemainingPlanDepth : Int
+-- @requires iRemainingPlanDepth >= 0
+-- @ensures result >= 0 and result <= 2 and result <= iRemainingPlanDepth
 local function GetFactoryAttackAirQueueRunLength(oFactory, iRemainingPlanDepth)
     local iPendingAttackAir = GetFactoryPendingBuildCountByCategory(oFactory, iFactoryAttackAirQueueCategory)
     local iAttackAirCap = GetFactoryAttackAirQueueCap(oFactory)
     return math.min(iRemainingPlanDepth, 2, math.max(0, iAttackAirCap - iPendingAttackAir))
 end
 
+-- @intent Return the per-factory live queue cap corresponding to sBlueprint's cap category, or nil if uncapped.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String?
 local function GetFactoryLiveQueueCapForBlueprint(oFactory, sBlueprint)
     return GetFactoryLiveQueueCapForCategory(GetFactoryLiveQueueCapCategory(sBlueprint), oFactory)
 end
 
+-- @intent Return the pending build count in oFactory's queue for sBlueprint's live cap category, or 0 if sBlueprint has no cap category.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String?
 local function GetFactoryLiveQueuedCountForBlueprint(oFactory, sBlueprint)
     local iCategory = GetFactoryLiveQueueCapCategory(sBlueprint)
     if not(iCategory) then
@@ -1144,6 +1331,10 @@ local function GetFactoryLiveQueuedCountForBlueprint(oFactory, sBlueprint)
     return GetFactoryPendingBuildCountByCategory(oFactory, iCategory)
 end
 
+-- @intent Return true iff sBlueprint has no per-factory live queue cap or oFactory's queued count for its cap category is strictly below the cap.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String?
 local function DoesFactoryQueueHaveRoomForBlueprint(oFactory, sBlueprint)
     local iCap = GetFactoryLiveQueueCapForBlueprint(oFactory, sBlueprint)
     if not(iCap) then
@@ -1152,6 +1343,13 @@ local function DoesFactoryQueueHaveRoomForBlueprint(oFactory, sBlueprint)
     return GetFactoryLiveQueuedCountForBlueprint(oFactory, sBlueprint) < iCap
 end
 
+-- @intent Central factory retirement owner: return (bShouldRetire, sReason) only when an idle non-primary, non-upgrading lower-tech factory has been >=120s old, >=60s idle, is not a core upgradable support factory needing replacement, and has sufficient higher-tech replacements.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param tLZOrWZTeamData : Table
+-- @param iPlateauOrZero : Int?
+-- @param iLandOrWaterZone : Int?
 function ShouldRetireFactoryAfterNoBuild(aiBrain, oFactory, tLZOrWZTeamData, iPlateauOrZero, iLandOrWaterZone)
     local sFunctionRef = 'ShouldRetireFactoryAfterNoBuild'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -1285,10 +1483,17 @@ function ShouldRetireFactoryAfterNoBuild(aiBrain, oFactory, tLZOrWZTeamData, iPl
     return bShouldRetire, sRetireReason
 end
 
+-- @intent Return oFactory's pending land-scout build count.
+-- @verify L2
+-- @param oFactory : Object?
 local function GetFactoryPendingLandScoutCount(oFactory)
     return GetFactoryPendingBuildCountByCategory(oFactory, M28UnitInfo.refCategoryLandScout)
 end
 
+-- @intent Return the total live land scout count across all active M28 brains on iTeam (falling back to aiBrain alone if the team brain list is empty).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int?
 local function GetTeamCurrentLandScoutCount(aiBrain, iTeam)
     iTeam = iTeam or aiBrain.M28Team
     local iCurrentScouts = 0
@@ -1305,6 +1510,10 @@ local function GetTeamCurrentLandScoutCount(aiBrain, iTeam)
     return iCurrentScouts
 end
 
+-- @intent Sum pending land-scout orders across all completed land and mobile-land factories owned by active M28 brains on iTeam.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int?
 local function GetTeamPendingLandScoutCount(aiBrain, iTeam)
     iTeam = iTeam or aiBrain.M28Team
     local iPendingScouts = 0
@@ -1328,6 +1537,10 @@ local function GetTeamPendingLandScoutCount(aiBrain, iTeam)
     return iPendingScouts
 end
 
+-- @intent Sum pending air-scout orders across all completed air and carrier factories owned by active M28 brains on iTeam.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int?
 local function GetTeamPendingAirScoutCount(aiBrain, iTeam)
     iTeam = iTeam or aiBrain.M28Team
     local iPendingScouts = 0
@@ -1349,6 +1562,10 @@ local function GetTeamPendingAirScoutCount(aiBrain, iTeam)
     return iPendingScouts
 end
 
+-- @intent Gate air-scout production against team desired air scouts (live + pending) and per-factory pending cap of 1, returning (bAllow, current, pending, desired, factoryPending, sReason).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 local function ShouldAllowAnotherAirScout(aiBrain, oFactory)
     local iTeam = aiBrain.M28Team
     local iCurrentScouts = M28Conditions.GetCurrentM28UnitsOfCategoryInTeam(M28UnitInfo.refCategoryAirScout, iTeam)
@@ -1364,6 +1581,10 @@ local function ShouldAllowAnotherAirScout(aiBrain, oFactory)
     return sReason == 'BelowDesired', iCurrentScouts, iPendingScouts, iDesiredScouts, iFactoryPendingScouts, sReason
 end
 
+-- @intent Count all valid air transports across active M28 brains on iTeam.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int?
 local function GetTeamTransportCount(aiBrain, iTeam)
     iTeam = iTeam or aiBrain.M28Team
     local iTransportCount = 0
@@ -1387,6 +1608,10 @@ local function GetTeamTransportCount(aiBrain, iTeam)
     return iTransportCount
 end
 
+-- @intent Sum pending transport build orders across all completed air and carrier factories owned by active M28 brains on iTeam.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int?
 local function GetTeamPendingTransportCount(aiBrain, iTeam)
     iTeam = iTeam or aiBrain.M28Team
     local iPendingTransports = 0
@@ -1410,11 +1635,48 @@ local function GetTeamPendingTransportCount(aiBrain, iTeam)
     return iPendingTransports
 end
 
-local function ShouldAllowAnotherTransport(aiBrain, iTeam)
-    iTeam = iTeam or aiBrain.M28Team
-    return GetTeamTransportCount(aiBrain, iTeam) + GetTeamPendingTransportCount(aiBrain, iTeam) < 1
+-- @intent Return true iff the map requires multi-transport scaling (no land path to enemy, naval/high-water map with M28Map.iMapWaterRatio >= 0.20, active island-drop shortlist, or enemy base combat-drop shortlist) per P13-A2.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int
+local function IsIslandNavalOrLargeDropMapForTransports(aiBrain, iTeam)
+    local tTeamData = M28Team.tTeamData and M28Team.tTeamData[iTeam]
+    if not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]) or (M28Map.iMapWaterRatio or 0) >= 0.20 then
+        return true
+    end
+    if tTeamData and (not(M28Utilities.IsTableEmpty(tTeamData[M28Team.reftTransportIslandDropShortlist]))
+            or tTeamData[M28Team.refbEnemyBaseInCombatDropShortlist]) then
+        return true
+    end
+    return false
 end
 
+-- @intent Enforce P13-A2 transport cap: hard cap of 1 live+pending transport on pure land maps, scaling up to clamp(iDemand, 1, 3) on island, naval, or large-drop maps.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int?
+-- @param iOptionalMaxTransports : Int?
+local function ShouldAllowAnotherTransport(aiBrain, iTeam, iOptionalMaxTransports)
+    --P13-A2: Keep hard cap of 1 transport on pure land maps, but scale up to iTransportsWanted (2-3) on island/naval/large-drop maps.
+    iTeam = iTeam or aiBrain.M28Team
+    local iTransportCap = 1
+    if IsIslandNavalOrLargeDropMapForTransports(aiBrain, iTeam) then
+        local iDemand = iOptionalMaxTransports
+        if not(iDemand) and M28Air and M28Air.GetTransportDemandForDrops then
+            iDemand = M28Air.GetTransportDemandForDrops(iTeam)
+        end
+        iTransportCap = math.min(3, math.max(1, iDemand or 1))
+    end
+    return GetTeamTransportCount(aiBrain, iTeam) + GetTeamPendingTransportCount(aiBrain, iTeam) < iTransportCap
+end
+
+-- @intent Central land-scout gate: deny when team has omni vision, team/factory scout caps are reached, or neither the target zone nor any zone adjacent to oFactory wants an uncovered land scout; optionally memoizes invariant counts in tSelectionCounts.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param tLZTeamData : Table?
+-- @param tSelectionCounts : Table?
+-- @ensures (tLZTeamData == nil) => not result
 local function ShouldAllowAnotherLandScout(aiBrain, oFactory, tLZTeamData, tSelectionCounts)
     local iTeam = aiBrain.M28Team
     if M28Team.tTeamData[iTeam][M28Team.subrefbTeamHasOmniVision] or not(tLZTeamData) then
@@ -1469,6 +1731,10 @@ local function ShouldAllowAnotherLandScout(aiBrain, oFactory, tLZTeamData, tSele
     return false
 end
 
+-- @intent Return true iff sBlueprint matches any category in oFactory's temporary plan-fill blacklist, exempting repeatable MAA blueprints.
+-- @verify L2
+-- @param oFactory : Object?
+-- @param sBlueprint : String?
 local function IsFactoryBuildPlanTemporarilyBlacklisted(oFactory, sBlueprint)
     local tiCategoryBlacklist = oFactory and oFactory[reftFactoryBuildPlanCategoryBlacklist]
     if M28Utilities.IsTableEmpty(tiCategoryBlacklist) or not(sBlueprint) then
@@ -1484,6 +1750,7 @@ local function IsFactoryBuildPlanTemporarilyBlacklisted(oFactory, sBlueprint)
     return false
 end
 
+-- @intent Return the blueprint ID with the highest Economy.BuildCostMass in iCategoryCondition without checking factory buildability, or nil if the category has no blueprints.
 function GetMostExpensiveBlueprintOfCategory(iCategoryCondition)
     --Much more simplified version of 'GetBlueprintThatCanBuildOfCategory', for cases where we dont yet have the engineer so want a potential blueprint to work with
     local tBlueprints = EntityCategoryGetUnitList(iCategoryCondition)
@@ -1501,8 +1768,13 @@ function GetMostExpensiveBlueprintOfCategory(iCategoryCondition)
     return sMostExpensiveBlueprint
 end
 
-local tFactoryBuildableBPCache = {}
+local tFactoryBuildableBPCache = setmetatable({}, {__mode = 'k'})
+local tEnemyT3MobileArtiCache = {}
 
+-- @intent Select a valid, non-restricted, non-Fire-Beetle blueprint buildable by oFactory matching iCategoryCondition, optional buildable-category/skirt/mass filters, tech-level, priority overrides (with UEF Fatboy-to-assault ratio cap), and speed/cost selectors; uses a weak-keyed two-tier TTL + HQ-tech-invalidated buildable cache for userdata categories.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 function GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences, iOptionalMaxSkirtSize, bGetMostExpensive, iMinMassCost, iMaxMassCost)
     --returns nil if cant find any blueprints that can build
     --NOTE: Can use import("/lua/game.lua").IsRestricted(sBlueprint, iArmyIndex) to see if we are able to build a particular blueprint; moved to M28UnitInfo.IsUnitRestricted for LOUD compatibility
@@ -1532,7 +1804,15 @@ function GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactor
     local iCategoriesThatBlueprintCanBuild
     local tsBlueprintsMeetingDesiredCategoriesToBuild
     if iOptionalCategoryThatMustBeAbleToBuild then
-        tsBlueprintsMeetingDesiredCategoriesToBuild = EntityCategoryGetUnitList(iOptionalCategoryThatMustBeAbleToBuild)
+        if tFactoryBuildableBPCache and type(iOptionalCategoryThatMustBeAbleToBuild) == 'userdata' then
+            tsBlueprintsMeetingDesiredCategoriesToBuild = tFactoryBuildableBPCache[iOptionalCategoryThatMustBeAbleToBuild]
+            if not(tsBlueprintsMeetingDesiredCategoriesToBuild) then
+                tsBlueprintsMeetingDesiredCategoriesToBuild = EntityCategoryGetUnitList(iOptionalCategoryThatMustBeAbleToBuild)
+                tFactoryBuildableBPCache[iOptionalCategoryThatMustBeAbleToBuild] = tsBlueprintsMeetingDesiredCategoriesToBuild
+            end
+        else
+            tsBlueprintsMeetingDesiredCategoriesToBuild = EntityCategoryGetUnitList(iOptionalCategoryThatMustBeAbleToBuild)
+        end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tsBlueprintsMeetingDesiredCategoriesToBuild='..repru(tsBlueprintsMeetingDesiredCategoriesToBuild)) end
     end
 
@@ -1547,29 +1827,71 @@ function GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactor
     else
         local iArmyIndex = aiBrain:GetArmyIndex()
         local tBlueprints
-        local bCanUseStaticCache = (type(iCategoryCondition) == 'userdata' and oFactory.UnitId ~= nil and iArmyIndex ~= nil)
-        if bCanUseStaticCache then
-            local tByArmy = tFactoryBuildableBPCache[iArmyIndex]
-            if not(tByArmy) then tByArmy = {}; tFactoryBuildableBPCache[iArmyIndex] = tByArmy end
-            local tByFac = tByArmy[oFactory.UnitId]
-            if not(tByFac) then tByFac = setmetatable({}, {__mode = 'k'}); tByArmy[oFactory.UnitId] = tByFac end
-            tBlueprints = tByFac[iCategoryCondition]
+        local bCanBuildAlreadyChecked = false
+        --Two-tier weak-keyed cache for C++ userdata categories:
+        -- 1) Static EntityCategoryGetUnitList(iCategoryCondition) cached permanently per userdata category.
+        -- 2) Filtered CanBuild + IsUnitRestricted list cached with short TTL + instant team HQ-tech invalidation:
+        --    - Per-instance (2s TTL) for COMMAND/SUBCOMMANDER (per-unit enhancements),
+        --    - Shared per (aiBrain, UnitId) (5s TTL, 2s in campaign) for all regular factories & engineers.
+        if tFactoryBuildableBPCache and type(iCategoryCondition) == 'userdata' and oFactory.UnitId ~= nil and iArmyIndex ~= nil then
+            local iNow = GetGameTimeSeconds()
+            local iTeam = aiBrain.M28Team
+            local tTeamData = iTeam and M28Team and M28Team.tTeamData and M28Team.tTeamData[iTeam]
+            local iTechSig = 0
+            if tTeamData then
+                iTechSig = (tTeamData[M28Team.subrefiHighestFriendlyLandFactoryTech] or 0) * 16
+                    + (tTeamData[M28Team.subrefiHighestFriendlyAirFactoryTech] or 0) * 4
+                    + (tTeamData[M28Team.subrefiHighestFriendlyNavalFactoryTech] or 0)
+            end
+            local tFacBP = tAllBlueprints[oFactory.UnitId]
+            local tFacCats = tFacBP and tFacBP.CategoriesHash
+            local bPerInstance = (tFacCats and (tFacCats.COMMAND or tFacCats.SUBCOMMANDER)) and true or false
+            local iTTL = (bPerInstance or M28Map.bIsCampaignMap) and 2.0 or 5.0
+            local tBucket
+            if bPerInstance then
+                tBucket = tFactoryBuildableBPCache[oFactory]
+                if not(tBucket) or tBucket.iArmy ~= iArmyIndex or tBucket.iTechSig ~= iTechSig or (iNow - tBucket.iTime) >= iTTL or iNow < tBucket.iTime then
+                    tBucket = { iArmy = iArmyIndex, iTechSig = iTechSig, iTime = iNow, tByCat = setmetatable({}, {__mode = 'k'}) }
+                    tFactoryBuildableBPCache[oFactory] = tBucket
+                end
+            else
+                local tBrainMap = tFactoryBuildableBPCache[aiBrain]
+                if not(tBrainMap) then
+                    tBrainMap = {}
+                    tFactoryBuildableBPCache[aiBrain] = tBrainMap
+                end
+                local sUnitId = oFactory.UnitId
+                tBucket = tBrainMap[sUnitId]
+                if not(tBucket) or tBucket.iArmy ~= iArmyIndex or tBucket.iTechSig ~= iTechSig or (iNow - tBucket.iTime) >= iTTL or iNow < tBucket.iTime then
+                    tBucket = { iArmy = iArmyIndex, iTechSig = iTechSig, iTime = iNow, tByCat = setmetatable({}, {__mode = 'k'}) }
+                    tBrainMap[sUnitId] = tBucket
+                end
+            end
+            tBlueprints = tBucket.tByCat[iCategoryCondition]
             if not(tBlueprints) then
-                local tAllMatching = EntityCategoryGetUnitList(iCategoryCondition)
+                local tAllMatching = tFactoryBuildableBPCache[iCategoryCondition]
+                if not(tAllMatching) then
+                    tAllMatching = EntityCategoryGetUnitList(iCategoryCondition)
+                    tFactoryBuildableBPCache[iCategoryCondition] = tAllMatching
+                end
                 tBlueprints = {}
+                local iBPCount = 0
+                local fnRestricted = M28UnitInfo.IsUnitRestricted
                 for _, sBlueprint in tAllMatching do
-                    if sBlueprint ~= 'xrl0302' and oFactory:CanBuild(sBlueprint) == true and not(M28UnitInfo.IsUnitRestricted(sBlueprint, iArmyIndex)) then
-                        table.insert(tBlueprints, sBlueprint)
+                    if sBlueprint ~= 'xrl0302' and oFactory:CanBuild(sBlueprint) == true and not(fnRestricted(sBlueprint, iArmyIndex)) then
+                        iBPCount = iBPCount + 1
+                        tBlueprints[iBPCount] = sBlueprint
                     end
                 end
-                tByFac[iCategoryCondition] = tBlueprints
+                tBucket.tByCat[iCategoryCondition] = tBlueprints
             end
+            bCanBuildAlreadyChecked = true
         else
             tBlueprints = EntityCategoryGetUnitList(iCategoryCondition)
         end
         for _, sBlueprint in tBlueprints do
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to see if factory '..oFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFactory)..'; can build blueprint '..(sBlueprint or 'nil')..'; CanBuild='..tostring(oFactory:CanBuild(sBlueprint))..'; iArmyIndex='..(iArmyIndex or 'nil')) end
-            if (bCanUseStaticCache or (sBlueprint ~= 'xrl0302' and oFactory:CanBuild(sBlueprint) == true and not(M28UnitInfo.IsUnitRestricted(sBlueprint, iArmyIndex)))) and (not(iMinMassCost) or (tAllBlueprints[sBlueprint].Economy.BuildCostMass or 0) >= iMinMassCost) and (not(iMaxMassCost) or (tAllBlueprints[sBlueprint].Economy.BuildCostMass or 0) <= iMaxMassCost) then
+            if (bCanBuildAlreadyChecked or (sBlueprint ~= 'xrl0302' and oFactory:CanBuild(sBlueprint) == true and not(M28UnitInfo.IsUnitRestricted(sBlueprint, iArmyIndex)))) and (not(iMinMassCost) or (tAllBlueprints[sBlueprint].Economy.BuildCostMass or 0) >= iMinMassCost) and (not(iMaxMassCost) or (tAllBlueprints[sBlueprint].Economy.BuildCostMass or 0) <= iMaxMassCost) then
                 --Check we can build the desired category
                 if not(iOptionalCategoryThatMustBeAbleToBuild) then bCanBuildRequiredCategory = true
                 else
@@ -1650,7 +1972,7 @@ function GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactor
         end
         -- Keep UEF artillery experimentals supported by a frontline. Only adjust
         -- candidates that already passed buildability, restrictions and cost limits.
-        if aiBrain.M28LandSubteam and ScenarioInfo.Options.M28PrioritiseBPs ~= 2
+        if aiBrain.M28LandSubteam and tonumber(ScenarioInfo.Options.M28PrioritiseBPs) ~= 2
                 and not(bGetSlowest or bGetFastest or bGetCheapest or bGetMostExpensive) then
             local iUEFLandCategory = (_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategoryLandExperimental * categories.UEF))
             local bHaveSupport, bHaveAssault = false, false
@@ -1768,11 +2090,22 @@ function GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactor
 
 end
 
+-- @intent Compute the proactive AirAA threat target as max(iEnemyAirAA * max(1.5, controlFactor * 1.2), iEnemyAirToGround * 0.9).
+-- @verify L2
+-- @param iAirSubteam : Int
+-- @param iEnemyAirAA : Scalar
+-- @param iEnemyAirToGround : Scalar
+-- @requires iEnemyAirAA >= 0 and iEnemyAirToGround >= 0
+-- @ensures result >= 0 and result >= iEnemyAirToGround * 0.9
 function GetProactiveFighterThreatTarget(iAirSubteam, iEnemyAirAA, iEnemyAirToGround)
     local iControlFactor = M28Team.tAirSubteamData[iAirSubteam][M28Team.refiAirControlFactor] or 1.15
     return math.max(iEnemyAirAA * math.max(1.5, iControlFactor * 1.2), iEnemyAirToGround * 0.9)
 end
 
+-- @intent Count completed direct-fire units, their total mass, and completed support units within 600 distance and land-pathable from oFactory to protect frontline composition.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 local function GetLandFactoryScreenState(aiBrain, oFactory)
     local iDirect, iDirectMass, iSupport = 0, 0, 0
     local iSupportCategory = (_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategorySkirmisher + M28UnitInfo.refCategoryIndirect
@@ -1794,16 +2127,55 @@ local function GetLandFactoryScreenState(aiBrain, oFactory)
     return iDirect, iDirectMass, iSupport
 end
 
+-- @intent Return a deduplicated, fog-of-war-honest count of scouted/known enemy T3 mobile artillery across all land zones for iTeam (no enemy brain GetCurrentUnits peek, per P13-A4).
+-- @verify L2
+-- @param iTeam : Int
 local function GetEnemyT3MobileArtilleryCount(iTeam)
-    local iEnemyT3MobileArtiCount = 0
-    if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.subreftoEnemyBrains]) == false then
-        for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoEnemyBrains] do
-            iEnemyT3MobileArtiCount = iEnemyT3MobileArtiCount + oBrain:GetCurrentUnits(M28UnitInfo.refCategoryT3MobileArtillery)
+    --P13-A4: Fog-of-war-honest count of scouted/known enemy T3 mobile artillery only (no enemy brain GetCurrentUnits peek).
+    if type(M28Map) ~= 'table' or type(M28Map.tAllPlateaus) ~= 'table' then return 0 end
+    local tAllPlateaus = M28Map.tAllPlateaus
+    local iNow = GetGameTimeSeconds()
+    if tEnemyT3MobileArtiCache then
+        local tCached = tEnemyT3MobileArtiCache[iTeam]
+        if tCached and tCached.tPlateaus == tAllPlateaus and iNow >= tCached.iTime and (iNow - tCached.iTime) < 1.0 then
+            return tCached.iCount
         end
+    end
+    local iEnemyT3MobileArtiCount = 0
+    local tbCountedUnits = {}
+    local refLZs = M28Map.subrefPlateauLandZones
+    local refLZTeam = M28Map.subrefLZTeamData
+    local refEnemyUnits = M28Map.subrefTEnemyUnits
+    local catT3Arti = M28UnitInfo.refCategoryT3MobileArtillery
+    local fnValid = M28UnitInfo.IsUnitValid
+    for _, tPlateauData in tAllPlateaus do
+        local tLandZones = tPlateauData and tPlateauData[refLZs]
+        if tLandZones then
+            for _, tLZData in tLandZones do
+                local tLZTeamData = tLZData and tLZData[refLZTeam] and tLZData[refLZTeam][iTeam]
+                local tEnemyUnits = tLZTeamData and tLZTeamData[refEnemyUnits]
+                if tEnemyUnits ~= nil and next(tEnemyUnits) ~= nil then
+                    for _, oUnit in tEnemyUnits do
+                        if not(tbCountedUnits[oUnit]) and fnValid(oUnit) and oUnit.UnitId
+                                and EntityCategoryContains(catT3Arti, oUnit.UnitId) then
+                            tbCountedUnits[oUnit] = true
+                            iEnemyT3MobileArtiCount = iEnemyT3MobileArtiCount + 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if tEnemyT3MobileArtiCache then
+        tEnemyT3MobileArtiCache[iTeam] = { tPlateaus = tAllPlateaus, iTime = iNow, iCount = iEnemyT3MobileArtiCount }
     end
     return iEnemyT3MobileArtiCount
 end
 
+-- @intent Return the number of known nearby enemy sniper bots threatening tLZTeamData, or 0 if none or tLZTeamData is nil.
+-- @verify L2
+-- @param tLZTeamData : Table?
+-- @ensures (tLZTeamData == nil) => (result == 0)
 local function GetNearbyEnemyLongRangeSniperCount(tLZTeamData)
     if not(tLZTeamData) or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefoNearbyEnemyLongRangeDFThreats]) then
         return 0
@@ -1811,6 +2183,11 @@ local function GetNearbyEnemyLongRangeSniperCount(tLZTeamData)
     return table.getn(EntityCategoryFilterDown(M28UnitInfo.refCategorySniperBot, tLZTeamData[M28Map.subrefoNearbyEnemyLongRangeDFThreats]))
 end
 
+-- @intent Return (bCanAddT3Sniper, bCanAddT3MobileArti) ensuring T3 sniper and mobile artillery counts stay proportional to direct-fire T3 units (requiring >=8 and >=10 T3 DF respectively) using fog-of-war-honest enemy counts (P13-A4).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int
+-- @param tLZTeamData : Table?
 local function GetLongRangeT3BuildAllowance(aiBrain, iTeam, tLZTeamData)
     --Returns whether we can add more T3 sniper or T3 mobile artillery without skewing armies away from direct-fire.
     local iDirectCategory = (_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (M28UnitInfo.refCategoryMobileDFLand * categories.TECH3 - M28UnitInfo.refCategorySkirmisher))
@@ -1850,6 +2227,10 @@ local function GetLongRangeT3BuildAllowance(aiBrain, iTeam, tLZTeamData)
     return bCanAddT3Sniper, bCanAddT3MobileArti
 end
 
+-- @intent Return true when T3 mobile artillery should be preferred over additional sniper bots due to >4:1 sniper-to-arti lifetime ratio or snipers retreating without firing.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 local function ShouldPreferT3MobileArtiBeforeSniper(aiBrain, oFactory)
     local iFacLifetimeSniperBuild = M28Conditions.GetFactoryLifetimeCount(oFactory, M28UnitInfo.refCategorySniperBot)
     if iFacLifetimeSniperBuild <= 0 then
@@ -1889,6 +2270,15 @@ local function ShouldPreferT3MobileArtiBeforeSniper(aiBrain, oFactory)
     return iRecentlyRetreatedNotFiredBotCount > math.max(1, iRecentlyFiredBotCount)
 end
 
+-- @intent Choose between T3 mobile artillery and T3 sniper bots for a T3 land factory when long-range T3 allowance permits, prioritizing mobile artillery against enemy T3 arti, snipers, or firebases.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param tLZData : Table?
+-- @param tLZTeamData : Table?
+-- @param iTeam : Int
+-- @param iPlateau : Int
+-- @param iLandZone : Int
 local function GetPreferredGenericT3LongRangeLandCategory(aiBrain, oFactory, tLZData, tLZTeamData, iTeam, iPlateau, iLandZone)
     if not(tLZData) or not(tLZTeamData) or M28UnitInfo.GetUnitTechLevel(oFactory) < 3 then
         return nil
@@ -1926,6 +2316,13 @@ local function GetPreferredGenericT3LongRangeLandCategory(aiBrain, oFactory, tLZ
     return nil
 end
 
+-- @intent Apply centralized post-selection overrides, blacklists, scout/queue caps, stagnation pauses, QUIET penetrator-fighter/bomber toggles with threat-clear revert (P13-A5), engineer/MAA/high-maintenance/unit-cap/NoRush limits, and permanent gunship disabling (P13-A1); returns the adjusted blueprint or nil.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sBPIDToBuild : String?
+-- @param tLZTeamData : Table
+-- @param iFactoryTechLevel : Int
 function AdjustBlueprintForOverrides(aiBrain, oFactory, sBPIDToBuild, tLZTeamData, iFactoryTechLevel)
     --Blacklisted units (done on land subteam basis - in theory should work ok if use naval units or air units here as well)
     local sFunctionRef = 'AdjustBlueprintForOverrides'
@@ -2051,7 +2448,7 @@ function AdjustBlueprintForOverrides(aiBrain, oFactory, sBPIDToBuild, tLZTeamDat
                 if sFallbackBlueprint then sBPIDToBuild = sFallbackBlueprint end
             end
         end
-        if not(ScenarioInfo.Options.M28PrioritiseBPs == 2) then
+        if not(tonumber(ScenarioInfo.Options.M28PrioritiseBPs) == 2) then
             if M28Utilities.bQuietModActive then
                 local iTeam = aiBrain.M28Team
                 sBPIDToBuild = AdjustIntermediateLandBlueprint(aiBrain, oFactory, sBPIDToBuild)
@@ -2068,11 +2465,10 @@ function AdjustBlueprintForOverrides(aiBrain, oFactory, sBPIDToBuild, tLZTeamDat
                     end
                 end
 
-                --Penetrator T3 Fighters - if enemy has penetrator fighters, set priority for penetrator fighters
-                if M28Team.tTeamData[iTeam][M28Team.refbEnemyHasPenetratorT3Air] then
+                if aiBrain[reftBlueprintPriorityOverride] then
+                    --Penetrator T3 Fighters - if enemy has penetrator fighters, set priority for penetrator fighters; revert when threat clears (P13-A5)
                     local iEnemyPenetratorThreat = M28Team.tTeamData[iTeam][M28Team.refiEnemyPenetratorT3AirThreat] or 0
-                    --If enemy has lots of penetrators (>=30000 threat), prioritize penetrators over ASF
-                    if iEnemyPenetratorThreat >= 30000 then
+                    if M28Team.tTeamData[iTeam][M28Team.refbEnemyHasPenetratorT3Air] and iEnemyPenetratorThreat >= 30000 then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': QUIET - Enemy has lots of penetrators, setting priority for penetrator fighters and disabling ASF') end
                         aiBrain[reftBlueprintPriorityOverride]['sea0313'] = 1
                         aiBrain[reftBlueprintPriorityOverride]['sra0313'] = 1
@@ -2082,39 +2478,83 @@ function AdjustBlueprintForOverrides(aiBrain, oFactory, sBPIDToBuild, tLZTeamDat
                         aiBrain[reftBlueprintPriorityOverride]['ura0303'] = nil
                         aiBrain[reftBlueprintPriorityOverride]['uaa0303'] = nil
                         aiBrain[reftBlueprintPriorityOverride]['xsa0303'] = nil
-                    --Otherwise just enable penetrators alongside ASF (both have priority)
-                    elseif iEnemyPenetratorThreat > 0 then
+                    elseif M28Team.tTeamData[iTeam][M28Team.refbEnemyHasPenetratorT3Air] and iEnemyPenetratorThreat > 0 then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': QUIET - Enemy has penetrators, enabling penetrator fighters alongside ASF') end
                         aiBrain[reftBlueprintPriorityOverride]['sea0313'] = 1
                         aiBrain[reftBlueprintPriorityOverride]['sra0313'] = 1
                         aiBrain[reftBlueprintPriorityOverride]['saa0313'] = 1
                         aiBrain[reftBlueprintPriorityOverride]['ssa0313'] = 1
+                        aiBrain[reftBlueprintPriorityOverride]['uea0303'] = 1
+                        aiBrain[reftBlueprintPriorityOverride]['ura0303'] = 1
+                        aiBrain[reftBlueprintPriorityOverride]['uaa0303'] = 1
+                        aiBrain[reftBlueprintPriorityOverride]['xsa0303'] = 1
+                    else
+                        aiBrain[reftBlueprintPriorityOverride]['sea0313'] = -1
+                        aiBrain[reftBlueprintPriorityOverride]['sra0313'] = -1
+                        aiBrain[reftBlueprintPriorityOverride]['saa0313'] = -1
+                        aiBrain[reftBlueprintPriorityOverride]['ssa0313'] = -1
+                        aiBrain[reftBlueprintPriorityOverride]['uea0303'] = nil
+                        aiBrain[reftBlueprintPriorityOverride]['ura0303'] = nil
+                        aiBrain[reftBlueprintPriorityOverride]['uaa0303'] = nil
+                        aiBrain[reftBlueprintPriorityOverride]['xsa0303'] = nil
                     end
-                end
-                --Penetrator T3 Bombers - if enemy has experimentals AND ground AA, prioritize penetrator bombers
-                local iEnemyExpCount = table.getn(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals] or {})
-                if iEnemyExpCount >= 2 then
-                    local iPlateau, iLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(oFactory:GetPosition(), true, oFactory)
-                    if iPlateau and iLandZone then
-                        local tLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone][M28Map.subrefLZTeamData][iTeam]
-                        if (tLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) >= 7500 then
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': QUIET - Enemy has experimentals and ground AA, setting priority for penetrator bombers') end
-                            aiBrain[reftBlueprintPriorityOverride]['sea0314'] = 1
-                            aiBrain[reftBlueprintPriorityOverride]['sra0314'] = 1
-                            aiBrain[reftBlueprintPriorityOverride]['saa0314'] = 1
-                            aiBrain[reftBlueprintPriorityOverride]['ssa0314'] = 1
-                            aiBrain[reftBlueprintPriorityOverride]['uea0304'] = nil
-                            aiBrain[reftBlueprintPriorityOverride]['ura0304'] = nil
-                            aiBrain[reftBlueprintPriorityOverride]['uaa0304'] = nil
-                            aiBrain[reftBlueprintPriorityOverride]['xsa0304'] = nil
+                    --Penetrator T3 Bombers - check enemy/frontline/team Ground AA (not factory's own zone) AND revert once threat clears (P13-A5, naval-safe plateau guard)
+                    local iEnemyExpCount = 0
+                    local iEnemyFrontlineGroundAA = 0
+                    if aiBrain.M28LandSubteam and M28Team.tLandSubteamData and M28Team.tLandSubteamData[aiBrain.M28LandSubteam] then
+                        iEnemyFrontlineGroundAA = M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyGroundAAThreatNearOurSide] or 0
+                    end
+                    local tEnemyLandExps = M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]
+                    if tEnemyLandExps then
+                        local tiSeenExpZones = {}
+                        for _, oEnemyExp in tEnemyLandExps do
+                            if M28UnitInfo.IsUnitValid(oEnemyExp) then
+                                iEnemyExpCount = iEnemyExpCount + 1
+                                local tExpPZ = oEnemyExp[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam] and oEnemyExp[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam]
+                                local iExpPlateau = tExpPZ and tExpPZ[1]
+                                local iExpLZ = tExpPZ and tExpPZ[2]
+                                if (iExpPlateau or 0) > 0 and (iExpLZ or 0) > 0 and M28Map and M28Map.tAllPlateaus and M28Map.tAllPlateaus[iExpPlateau] then
+                                    local sZoneKey = iExpPlateau..'_'..iExpLZ
+                                    if not(tiSeenExpZones[sZoneKey]) then
+                                        tiSeenExpZones[sZoneKey] = true
+                                        local tExpLZData = M28Map.tAllPlateaus[iExpPlateau][M28Map.subrefPlateauLandZones] and M28Map.tAllPlateaus[iExpPlateau][M28Map.subrefPlateauLandZones][iExpLZ]
+                                        local tExpLZTeamData = tExpLZData and tExpLZData[M28Map.subrefLZTeamData] and tExpLZData[M28Map.subrefLZTeamData][iTeam]
+                                        if tExpLZTeamData then
+                                            iEnemyFrontlineGroundAA = math.max(iEnemyFrontlineGroundAA, (tExpLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0))
+                                        end
+                                    end
+                                end
+                            end
                         end
+                    end
+                    if iEnemyExpCount >= 2 and iEnemyFrontlineGroundAA >= 7500 then
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': QUIET - Enemy has experimentals and frontline ground AA ('..iEnemyFrontlineGroundAA..'), setting priority for penetrator bombers') end
+                        aiBrain[reftBlueprintPriorityOverride]['sea0314'] = 1
+                        aiBrain[reftBlueprintPriorityOverride]['sra0314'] = 1
+                        aiBrain[reftBlueprintPriorityOverride]['saa0314'] = 1
+                        aiBrain[reftBlueprintPriorityOverride]['ssa0314'] = 1
+                        aiBrain[reftBlueprintPriorityOverride]['uea0304'] = nil
+                        aiBrain[reftBlueprintPriorityOverride]['ura0304'] = nil
+                        aiBrain[reftBlueprintPriorityOverride]['uaa0304'] = nil
+                        aiBrain[reftBlueprintPriorityOverride]['xsa0304'] = nil
+                    else
+                        if categories.saa0314 then
+                            aiBrain[reftBlueprintPriorityOverride]['sea0314'] = -1
+                            aiBrain[reftBlueprintPriorityOverride]['sra0314'] = -1
+                            aiBrain[reftBlueprintPriorityOverride]['saa0314'] = -1
+                            aiBrain[reftBlueprintPriorityOverride]['ssa0314'] = -1
+                        end
+                        aiBrain[reftBlueprintPriorityOverride]['uea0304'] = nil
+                        aiBrain[reftBlueprintPriorityOverride]['ura0304'] = nil
+                        aiBrain[reftBlueprintPriorityOverride]['uaa0304'] = nil
+                        aiBrain[reftBlueprintPriorityOverride]['xsa0304'] = nil
                     end
                 end
             else
 
                 --Normal (non-QUIET) overrides
                 --Special case - Cybran and UEF - if building loyalists or titans, then check if want to switch to bricks/percies
-                if sBPIDToBuild == 'url0303' and not(ScenarioInfo.Options.M28PrioritiseBPs == 2) then --Loyalist
+                if sBPIDToBuild == 'url0303' and not(tonumber(ScenarioInfo.Options.M28PrioritiseBPs) == 2) then --Loyalist
                     if M28Team.tTeamData[aiBrain.M28Team][M28Team.refbEnemyHasPerciesOrBricks] or M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[21] or _m28InitCat and _m28InitCat()[21] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3))) >= 2 then
                         if oFactory:CanBuild('xrl0305') then
                             aiBrain[reftBlueprintPriorityOverride]['url0303'] = nil --loyalist
@@ -2123,7 +2563,7 @@ function AdjustBlueprintForOverrides(aiBrain, oFactory, sBPIDToBuild, tLZTeamDat
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Wnat to build brick instead of loyalist') end
                         end
                     end
-                elseif sBPIDToBuild == 'uel0303' and not(ScenarioInfo.Options.M28PrioritiseBPs == 2) then --Titan
+                elseif sBPIDToBuild == 'uel0303' and not(tonumber(ScenarioInfo.Options.M28PrioritiseBPs) == 2) then --Titan
                     if M28Team.tTeamData[aiBrain.M28Team][M28Team.refbEnemyHasPerciesOrBricks] or M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[21] or _m28InitCat and _m28InitCat()[21] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3))) >= 15 then
                         if oFactory:CanBuild('xel0305') then
                             aiBrain[reftBlueprintPriorityOverride]['uel0303'] = nil --Titan
@@ -2143,7 +2583,7 @@ function AdjustBlueprintForOverrides(aiBrain, oFactory, sBPIDToBuild, tLZTeamDat
             end
             --Overrides applicable to both QUIET and normal (FAF/LOUD)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is this a LB BP='..tostring((sBPIDToBuild == 'ual0106' or sBPIDToBuild == 'url0106' or sBPIDToBuild == 'uel0106'))..'; ScenarioInfo.Options.M28PrioritiseBPs='..(ScenarioInfo.Options.M28PrioritiseBPs or 'nil')..'; LAB lifetime count='..M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryLightAttackBot)) end
-            if (sBPIDToBuild == 'ual0106' or sBPIDToBuild == 'url0106' or sBPIDToBuild == 'uel0106') and not(ScenarioInfo.Options.M28PrioritiseBPs == 2) then --light assault bots - disable after the first couple
+            if (sBPIDToBuild == 'ual0106' or sBPIDToBuild == 'url0106' or sBPIDToBuild == 'uel0106') and not(tonumber(ScenarioInfo.Options.M28PrioritiseBPs) == 2) then --light assault bots - disable after the first couple
                 --Redundancy for cases where LABs get built far more than wanted (most of the time they get avoided by choosing the slowest T1 land unit)
                 local iLABLifetimeCount = M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryLightAttackBot)
                 if iLABLifetimeCount >= 10 or not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]) or (iLABLifetimeCount >= 2 and not(EntityCategoryContains(categories.AEON, oFactory.UnitId))) or (iLABLifetimeCount >= 5 and M28Conditions.GetTeamLifetimeBuildCount(aiBrain.M28Team, M28UnitInfo.refCategoryLightAttackBot) >= 15) then
@@ -2162,32 +2602,14 @@ function AdjustBlueprintForOverrides(aiBrain, oFactory, sBPIDToBuild, tLZTeamDat
                 end
             end
         end
-        if EntityCategoryContains(M28UnitInfo.refCategoryEngineer, sBPIDToBuild) then
+        if sBPIDToBuild and EntityCategoryContains(M28UnitInfo.refCategoryEngineer, sBPIDToBuild) then
             --Engineers - dont build if we have spare engineers at our current LZ
-            local iLastTimeOfSpareEngi
-            if iFactoryTechLevel >= 3 then iLastTimeOfSpareEngi = (tLZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][iFactoryTechLevel] or -1000)
-            elseif iFactoryTechLevel == 2 then
-                iLastTimeOfSpareEngi = tLZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][3]
-                if iLastTimeOfSpareEngi then
-                    if tLZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][2] then
-                        iLastTimeOfSpareEngi = math.min(iLastTimeOfSpareEngi, tLZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][2])
-                    end
-                else
-                    iLastTimeOfSpareEngi = (tLZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][iFactoryTechLevel] or -1000)
-                end
-            else
-                iLastTimeOfSpareEngi = tLZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][3]
-                if iLastTimeOfSpareEngi then
-                    if tLZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][2] then
-                        iLastTimeOfSpareEngi = math.min(iLastTimeOfSpareEngi, tLZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][2])
-                    end
-                else
-                    iLastTimeOfSpareEngi = (tLZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][iFactoryTechLevel] or -1000)
-                end
-
-                if iLastTimeOfSpareEngi then
-                    if tLZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][1] then
-                        iLastTimeOfSpareEngi = math.min(iLastTimeOfSpareEngi, tLZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech][1])
+            local iLastTimeOfSpareEngi = -1000
+            local tSpareEngiTimeByTech = tLZTeamData[M28Map.subrefiTimeLastHadSpareEngiByTech]
+            if tSpareEngiTimeByTech then
+                for iCheckTech = math.min(3, math.max(1, iFactoryTechLevel)), 3 do
+                    if tSpareEngiTimeByTech[iCheckTech] then
+                        iLastTimeOfSpareEngi = math.max(iLastTimeOfSpareEngi, tSpareEngiTimeByTech[iCheckTech])
                     end
                 end
             end
@@ -2270,34 +2692,31 @@ function AdjustBlueprintForOverrides(aiBrain, oFactory, sBPIDToBuild, tLZTeamDat
                 if iCurUnitTechLevel < 3 then
                     local iLowestTechWanted
                     if not(tLZTeamData[M28Map.subrefTBuildPowerByTechWanted]) then
-                        if not(tLZTeamData[M28Map.subrefTBuildPowerByTechWanted]) then
-                            if GetGameTimeSeconds() >= 60 then M28Utilities.ErrorHandler('Dont have BP by tech set for zone containing factory '..oFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFactory)) end
-                        else
-                            for iTech, iBPWanted in tLZTeamData[M28Map.subrefTBuildPowerByTechWanted] do
-                                if iBPWanted > 0 then
-                                    iLowestTechWanted = iTech
-                                    break
-                                end
+                        if GetGameTimeSeconds() >= 60 then M28Utilities.ErrorHandler('Dont have BP by tech set for zone containing factory '..oFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFactory)) end
+                    else
+                        for iTech = 1, 3 do
+                            local iBPWanted = tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][iTech] or 0
+                            if iBPWanted > 0 then
+                                iLowestTechWanted = iTech
+                                break
                             end
                         end
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iLowestTechWanted='..(iLowestTechWanted or 'nil')..'; iCurUnitTechLevel='..iCurUnitTechLevel) end
-                        if (iLowestTechWanted or 1) > math.max(1, iCurUnitTechLevel) then
-                            --Do we already have a number of units of this tech level?
-                            if aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer * M28UnitInfo.ConvertTechLevelToCategory(iCurUnitTechLevel)) >= 5 then
-                                sBPIDToBuild = nil
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We already have 5 engineers of this tech level, and dont want more of this tech, iLowestTechWanted='..iLowestTechWanted..', iCurUnitTechLevel='..iCurUnitTechLevel) end
-                            end
+                    end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iLowestTechWanted='..(iLowestTechWanted or 'nil')..'; iCurUnitTechLevel='..iCurUnitTechLevel) end
+                    if (iLowestTechWanted or 1) > math.max(1, iCurUnitTechLevel) then
+                        --Do we already have a number of units of this tech level?
+                        if aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer * M28UnitInfo.ConvertTechLevelToCategory(iCurUnitTechLevel)) >= 5 then
+                            sBPIDToBuild = nil
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We already have 5 engineers of this tech level, and dont want more of this tech, iLowestTechWanted='..iLowestTechWanted..', iCurUnitTechLevel='..iCurUnitTechLevel) end
                         end
                     end
                 end
             end
 
-            --Cap total gunships to be active at any one time
-        elseif EntityCategoryContains((_m28Cat and _m28Cat[22] or _m28InitCat and _m28InitCat()[22] or (M28UnitInfo.refCategoryGunship - categories.TECH3 - categories.EXPERIMENTAL)), sBPIDToBuild) then
-            if aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryGunship) >= 80 and not(M28Map.bIsCampaignMap) then
-                sBPIDToBuild = nil
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Already have 80 gunships so wont get more') end
-            end
+            --P13-A1: Gunships are permanently disabled across air factories and carriers
+        elseif sBPIDToBuild and EntityCategoryContains(M28UnitInfo.refCategoryGunship, sBPIDToBuild) then
+            sBPIDToBuild = nil
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Gunships are permanently disabled (P13-A1)') end
         end
     end
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to consider adjustment for factory '..oFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFactory)..' for if close to unit cap, sBPIDToBuild='..(sBPIDToBuild or 'nil')..'; aiBrain[M28Overseer.refbCloseToUnitCap]='..tostring(aiBrain[M28Overseer.refbCloseToUnitCap] or false)..'; aiBrain[M28Overseer.refiExpectedRemainingCap]='..(aiBrain[M28Overseer.refiExpectedRemainingCap] or 'nil')) end
@@ -2359,7 +2778,7 @@ function AdjustBlueprintForOverrides(aiBrain, oFactory, sBPIDToBuild, tLZTeamDat
             end
             if sBPIDToBuild then
                 --If we have ctrlk'd a unit due to the unit cap recently, and this contains the same category, then dont build
-                if GetGameTimeSeconds() - (aiBrain[M28Overseer.refiTimeOfLastUnitCapDeath] or -100) <= 90 and M28Utilities.DoesCategoryContainCategory(categories[sBPIDToBuild], aiBrain[M28Overseer.refiUnitCapCategoriesDestroyed], false) then
+                if aiBrain[M28Overseer.refiUnitCapCategoriesDestroyed] and GetGameTimeSeconds() - (aiBrain[M28Overseer.refiTimeOfLastUnitCapDeath] or -100) <= 90 and M28Utilities.DoesCategoryContainCategory(categories[sBPIDToBuild], aiBrain[M28Overseer.refiUnitCapCategoriesDestroyed], false) then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We are close to unit can and last ctrlkd a unit within last 90s, and this unit category is consistent with one of the categories ctrlkd') end
                     sBPIDToBuild = nil
                 end
@@ -2450,6 +2869,14 @@ function AdjustBlueprintForOverrides(aiBrain, oFactory, sBPIDToBuild, tLZTeamDat
     return sBPIDToBuild
 end
 
+-- @intent Determine the highest-priority support or combat unit category (or 'Upgrade') needed for iTargetLandZone from oFactory (scouts, MAA/flak, indirect/MML, mobile shield/stealth, DF/skirmisher/T3 long-range, absolver, or amphibious cover).
+-- @verify L2
+-- @param oFactory : Object
+-- @param iTeam : Int
+-- @param tBaseLZTeamData : Table
+-- @param iPlateau : Int
+-- @param iLandZone : Int
+-- @param iTargetLandZone : Int
 function GetLandZoneSupportCategoryWanted(oFactory, iTeam, tBaseLZTeamData, iPlateau, iLandZone, iTargetLandZone, bDontConsiderBuildingMAA, bConsiderMobileShields, bConsiderMobileStealths, bConsiderAbsolvers, bDontGetCombat, bDontGetIndirect, bDontConsiderLandScouts, bDontConsiderBuildingSkirmishers, tOptionalScoutSelectionCounts)
     local sFunctionRef = 'GetLandZoneSupportCategoryWanted'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -2481,7 +2908,7 @@ function GetLandZoneSupportCategoryWanted(oFactory, iTeam, tBaseLZTeamData, iPla
         --If this is a campaign map do further checks if this zone wants support (as dont want to be running such checks a huge amount)
         if M28Map.bIsCampaignMap and tLZTargetTeamData[M28Map.subrefbLZWantsSupport] and not(iLandZone == iTargetLandZone) then
             --Are we not at full playable area?
-            if M28Map.rMapPlayableArea[1] > M28Map.rMapPotentialPlayableArea[2] or M28Map.rMapPlayableArea[2] > M28Map.rMapPotentialPlayableArea[2] or M28Map.rMapPlayableArea[3] < M28Map.rMapPotentialPlayableArea[3] or M28Map.rMapPlayableArea[4] < M28Map.rMapPotentialPlayableArea[4] then
+            if M28Map.rMapPlayableArea[1] > M28Map.rMapPotentialPlayableArea[1] or M28Map.rMapPlayableArea[2] > M28Map.rMapPotentialPlayableArea[2] or M28Map.rMapPlayableArea[3] < M28Map.rMapPotentialPlayableArea[3] or M28Map.rMapPlayableArea[4] < M28Map.rMapPotentialPlayableArea[4] then
                 bInSameIsland = false
                 local tLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone]
                 local iEntryNumber = tLZData[M28Map.subrefLZPathingToOtherLZEntryRef][iTargetLandZone]
@@ -2558,9 +2985,9 @@ function GetLandZoneSupportCategoryWanted(oFactory, iTeam, tBaseLZTeamData, iPla
         local iOurIndirectThreat = tLZTargetTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal]
         for _, iAdjLZ in tTargetLZData[M28Map.subrefLZAdjacentLandZones] do
             local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
-            iBestAdjEnemyPDRange = math.max(iBestAdjEnemyPDRange, tLZTargetTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange])
-            iEnemyPDThreat = iEnemyPDThreat + tLZTargetTeamData[M28Map.subrefThreatEnemyDFStructures]
-            iOurIndirectThreat = iOurIndirectThreat + tLZTargetTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal]
+            iBestAdjEnemyPDRange = math.max(iBestAdjEnemyPDRange, (tAdjLZTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange] or 0))
+            iEnemyPDThreat = iEnemyPDThreat + (tAdjLZTeamData[M28Map.subrefThreatEnemyDFStructures] or 0)
+            iOurIndirectThreat = iOurIndirectThreat + (tAdjLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] or 0)
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if want to ignore indirectfire builder for t1, iBestAdjEnemyPDRange='..iBestAdjEnemyPDRange..'; iEnemyPDThreat including adj zones='..iEnemyPDThreat..'; iOurIndirectThreat incl adj zones='..iOurIndirectThreat..'; No. of indirectfire units being built in base LZ='..M28Conditions.GetNumberOfUnitsCurrentlyBeingBuiltOfCategoryInZone(M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone][M28Map.subrefLZTeamData][iTeam], M28UnitInfo.refCategoryIndirect)) end
         if iBestAdjEnemyPDRange < 30 and iOurIndirectThreat >= 108 and (iEnemyPDThreat <= 1500 or iOurIndirectThreat >= 400) and (iOurIndirectThreat >= 1500 or iOurIndirectThreat >= iEnemyPDThreat * 0.15) then
@@ -2616,7 +3043,7 @@ function GetLandZoneSupportCategoryWanted(oFactory, iTeam, tBaseLZTeamData, iPla
                                 iNearbyEnemyPDRange = math.max(iNearbyEnemyPDRange, (tAdjLZTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange] or 0))
                             end
                         end
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iNearbyEnemyPDRange after checking adj zones='..iNearbyEnemyPDRange..'; tLZTargetTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange]='..tLZTargetTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange]..'; subrefLZbCoreBase='..tostring(tBaseLZTeamData[M28Map.subrefLZbCoreBase] or false)..'; bDontGetCombat='..tostring(bDontGetCombat or false)..'; refiTotalBuildCount='..(oFactory[refiTotalBuildCount] or 'nil')..'; Brain refiOurHighestLandFactoryTech='..oFactory:GetAIBrain()[M28Economy.refiOurHighestLandFactoryTech]..'; refiConstructedExperimentalCount='..M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount]..'; T3 lifetime count='..M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (categories.TECH3 * categories.MOBILE * (categories.LAND + categories.AIR))))..'; is subreftoActiveUpgrades empty='..tostring(M28Utilities.IsTableEmpty(((tBaseLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tBaseLZTeamData[M28Map.subreftoActiveUpgrades]) == nil)))) end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iNearbyEnemyPDRange after checking adj zones='..iNearbyEnemyPDRange..'; tLZTargetTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange]='..tLZTargetTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange]..'; subrefLZbCoreBase='..tostring(tBaseLZTeamData[M28Map.subrefLZbCoreBase] or false)..'; bDontGetCombat='..tostring(bDontGetCombat or false)..'; refiTotalBuildCount='..(oFactory[refiTotalBuildCount] or 'nil')..'; Brain refiOurHighestLandFactoryTech='..oFactory:GetAIBrain()[M28Economy.refiOurHighestLandFactoryTech]..'; refiConstructedExperimentalCount='..M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount]..'; T3 lifetime count='..M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[34] or _m28InitCat and _m28InitCat()[34] or (categories.TECH3 * categories.MOBILE * (categories.LAND + categories.AIR))))..'; is subreftoActiveUpgrades empty='..tostring(((tBaseLZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tBaseLZTeamData[M28Map.subreftoActiveUpgrades]) == nil))) end
                         if (iNearbyEnemyPDRange >= 30 and (iFactoryTechLevel == 1 or iNearbyEnemyPDRange >= 65)) then
                             iBaseCategoryWanted = 'Upgrade'
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to try and upgrade due to enemy having PD that outranges indirect units we can build here') end
@@ -2629,10 +3056,10 @@ function GetLandZoneSupportCategoryWanted(oFactory, iTeam, tBaseLZTeamData, iPla
                                 iBaseCategoryWanted = nil
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Wont get MML afterall') end
                             end
-                        elseif bMayHaveTooMuchIndirect and tBaseLZTeamData[M28Map.subrefLZbCoreBase] and M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyMobileDFThreatNearOurSide] * 2 > M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiAllyMobileDFThreatNearOurSide] and (M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyMobileDFThreatNearOurSide] * 1.3 > M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiAllyMobileDFThreatNearOurSide] or oFactory:GetAIBrain():GetCurrentUnits(M28UnitInfo.refCategoryIndirect * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)) >= 10 and (EntityCategoryContains(M28UnitInfo.refCategoryIndirect, oFactory[refsLastBlueprintBuilt] or M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tBaseLZTeamData, M28UnitInfo.refCategoryIndirect * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)) > 0))) then
+                        elseif bMayHaveTooMuchIndirect and tBaseLZTeamData[M28Map.subrefLZbCoreBase] and M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyMobileDFThreatNearOurSide] * 2 > M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiAllyMobileDFThreatNearOurSide] and (M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyMobileDFThreatNearOurSide] * 1.3 > M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiAllyMobileDFThreatNearOurSide] or oFactory:GetAIBrain():GetCurrentUnits(M28UnitInfo.refCategoryIndirect * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)) >= 10 and ((oFactory[refsLastBlueprintBuilt] and EntityCategoryContains(M28UnitInfo.refCategoryIndirect, oFactory[refsLastBlueprintBuilt])) or M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tBaseLZTeamData, M28UnitInfo.refCategoryIndirect * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)) > 0)) then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We want more DF generally instead of indirectfire even if this zone specifically is requesting indirectfire') end
+                            iBaseCategoryWanted = nil
                         end
-                        iBaseCategoryWanted = nil
                     end
                 end
 
@@ -2834,6 +3261,10 @@ function GetLandZoneSupportCategoryWanted(oFactory, iTeam, tBaseLZTeamData, iPla
     return iBaseCategoryWanted
 end
 
+-- @intent Initialize and evaluate LOUD/modded T3+ factory enhancement preferences (Materiels/Production) when the zone is safe, build count thresholds are met, and no other HQ factory in the zone is upgrading; returns enhancement ID or nil.
+-- @verify L2
+-- @param oFactory : Object
+-- @param tLZOrWZTeamData : Table
 function ConsiderFactoryEnhancement(oFactory, tLZOrWZTeamData)
     local sFunctionRef = 'ConsiderFactoryEnhancement'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -2866,8 +3297,8 @@ function ConsiderFactoryEnhancement(oFactory, tLZOrWZTeamData)
         local iBuildCountWanted = 10 + 5 * ((oFactory[M28ACU.refiUpgradeCount] or 0) + 1)
         local iTeam = oFactory:GetAIBrain().M28Team
         if M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass] and (oFactory[M28ACU.refiUpgradeCount] or 0) >= 1 then iBuildCountWanted = iBuildCountWanted + 3 end
-        if tLZOrWZTeamData[M28Map.subrefMexCountByTech][3] <= 2 then
-            iBuildCountWanted = iBuildCountWanted + 3 * (2 - tLZOrWZTeamData[M28Map.subrefMexCountByTech][3])
+        if tLZOrWZTeamData[M28Map.subrefMexCountByTech] and (tLZOrWZTeamData[M28Map.subrefMexCountByTech][3] or 0) <= 2 then
+            iBuildCountWanted = iBuildCountWanted + 3 * (2 - (tLZOrWZTeamData[M28Map.subrefMexCountByTech][3] or 0))
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Fac build count='..(oFactory[refiTotalBuildCount] or 0)..'; iBuildCountWanted='..iBuildCountWanted) end
         if (oFactory[refiTotalBuildCount] or 0) >= iBuildCountWanted then
@@ -2948,6 +3379,12 @@ function ConsiderFactoryEnhancement(oFactory, tLZOrWZTeamData)
     end
 end
 
+-- @intent Return the delay in seconds (60..240) scaled by map size and factory tech level before lower-tech land factories stop building combat units after higher tech is unlocked.
+-- @verify L2
+-- @param iFactoryTechLevel : Int
+-- @ensures result >= 60 and result <= 240
+-- @ensures (iFactoryTechLevel >= 3) => (result == 60)
+-- @ensures (iFactoryTechLevel <= 0) => (result == 60)
 function GetLandFactoryThrottleDelay(iFactoryTechLevel)
     --Returns the delay in seconds before lower-tech factories should stop building combat units
     --after the team has acquired higher-tech factories
@@ -2978,6 +3415,11 @@ function GetLandFactoryThrottleDelay(iFactoryTechLevel)
     return 60 --default fallback
 end
 
+-- @intent Return (iGunshipCount, iGunshipPressure, bHasPressure) for enemy T1/T2 gunships threatening friendly land units in tLZTeamData, or (0, 0, false) if none.
+-- @verify L2
+-- @param tLZTeamData : Table?
+-- @ensures result >= 0
+-- @ensures (tLZTeamData == nil) => (result == 0)
 function GetLowTechGunshipPressureAgainstLand(tLZTeamData)
     if not(tLZTeamData) then return 0, 0, false end
     if (tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) <= 0 then return 0, 0, false end
@@ -2996,6 +3438,10 @@ function GetLowTechGunshipPressureAgainstLand(tLZTeamData)
     return iGunshipCount, iGunshipPressure, true
 end
 
+-- @intent Return (iAirToGroundThreat, bAttackAirPresent) when enemy bombers or gunships are present in tLZTeamData, or (0, false) otherwise.
+-- @verify L2
+-- @param tLZTeamData : Table?
+-- @ensures (tLZTeamData == nil) => (result == 0)
 function GetAttackAirThreatAgainstLand(tLZTeamData)
     if not(tLZTeamData) then return 0, false end
     if ((tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil or next(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == nil) then return 0, false end
@@ -3006,10 +3452,21 @@ function GetAttackAirThreatAgainstLand(tLZTeamData)
     return tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0, true
 end
 
+-- @intent Return true iff local low-tech gunship pressure is severe (>=4 gunships or pressure >= max(550, 65% of attack-air threat)).
+-- @verify L2
+-- @param iGunshipCount : Int?
+-- @param iGunshipPressure : Scalar?
+-- @param iAttackAirThreat : Scalar?
 function IsSevereLowTechGunshipPressure(iGunshipCount, iGunshipPressure, iAttackAirThreat)
     return (iGunshipCount or 0) >= 4 or (iGunshipPressure or 0) >= math.max(550, (iAttackAirThreat or 0) * 0.65)
 end
 
+-- @intent Return (iMAACategory, bPreferT3MAA) selecting T3, T2 flak, or T1 MAA according to factory tech level, enemy air tech, and air-to-ground threat.
+-- @verify L2
+-- @param oFactory : Object
+-- @param iTeam : Int
+-- @param bPreferT2Flak : Bool?
+-- @param bAllowT1MAA : Bool?
 GetPreferredLandMAACategory = function(oFactory, iTeam, bPreferT2Flak, bAllowT1MAA)
     local iFactoryTechLevel = M28UnitInfo.GetUnitTechLevel(oFactory)
     local bPreferT3MAA = false
@@ -3032,6 +3489,13 @@ GetPreferredLandMAACategory = function(oFactory, iTeam, bPreferT2Flak, bAllowT1M
     end
 end
 
+-- @intent Select the MAA response category against T1/T2 gunships, returning (nil, false, true) to suppress ineffective T1/T2 flak when the enemy has T3 air unless local low-tech gunship pressure is severe and the team is not far behind on air.
+-- @verify L2
+-- @param oFactory : Object
+-- @param iTeam : Int
+-- @param iGunshipCount : Int?
+-- @param iGunshipPressure : Scalar?
+-- @param iAttackAirThreat : Scalar?
 GetPreferredLowTechGunshipResponseMAACategory = function(oFactory, iTeam, iGunshipCount, iGunshipPressure, iAttackAirThreat)
     local iFactoryTechLevel = M28UnitInfo.GetUnitTechLevel(oFactory)
     local bEnemyHasT3Air = M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] >= 3
@@ -3045,6 +3509,9 @@ GetPreferredLowTechGunshipResponseMAACategory = function(oFactory, iTeam, iGunsh
     return GetPreferredLandMAACategory(oFactory, iTeam, true, false)
 end
 
+-- @intent Intersect iMAACategoryWanted with amphibious or hover categories when the target zone is on a different land island, or return it unchanged on the same island.
+-- @verify L2
+-- @param bInSameIsland : Bool?
 local function ConvertLandFactoryMAACategoryForZone(iMAACategoryWanted, bInSameIsland)
     if iMAACategoryWanted and not(bInSameIsland) then
         return iMAACategoryWanted * M28UnitInfo.refCategoryAmphibious + iMAACategoryWanted * categories.HOVER
@@ -3052,6 +3519,11 @@ local function ConvertLandFactoryMAACategoryForZone(iMAACategoryWanted, bInSameI
     return iMAACategoryWanted
 end
 
+-- @intent Evaluate Support-mode MAA intent for a target land zone (recent gunship retreat, low-tech gunship flak shortfall, indirect-vs-MAA tradeoff, or general zone AA demand) and return an intent table or nil.
+-- @verify L2
+-- @param oFactory : Object
+-- @param iTeam : Int
+-- @param tContext : Table
 local function GetSupportLandFactoryMAAIntent(oFactory, iTeam, tContext)
     if tContext.bDontConsiderBuildingMAA then return nil end
 
@@ -3059,10 +3531,15 @@ local function GetSupportLandFactoryMAAIntent(oFactory, iTeam, tContext)
     local tLZTargetTeamData = tContext.tTargetLZTeamData
     local bEnemyHasT3Air = M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] >= 3
 
+    -- @intent Nested helper inside GetSupportLandFactoryMAAIntent: resolve preferred MAA category converted for target-zone island reachability.
+    -- @verify L2
+    -- @param bPreferT2Flak : Bool?
+    -- @param bAllowT1MAA : Bool?
     local function GetSupportCategory(bPreferT2Flak, bAllowT1MAA)
         return ConvertLandFactoryMAACategoryForZone(GetPreferredLandMAACategory(oFactory, iTeam, bPreferT2Flak, bAllowT1MAA), tContext.bInSameIsland)
     end
 
+    -- @intent Nested helper inside GetSupportLandFactoryMAAIntent: build a LowTechGunshipPressure intent table using island-converted low-tech gunship response MAA, or return nil if suppressed.
     local function GetLowTechGunshipCategory()
         local iCategoryWanted, bUsingT3LowTechGunshipResponse = GetPreferredLowTechGunshipResponseMAACategory(
             oFactory,
@@ -3172,12 +3649,12 @@ local function GetSupportLandFactoryMAAIntent(oFactory, iTeam, tContext)
             bStillWantMAA = false
         elseif ((M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir]) == nil or next(M28Team.tTeamData[iTeam][M28Team.reftoAllEnemyAir]) == nil) then
             local bNoAdjAirThreat = true
-            local iAdjDFAndIFThreat = (tContext.tTargetLZData[M28Map.subrefLZThreatAllyMobileDFTotal] or 0) + (tContext.tTargetLZData[M28Map.subrefLZThreatAllyMobileIndirectTotal] or 0)
-            local iAdjMAAThreat = (tContext.tTargetLZData[M28Map.subrefLZThreatAllyMAA] or 0)
+            local iAdjDFAndIFThreat = (tContext.tTargetLZTeamData[M28Map.subrefLZThreatAllyMobileDFTotal] or 0) + (tContext.tTargetLZTeamData[M28Map.subrefLZThreatAllyMobileIndirectTotal] or 0)
+            local iAdjMAAThreat = (tContext.tTargetLZTeamData[M28Map.subrefLZThreatAllyMAA] or 0)
             if ((tContext.tTargetLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tContext.tTargetLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                 for _, iAdjLZ in tContext.tTargetLZData[M28Map.subrefLZAdjacentLandZones] do
                     local tAdjLZTeamData = M28Map.tAllPlateaus[tContext.iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
-                    if ((tAdjLZTeamData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tAdjLZTeamData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
+                    if ((tAdjLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil and next(tAdjLZTeamData[M28Map.reftLZEnemyAirUnits]) ~= nil) then
                         bNoAdjAirThreat = false
                         break
                     else
@@ -3198,7 +3675,7 @@ local function GetSupportLandFactoryMAAIntent(oFactory, iTeam, tContext)
                     end
                 end
                 if M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] >= 1000 then iMaxMAARatioWanted = iMaxMAARatioWanted * 1.5 end
-                if iAdjMAAThreat * iMaxMAARatioWanted > iAdjDFAndIFThreat then
+                if iAdjMAAThreat > iAdjDFAndIFThreat * iMaxMAARatioWanted then
                     bStillWantMAA = false
                 end
             end
@@ -3213,6 +3690,12 @@ local function GetSupportLandFactoryMAAIntent(oFactory, iTeam, tContext)
     end
 end
 
+-- @intent Evaluate Mobile-mode MAA intent for a Fatboy or mobile land factory (escort guards, local low-tech gunship flak, local air threat, zone demand, or adjacent-zone support) and return an intent table or nil.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param iTeam : Int
+-- @param tContext : Table
 local function GetMobileLandFactoryMAAIntent(aiBrain, oFactory, iTeam, tContext)
     local iMAACategoryWanted = GetPreferredLandMAACategory(oFactory, iTeam, false, false)
     if not(aiBrain[M28Overseer.refbCloseToUnitCap]) then
@@ -3314,6 +3797,11 @@ local function GetMobileLandFactoryMAAIntent(aiBrain, oFactory, iTeam, tContext)
     end
 end
 
+-- @intent Evaluate Main-mode MAA intent for a land factory (proactive shortfall, high-priority nearby air defense, core-base T3 air defense, or overall team MAA ratio) and return an intent table or nil.
+-- @verify L2
+-- @param oFactory : Object
+-- @param iTeam : Int
+-- @param tContext : Table
 local function GetMainLandFactoryMAAIntent(oFactory, iTeam, tContext)
     local iFactoryTechLevel = M28UnitInfo.GetUnitTechLevel(oFactory)
 
@@ -3385,7 +3873,7 @@ local function GetMainLandFactoryMAAIntent(oFactory, iTeam, tContext)
             or (tContext.tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0) < 2500
         )
         and (tContext.tLZTeamData[M28Map.subrefMexCountByTech][2] + tContext.tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(2, tContext.tLZData[M28Map.subrefLZOrWZMexCount]))
-        and M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] < 2500 then
+        and (M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] or 0) < 2500 then
         local iEngiCategory = M28UnitInfo.refCategoryEngineer
         if iFactoryTechLevel == 2 then
             iEngiCategory = iEngiCategory - categories.TECH1
@@ -3445,6 +3933,11 @@ local function GetMainLandFactoryMAAIntent(oFactory, iTeam, tContext)
     end
 end
 
+-- @intent Dispatch land-factory MAA intent evaluation to Support, Mobile, or Main mode based on tContext.sMode.
+-- @verify L2
+-- @param oFactory : Object
+-- @param iTeam : Int
+-- @param tContext : Table
 GetLandFactoryMAAIntent = function(oFactory, iTeam, tContext)
     if tContext.sMode == 'Support' then
         return GetSupportLandFactoryMAAIntent(oFactory, iTeam, tContext)
@@ -3455,14 +3948,27 @@ GetLandFactoryMAAIntent = function(oFactory, iTeam, tContext)
     end
 end
 
+-- @intent Return true iff factory tech is >=2 or local enemy attack air is present with threat >=450, preventing speculative T1 MAA spam.
+-- @verify L2
+-- @param iFactoryTechLevel : Int
+-- @param bAttackAirPresent : Bool
+-- @param iAttackAirThreat : Scalar
 DoesT1LandFactoryPassAttackAirGate = function(iFactoryTechLevel, bAttackAirPresent, iAttackAirThreat)
     return iFactoryTechLevel >= 2 or (bAttackAirPresent and iAttackAirThreat >= 450)
 end
 
+-- @intent Return the hard cap (20) on concurrent T1 mobile AA units per brain.
+-- @verify L2
+-- @ensures result == 20
 GetMaxT1MAACount = function()
     return 20
 end
 
+-- @intent Return remaining non-negative early T1 artillery allowance (floor(T1_DF / 3) minus live and pending T1 indirect) while team land tech is strictly T1, or nil once T2+ land is unlocked.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param tLZTeamData : Table
 local function GetEarlyT1IndirectBuildAllowance(aiBrain, oFactory, tLZTeamData)
     if not(EntityCategoryContains((_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (M28UnitInfo.refCategoryLandFactory * categories.TECH1)), oFactory.UnitId))
             or (aiBrain[M28Economy.refiOurHighestLandFactoryTech] or 1) > 1
@@ -3489,6 +3995,13 @@ local function GetEarlyT1IndirectBuildAllowance(aiBrain, oFactory, tLZTeamData)
     return math.max(0, math.floor(iDirect / 3) - iIndirect)
 end
 
+-- @intent Return true iff sBPIDToBuild is a T1 indirect unit whose early T1 indirect allowance is exhausted (<1), redirecting to direct fire.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param tLZTeamData : Table
+-- @param sBPIDToBuild : String?
+-- @ensures (sBPIDToBuild == nil) => not result
 function ShouldRedirectEarlyT1IndirectPick(aiBrain, oFactory, tLZTeamData, sBPIDToBuild)
     if not(sBPIDToBuild) or not(EntityCategoryContains((_m28Cat and _m28Cat[44] or _m28InitCat and _m28InitCat()[44] or (M28UnitInfo.refCategoryIndirect * categories.TECH1)), sBPIDToBuild)) then
         return false
@@ -3497,10 +4010,21 @@ function ShouldRedirectEarlyT1IndirectPick(aiBrain, oFactory, tLZTeamData, sBPID
     return iAllowance ~= nil and iAllowance < 1
 end
 
+-- @intent Return the T1 non-skirmisher direct-fire mobile land category used when redirecting excess early T1 indirect picks.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param tLZTeamData : Table
 function GetPreferredEarlyT1DirectFallbackCategory(aiBrain, oFactory, tLZTeamData)
     return (_m28Cat and _m28Cat[45] or _m28InitCat and _m28InitCat()[45] or (M28UnitInfo.refCategoryMobileDFLand * categories.TECH1 - M28UnitInfo.refCategorySkirmisher))
 end
 
+-- @intent Proactively convert an ordinary T1 tank pick in a safe zone into a T1 indirect blueprint whenever early T1 indirect allowance is >=1, or return nil.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param tLZTeamData : Table
+-- @param sBlueprint : String?
 function GetProactiveT1IndirectBlueprint(aiBrain, oFactory, tLZTeamData, sBlueprint)
     if not(sBlueprint) or tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]
             or not(EntityCategoryContains((_m28Cat and _m28Cat[46] or _m28InitCat and _m28InitCat()[46] or ((M28UnitInfo.refCategoryMobileDFLand - M28UnitInfo.refCategorySkirmisher
@@ -3511,10 +4035,16 @@ function GetProactiveT1IndirectBlueprint(aiBrain, oFactory, tLZTeamData, sBluepr
     return GetBlueprintThatCanBuildOfCategory(aiBrain, (_m28Cat and _m28Cat[44] or _m28InitCat and _m28InitCat()[44] or (M28UnitInfo.refCategoryIndirect * categories.TECH1)), oFactory)
 end
 
+-- @intent Return truthy iff aiBrain cannot path to the enemy base over land, permitting generic amphibious combat fallback.
+-- @verify L2
+-- @param aiBrain : Object?
 local function ShouldAllowGenericAmphibiousLandFallback(aiBrain)
     return aiBrain and not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand])
 end
 
+-- @intent Return (bPrioritize, iEngineers, iCombat) during T1 land-pathable skirmishes when >=4 T1 engineers exist and T1 combat units trail the reclaim-adjusted target count.
+-- @verify L2
+-- @param aiBrain : Object
 function ShouldPrioritizeOpeningLandCombat(aiBrain)
     -- Covers the whole T1 land phase; a completed T2 land HQ hands production to the higher-tech rules.
     if (aiBrain[M28Economy.refiOurHighestLandFactoryTech] or 1) >= 2 or M28Map.bIsCampaignMap or not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]) then return false end
@@ -3544,6 +4074,9 @@ function ShouldPrioritizeOpeningLandCombat(aiBrain)
     return iEngineers >= 4 and iCombat < iCombatWanted, iEngineers, iCombat
 end
 
+-- @intent Return the effective land tech level unlocked for oFactory (max of factory tech and completed same-faction land HQs owned by aiBrain), cached for 1s on the factory.
+-- @verify L2
+-- @param oFactory : Object
 function GetLandProductionTech(oFactory)
     local aiBrain = oFactory:GetAIBrain()
     local iFactoryTech = M28UnitInfo.GetUnitTechLevel(oFactory)
@@ -3564,12 +4097,21 @@ function GetLandProductionTech(oFactory)
     return iTech
 end
 
+-- @intent Return true iff oFactory is a land factory and sBlueprint is a mobile direct-fire or indirect-fire land attacker (excluding engineers, ACUs, scouts, and experimentals).
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String
 local function IsLandAttackerBlueprint(oFactory, sBlueprint)
     return EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oFactory.UnitId)
         and EntityCategoryContains((_m28Cat and _m28Cat[49] or _m28InitCat and _m28InitCat()[49] or (categories.LAND * categories.MOBILE * (categories.DIRECTFIRE + categories.INDIRECTFIRE)
             - categories.ENGINEER - categories.COMMAND - categories.SCOUT - categories.EXPERIMENTAL)), sBlueprint)
 end
 
+-- @intent Return (bReserve, iOtherEngineerFactories, iLimit) when >=2 active T1 land factories exist and enough other factories already queue engineers so this factory should focus on combat units.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param tLZTeamData : Table
 function ShouldReserveLandFactoryForCombat(aiBrain, oFactory, tLZTeamData)
     if M28Map.bIsCampaignMap or not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]) then return false end
     if aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer) < 4 then return false end
@@ -3592,6 +4134,11 @@ function ShouldReserveLandFactoryForCombat(aiBrain, oFactory, tLZTeamData)
     return iFactories >= 2 and iOtherEngineerFactories >= iEngineerFactoryLimit, iOtherEngineerFactories, iEngineerFactoryLimit
 end
 
+-- @intent Return true for a T3 land factory on a land-pathable skirmish map when >=1 T3 engineer already exists in the zone, power is healthy, and the factory has built fewer than 3 T3 combat units.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param tLZTeamData : Table
 function ShouldPrioritizeInitialT3LandCombat(aiBrain, oFactory, tLZTeamData)
     if M28Map.bIsCampaignMap or not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand])
             or M28UnitInfo.GetUnitTechLevel(oFactory) ~= 3 then return false end
@@ -3602,6 +4149,9 @@ function ShouldPrioritizeInitialT3LandCombat(aiBrain, oFactory, tLZTeamData)
     return M28Conditions.GetFactoryLifetimeCount(oFactory, (_m28Cat and _m28Cat[50] or _m28InitCat and _m28InitCat()[50] or (categories.LAND * categories.MOBILE * categories.TECH3 * (categories.DIRECTFIRE + categories.INDIRECTFIRE) - categories.ENGINEER - categories.SCOUT))) < 3
 end
 
+-- @intent Return a preferred MAA category when the brain's standing land combat/experimental army needs mobile AA escorts (up to 20, capped by army count and 10%-13% mass share) after counting pending queues; otherwise nil.
+-- @verify L2
+-- @param oFactory : Object
 function GetLandArmyMAAFloorCategory(oFactory)
     local aiBrain = oFactory:GetAIBrain()
     if M28Map.bIsCampaignMap or not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand])
@@ -3644,6 +4194,19 @@ function GetLandArmyMAAFloorCategory(oFactory)
     return iCategoryWanted
 end
 
+-- @intent Evaluate static-AA coverage, air-deficit weighting, and mobile-AA-to-ground ratio caps to return updated (bDontConsiderBuildingMAA, iMinMAARatioFactor).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param tLZData : Table
+-- @param tLZTeamData : Table
+-- @param iTeam : Int
+-- @param iPlateau : Int
+-- @param iFactoryTechLevel : Int
+-- @param bDontConsiderBuildingMAA : Bool
+-- @param bEnemyLowTechGunshipsPressuringLandInZone : Bool
+-- @param bSevereLowTechGunshipsPressuringLandInZone : Bool
+-- @param iEnemyLowTechGunshipCountInZone : Int
+-- @param iEnemyLowTechGunshipPressureInZone : Scalar
 function EvaluateLandFactoryMAASuppression(aiBrain, tLZData, tLZTeamData, iTeam, iPlateau, iFactoryTechLevel, bDontConsiderBuildingMAA, bEnemyLowTechGunshipsPressuringLandInZone, bSevereLowTechGunshipsPressuringLandInZone, iEnemyLowTechGunshipCountInZone, iEnemyLowTechGunshipPressureInZone, bDebugMessages, tDebugContext, sFunctionRef)
     -- Check total AA coverage (mobile + static) vs enemy air threat
     -- This prevents overbuilding mobile AA when we already have sufficient static AA coverage
@@ -3759,6 +4322,10 @@ function EvaluateLandFactoryMAASuppression(aiBrain, tLZData, tLZTeamData, iTeam,
     return bDontConsiderBuildingMAA, iMinMAARatioFactor
 end
 
+-- @intent Main land-factory unit and support-upgrade selector: evaluates unit-cap pauses, support transitions, MAA/reclaim/transport/opening/support-zone/threat-ratio/island/overflow priorities, fog-of-war-honest turtle detection (P13-A4), centralized HQ upgrade deferral (P13-A3), and factory enhancements; returns (sBlueprintOrEnhancement, bIsEnhancement).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
     local sFunctionRef = 'GetBlueprintToBuildForLandFactory'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -3786,6 +4353,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
     local tLandScoutSelectionCounts = {}
     local iEngisInZone
+    -- @intent Nested helper inside GetBlueprintToBuildForLandFactory: lazily count and cache allied engineers currently in the factory's land zone.
     local function GetEngiCountInZone()
         if not(iEngisInZone) then
             local tEngisInZone = EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer, tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
@@ -3808,12 +4376,14 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
     if iFactoryTechLevel >= 2 then
         bHighMassAllowsEarlyHighTechEngineer = not(bHaveLowMass) and (iTeamAverageMassStored >= 0.75 or iTeamMassStored >= (iFactoryTechLevel == 2 and 600 or 1500) or (iTeamAverageMassStored >= 0.55 and iTeamNetMass > 0 and iTeamGrossMass >= (iFactoryTechLevel == 2 and 8 or 14)))
     end
+    -- @intent Nested helper inside GetBlueprintToBuildForLandFactory: lazily query and cache oFactory's lifetime completed count of non-engineer mobile land units at iFactoryTechLevel.
     local function GetCurrentTechMobileUnitLifetimeCount()
         if not(iCurrentTechMobileUnitLifetimeCount) then
             iCurrentTechMobileUnitLifetimeCount = M28Conditions.GetFactoryLifetimeCount(oFactory, categories.LAND * categories.MOBILE * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel) - M28UnitInfo.refCategoryEngineer) or 0
         end
         return iCurrentTechMobileUnitLifetimeCount
     end
+    -- @intent Nested helper inside GetBlueprintToBuildForLandFactory: return true for T2+ factories without high-mass overflow until at least 1 current-tech mobile land unit has been built, emitting throttled diagnostics.
     local function ShouldDelayGenericHighTechEngineer()
         local bDelay = iFactoryTechLevel >= 2 and not(bHighMassAllowsEarlyHighTechEngineer) and GetCurrentTechMobileUnitLifetimeCount() < iMinCurrentTechUnitsBeforeGenericEngineer
         if iFactoryTechLevel >= 2 and M28Diagnostics.ShouldLog('Factory', aiBrain:GetArmyIndex(), 'engineer:'..oFactory.EntityId) then
@@ -3823,6 +4393,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
         return bDelay
     end
     local bPreferThisFactoryForEarlyT1Engineers
+    -- @intent Nested helper inside GetBlueprintToBuildForLandFactory: return and memoize whether this core-base T1 factory should own early (<=420s) T1 engineer builds (always true under opening power pressure, else lowest build-count core T1 factory).
     local function ShouldThisFactoryOwnEarlyT1EngineerProduction()
         if bPreferThisFactoryForEarlyT1Engineers ~= nil then
             return bPreferThisFactoryForEarlyT1Engineers
@@ -3913,11 +4484,16 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                     if M28Utilities.GetDistanceBetweenPositions(oACU:GetPosition(), oFactory:GetPosition()) <= 200 then
                         --Are we either non-seraphim, or lack other factions?
                         if EntityCategoryContains(categories.SERAPHIM, oFactory.UnitId) then
+                            local bHaveNonSeraphimTeammate = false
                             for iBrain, oBrain in M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains] do
-                                if not(oBrain:GetArmyIndex() == M28UnitInfo.refFactionSeraphim) then
+                                if not(oBrain:GetFactionIndex() == M28UnitInfo.refFactionSeraphim) then
+                                    bHaveNonSeraphimTeammate = true
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We are seraphim and have non-seraphim on our team so wont apply ACU land scout override to build more from this fac') end
                                     break
                                 end
+                            end
+                            if not(bHaveNonSeraphimTeammate) then
+                                bDontConsiderLandScouts = false
                             end
                         else
                             bDontConsiderLandScouts = false
@@ -4218,6 +4794,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
     local sBPIDToBuild
     local iCurrentConditionToTry = 0
 
+    -- @intent Nested helper inside GetBlueprintToBuildForLandFactory: allow support-factory upgrades only when aiBrain already owns a higher-tech land HQ (strictly keeping HQ upgrades centralized in M28Team per P13-A3) and zone/economy/personality gates pass; returns upgrade blueprint or false/nil.
     local function ConsiderUpgrading()
         --If this is a support factory or T1 factory then only consider upgrading if we have spare idle factories in this LZ, subject to how many factories we have
         if bContinueLowerTechLandProduction then
@@ -4258,29 +4835,10 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 end
                 --T2 fac to T3 - dont upgrade if not core zone, unless have T3 mex in the zone or lots of mass and no recent power stall
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': If we have T2 land fac in minor zone then wont upgrade unless either T3 mex in zone, or lots of mass, iFactoryTechLevel='..iFactoryTechLevel..'; tLZTeamData[M28Map.subrefLZbCoreBase]='..tostring(tLZTeamData[M28Map.subrefLZbCoreBase])..'; Mass% stored='..aiBrain:GetEconomyStoredRatio('MASS')..'; Gross mass income='..aiBrain[M28Economy.refiGrossMassBaseIncome]..'; tLZData[M28Map.subrefLZOrWZMexCount]='..tLZData[M28Map.subrefLZOrWZMexCount]..'; bHaveLowMass='..tostring(bHaveLowMass)..'; bHaveLowPower='..tostring(bHaveLowPower)..'; Primary fac='..tostring(oFactory[refbPrimaryFactoryForIslandOrPond] or false)..'; tLZTeamData[M28Map.subrefMexCountByTech][3]='..(tLZTeamData[M28Map.subrefMexCountByTech][3] or 'nil')..'; Condition part 1='..tostring(iFactoryTechLevel >= 2 and not(tLZTeamData[M28Map.subrefLZbCoreBase]) and (aiBrain:GetEconomyStoredRatio('MASS') < 0.8 and aiBrain[M28Economy.refiGrossMassBaseIncome] < 80))..'; Condition part2='..tostring((tLZData[M28Map.subrefLZOrWZMexCount] == 0 and not(bHaveLowMass) and not(bHaveLowPower) and oFactory[refbPrimaryFactoryForIslandOrPond]))..'; Condition part 3='..tostring((tLZData[M28Map.subrefLZOrWZMexCount] > 0 and tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(2, tLZData[M28Map.subrefLZOrWZMexCount] * 0.5)))) end
+                --P13-A3: HQ upgrades stay strictly centralized in M28Team (only support-factory upgrades proceed below bHaveHigherTechHQ guard).
                 if iFactoryTechLevel >= 2 and not(tLZTeamData[M28Map.subrefLZbCoreBase]) and (aiBrain:GetEconomyStoredRatio('MASS') < 0.8 and aiBrain[M28Economy.refiGrossMassBaseIncome] < 80 and not((M28Map.bIsCampaignMap and not(bHaveLowMass)) or (tLZData[M28Map.subrefLZOrWZMexCount] == 0 and FactoryEcoAllowsOptionalProduction(tFactoryEco) and oFactory[refbPrimaryFactoryForIslandOrPond] and (oFactory[refiTotalBuildCount] or 0) >= 10) or (tLZData[M28Map.subrefLZOrWZMexCount] > 0 and tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(2, tLZData[M28Map.subrefLZOrWZMexCount] * 0.5)))) then
                     bConsiderUpgrading = false
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want to go to T3 outside a core zone yet') end
-                elseif not(tLZTeamData[M28Map.subrefLZbCoreBase]) and iFactoryTechLevel >= aiBrain[M28Economy.refiOurHighestFactoryTechLevel] and aiBrain:GetEconomyStoredRatio('MASS') < 0.8 then
-                    bConsiderUpgrading = false
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want a minor LZ to get an HQ when our main base doesnt') end
-                else
-                    --Dont upgrade lots of HQs at once outside the core zone for non-primary factories (and also dont upgrade multiple in core zone if have active HQ upgrades)
-                    if not(oFactory[refbPrimaryFactoryForIslandOrPond]) and (not(tLZTeamData[M28Map.subrefLZbCoreBase]) or bHaveLowMass or M28Team.DoesBrainHaveActiveHQUpgradesOfCategory(aiBrain, M28UnitInfo.refCategoryLandFactory)) and iFactoryTechLevel >= aiBrain[M28Economy.refiOurHighestLandFactoryTech] then
-                        local iHQSearchCategory
-                        if iFactoryTechLevel == 1 then iHQSearchCategory = (_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (M28UnitInfo.refCategoryLandFactory * categories.TECH1))
-                        elseif iFactoryTechLevel == 2 then iHQSearchCategory = M28UnitInfo.refCategoryLandHQ
-                        end
-
-                        local iHQUpgradesOfThisAndLowerTech = M28Team.DoesBrainHaveActiveHQUpgradesOfCategory(aiBrain, iHQSearchCategory, true)
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Non-primary factory considering upgrading but we already have an active upgrade of this or lower tech, iHQUpgradesOfThisAndLowerTech='..iHQUpgradesOfThisAndLowerTech) end
-                        if iHQUpgradesOfThisAndLowerTech >= 1 and (oFactory[refiTotalBuildCount] or 0) < 25 + 25 * iHQUpgradesOfThisAndLowerTech then
-                            if not(FactoryEcoAllowsHighTechProduction(tFactoryEco)) or aiBrain:GetEconomyStoredRatio('MASS') <= 0.15 + 0.05 * iHQUpgradesOfThisAndLowerTech or aiBrain:GetEconomyStoredRatio('ENERGY') <= 0.99 then
-                                bConsiderUpgrading = false
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont want to upgrade factory yet due to not enough mass potentially and having lots of other factory upgrades active') end
-                            end
-                        end
-                    end
                 end
 
             else
@@ -4296,13 +4854,13 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
         if bConsiderUpgrading then
             sBPIDToBuild = M28UnitInfo.GetUnitUpgradeBlueprint(oFactory, true)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will try and upgrade, sBPIDToBuild (i.e. unit we want to upgrade to)='..(sBPIDToBuild or 'nil')) end
-            if sBPIDToBuild then M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd) end
             return sBPIDToBuild
         end
     end
     --subfunctions to mean we can do away with the 'current condition == 1, == 2.....==999 type approach making it much easier to add to
     local bOpeningCombatWanted, iOpeningEngineers, iOpeningCombat
     local bShareCombatWanted, iEngineerFactories, iEngineerFactoryLimit
+    -- @intent Nested helper inside GetBlueprintToBuildForLandFactory: resolve a category (or 'Upgrade') into an override-adjusted blueprint with opening/initial-T3 combat swaps, low-mass fallback, proactive T1 indirect promotion, and early T1 indirect redirection.
     local function ConsiderBuildingCategory(iCategoryToBuild)
         if iCategoryToBuild == 'Upgrade' then
             if ConsiderUpgrading() then
@@ -4402,7 +4960,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
     if M28Utilities.IsTableEmpty(tLandFactoriesInZone) == false then
         local iCurFacTech
         for iCurFac, oCurFac in tLandFactoriesInZone do
-            if oFactory:GetFractionComplete() == 1 then
+            if oCurFac:GetFractionComplete() == 1 then
                 iCurFacTech = M28UnitInfo.GetUnitTechLevel(oCurFac)
                 tiLandFactoriesByTechInZone[iCurFacTech] = (tiLandFactoriesByTechInZone[iCurFacTech] or 0) + 1
             end
@@ -4654,7 +5212,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iAdjLZ='..iAdjLZ..'; Air to ground threat='..(tAdjLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0)..'; Signif Reclaim='..tAdjLZData[M28Map.subrefTotalSignificantMassReclaim]..'; Dangerous enemies='..tostring(tAdjLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ] or false)..'; Dist to closest enemy base='..M28Utilities.GetDistanceBetweenPositions(tAdjLZTeamData[M28Map.reftClosestEnemyBase], tAdjLZData[M28Map.subrefMidpoint])..'; Mod dist%='..tAdjLZTeamData[M28Map.refiModDistancePercent]..'; Wants BP='..tostring(tAdjLZTeamData[M28Map.subrefTbWantBP])) end
                 if tAdjLZTeamData[M28Map.refiEnemyAirToGroundThreat] > 0 then break end
                 if tAdjLZTeamData[M28Map.refiModDistancePercent] <= tLZTeamData[M28Map.refiModDistancePercent] and tAdjLZData[M28Map.subrefTotalSignificantMassReclaim] >= 400 * iFactoryTechLevel and (tAdjLZTeamData[M28Map.subrefTbWantBP] or tAdjLZData[M28Map.subrefTotalSignificantMassReclaim] >= 2000) then
-                    if not(tAdjLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and not(tAdjLZTeamData[M28Map.subrefLZbCoreBase]) and (tAdjLZData[M28Map.subrefTotalSignificantMassReclaim] >= 4000 or M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tAdjLZTeamData, M28UnitInfo.refCategoryLandFactory)) then
+                    if not(tAdjLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) and not(tAdjLZTeamData[M28Map.subrefLZbCoreBase]) and (tAdjLZData[M28Map.subrefTotalSignificantMassReclaim] >= 4000 or M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tAdjLZTeamData, M28UnitInfo.refCategoryLandFactory) == 0) then
                         local iEngisInZoneAlready = M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tAdjLZTeamData, M28UnitInfo.refCategoryEngineer)
                         if iEngisInZoneAlready < 10 and (tAdjLZData[M28Map.subrefTotalSignificantMassReclaim] >= 1500 + 750 * iEngisInZoneAlready or ((tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil or next(tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == nil) or M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryEngineer, tAdjLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) then
                             bHaveHighReclaimSafeZoneNearby = true
@@ -4698,7 +5256,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
             elseif ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) and (iFactoryTechLevel == 1 or iTankLC >= 3) then
                 for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                     local tAdjLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
-                    if (tAdjLZTeamData[M28Map.subrefLZThreatEnemyStructureDFByRange] or 0) > 0 then
+                    if (tAdjLZTeamData[M28Map.subrefThreatEnemyDFStructures] or 0) > 0 then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': enemy has PD in adjacent zone so want to abort the DF prioroitisation') end
                         break
                     elseif tAdjLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ] then
@@ -5203,7 +5761,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                     if oUnit:GetFractionComplete() == 1 and not(oUnit:IsUnitState('Upgrading')) then
                         local iCurTech = M28UnitInfo.GetUnitTechLevel(oUnit)
                         if iCurTech == iFactoryTechLevel then iExistingFactoriesAbleToBuildInZone = iExistingFactoriesAbleToBuildInZone + 1
-                        elseif iCurTech > iFactoryTechLevel then iExistingFactoriesAbleToBuildInZone = (iCurTech - iFactoryTechLevel) * 2
+                        elseif iCurTech > iFactoryTechLevel then iExistingFactoriesAbleToBuildInZone = iExistingFactoriesAbleToBuildInZone + (iCurTech - iFactoryTechLevel) * 2
                         end
                     end
                 end
@@ -5566,7 +6124,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                             if tPathingData[M28Map.subrefIslandClosestLZRef] then
                                 local tIslandLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][tPathingData[M28Map.subrefIslandClosestLZRef]]
                                 local tIslandLZTeamData = tIslandLZData[M28Map.subrefLZTeamData][iTeam]
-                                if not (tIslandLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]) and ((tIslandLZData[M28Map.subrefMexUnbuiltLocations]) ~= nil and next(tIslandLZData[M28Map.subrefMexUnbuiltLocations]) ~= nil) and tIslandLZData[M28Map.subrefTbWantBP] then
+                                if not (tIslandLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]) and ((tIslandLZData[M28Map.subrefMexUnbuiltLocations]) ~= nil and next(tIslandLZData[M28Map.subrefMexUnbuiltLocations]) ~= nil) and tIslandLZTeamData[M28Map.subrefTbWantBP] then
                                     if ConsiderBuildingCategory((_m28Cat and _m28Cat[72] or _m28InitCat and _m28InitCat()[72] or (M28UnitInfo.refCategoryEngineer - categories.FIELDENGINEER))) then
                                         return sBPIDToBuild
                                     end
@@ -5633,15 +6191,15 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                 if tLZTeamData[M28Map.subrefMexCountByTech][3] < tLZData[M28Map.subrefLZOrWZMexCount] and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] < 3 then
                     local iEnemyT3MexCount = M28Conditions.GetHighestOtherTeamT3MexCount(iTeam)
                     local iEnemyT2MexCount = M28Conditions.GetHighestOtherTeamT2AndT3MexCount(iTeam) - iEnemyT3MexCount
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iEnemyT3MexCount='..iEnemyT3MexCount..'; iEnemyT2MexCount='..iEnemyT2MexCount..'; GetEnemyTeamActualMassIncome='..M28Conditions.GetEnemyTeamActualMassIncome(iTeam)..'; subrefiTeamGrossMass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iEnemyT3MexCount='..iEnemyT3MexCount..'; iEnemyT2MexCount='..iEnemyT2MexCount..'; GetEstimatedEnemyTeamMassIncome='..M28Conditions.GetEstimatedEnemyTeamMassIncome(iTeam)..'; subrefiTeamGrossMass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]) end
                     --Dont treat as a turtle if we have far better eco
                     if (M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][3] >= 2 and iEnemyT3MexCount < 1.5 * M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][3])
                             or (M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][3] <= 2 and M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][2] >= 4 and iEnemyT2MexCount < 1.5 * M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][2]) then
                         --Have significant eco lead, so dont treat as turtle
-                    elseif GetGameTimeSeconds() <= 360 and (GetGameTimeSeconds() <= 300 or iEnemyT2MexCount < 3 or iEnemyT2MexCount * 0.5 / M28Team.iPlayersAtGameStart * 0.5 <= M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][2]) then
+                    elseif GetGameTimeSeconds() <= 360 and (GetGameTimeSeconds() <= 300 or iEnemyT2MexCount < 3 or iEnemyT2MexCount * 0.5 / math.max(1, M28Team.iPlayersAtGameStart * 0.5) <= M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][2]) then
                         --Too early game to tell if enemy is turtling
-                    --A human player will be able to easily tell if enemy is turtling, so below is to act as a very rough proxy (less accurate than human in vast majority of cases):
-                    elseif M28Conditions.ZoneWantsT1Spam(tLZTeamData, iTeam) and M28Conditions.GetEnemyTeamActualMassIncome(iTeam) < 1.2 * M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] then
+                    --P13-A4: Fog-of-war-honest eco estimate for turtle detection (no enemy brain income peek).
+                    elseif M28Conditions.ZoneWantsT1Spam(tLZTeamData, iTeam) and M28Conditions.GetEstimatedEnemyTeamMassIncome(iTeam) < 1.2 * M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want more t1 spam') end
                     else
                         bSaveMassForTurtling = true
@@ -5710,7 +6268,9 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                     end
                 end
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iUpgradingCount='..iUpgradingCount..'; iUnitCountToUpgrade pre this='..iUnitCountToUpgrade) end
-                iUnitCountToUpgrade = iUnitCountToUpgrade + (iUpgradingCount + (iUpgradingCount - 1)) * 6
+                if iUpgradingCount > 0 then
+                    iUnitCountToUpgrade = iUnitCountToUpgrade + (iUpgradingCount + (iUpgradingCount - 1)) * 6
+                end
 
 
             else
@@ -6005,7 +6565,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
         --MAA builder if nearby enemy strat and we lack significant groundAA
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if iFactoryTechLevel >= 2 and not(bDontConsiderBuildingMAA) and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] >= 1700 and tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] <= math.min(2500, M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]) and M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] <= 2500 and not(tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) then
+        if iFactoryTechLevel >= 2 and not(bDontConsiderBuildingMAA) and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] >= 1700 and tLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] <= math.min(2500, M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]) and (M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] or 0) <= 2500 and not(tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) then
             local iNearbyMAAThreat = (tLZTeamData[M28Map.subrefLZThreatAllyMAA] or 0)
             local bNearbyEnemyCombatThreat = false
             local bNearbyEnemyAirToGroundThreat = false
@@ -6076,7 +6636,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
 
             --Upgrade factory if this LZ is lagging behind tech wise (but not if low mass if this isn't a core LZ
             iCurrentConditionToTry = iCurrentConditionToTry + 1
-            if iFactoryTechLevel == 1 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] >= 2 and (iLandFactoriesInLZ >= 4 or M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] == 3) and (tLZTeamData[M28Map.subrefLZbCoreBase] or (tLZTeamData[M28Map.subrefLZCoreExpansion] and (not (bHaveLowMass) or M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZData[M28Map.subrefMidpoint])] >= 7)))
+            if iFactoryTechLevel == 1 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] >= 2 and (iLandFactoriesInLZ >= 4 or M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] == 3) and (tLZTeamData[M28Map.subrefLZbCoreBase] or (tLZTeamData[M28Map.subrefLZCoreExpansion] and (not (bHaveLowMass) or ((M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount] and M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZData[M28Map.subrefMidpoint])]) or 0) >= 7)))
 
                     --AI brain specific adjustments
                     and (not(aiBrain[M28Overseer.refbPrioritiseAir] or aiBrain[M28Overseer.refbPrioritiseLowTech] or aiBrain[M28Overseer.refbPrioritiseNavy]) or (not(bHaveLowMass) and iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestLandFactoryTech]) or iFactoryTechLevel < M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] - 1 or iFactoryTechLevel < aiBrain[M28Economy.refiOurHighestAirFactoryTech] - 1)
@@ -6090,7 +6650,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                         for iUnit, oUnit in tLZTeamData[M28Map.subreftoActiveUpgrades] do
                             if EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oUnit.UnitId) then
                                 if bDebugMessages == true then
-                                    LOG(sFunctionRef .. ': Have an active land factory upgrade=' .. oUnit.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oUnit.UnitId) .. '; Is unit valid=' .. tostring(M28UnitInfo.IsUnitValid(oUnit)) .. '; Fraction complete=' .. oUnit:GetFractionComplete() .. '; Work progress=' .. oUnit:GetWorkProgress())
+                                    LOG(sFunctionRef .. ': Have an active land factory upgrade=' .. oUnit.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oUnit) .. '; Is unit valid=' .. tostring(M28UnitInfo.IsUnitValid(oUnit)) .. '; Fraction complete=' .. oUnit:GetFractionComplete() .. '; Work progress=' .. oUnit:GetWorkProgress())
                                 end
                                 bUpgradingLandFactory = true
                                 break
@@ -6307,11 +6867,11 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                                 if M28Utilities.bQuietModActive and iFactoryTechLevel == 2 and categories.ual0204 and EntityCategoryContains(categories.AEON, oFactory.UnitId) then
                                     local tLiveSnipers = oFactory:GetAIBrain():GetListOfUnits(categories.ual0204, false, true)
                                     if table.getn(tLiveSnipers) < 5 then
-                                        if GetBlueprintThatCanBuildOfCategory(oFactory:GetAIBrain(), (_m28Cat and _m28Cat[81] or _m28InitCat and _m28InitCat()[81] or (M28UnitInfo.refCategorySniperBot * categories.TECH2)), oFactory) then return sBPIDToBuild end
+                                        if ConsiderBuildingCategory((_m28Cat and _m28Cat[81] or _m28InitCat and _m28InitCat()[81] or (M28UnitInfo.refCategorySniperBot * categories.TECH2))) then return sBPIDToBuild end
                                     end
                                 end
                                 if ConsiderBuildingCategory(M28UnitInfo.refCategoryMobileDFLand) then return sBPIDToBuild end
-                                iOldDistToConsider = iDistToEnemyBaseToConsider
+                                iDistToEnemyBaseToConsider = iOldDistToConsider
                             else
                                 break
                             end
@@ -6425,7 +6985,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                     for iUnit, oUnit in tLZTeamData[M28Map.subreftoActiveUpgrades] do
                         if EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oUnit.UnitId) then
                             if bDebugMessages == true then
-                                LOG(sFunctionRef .. ': Have an active land factory upgrade=' .. oUnit.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oUnit.UnitId) .. '; Is unit valid=' .. tostring(M28UnitInfo.IsUnitValid(oUnit)) .. '; Fraction complete=' .. oUnit:GetFractionComplete() .. '; Work progress=' .. oUnit:GetWorkProgress())
+                                LOG(sFunctionRef .. ': Have an active land factory upgrade=' .. oUnit.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oUnit) .. '; Is unit valid=' .. tostring(M28UnitInfo.IsUnitValid(oUnit)) .. '; Fraction complete=' .. oUnit:GetFractionComplete() .. '; Work progress=' .. oUnit:GetWorkProgress())
                             end
                             bUpgradingLandFactory = true
                             break
@@ -6436,9 +6996,10 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                     LOG(sFunctionRef .. ': bUpgradingLandFactory=' .. tostring(bUpgradingLandFactory) .. '; bHaveLowMass=' .. tostring(bHaveLowMass) .. '; Lowest mass % stored=' .. M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored])
                 end
                 if not (bUpgradingLandFactory) or (not (bHaveLowMass) and (aiBrain[M28Economy.refiOurHighestLandFactoryTech] == 3 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 4000 or M28Conditions.GetFactoryLifetimeCount(oFactory, nil, true) >= 25) and (iFactoryTechLevel == 1 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.5)) then
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': subrefLZCoreExpansion='..tostring(tLZTeamData[M28Map.subrefLZCoreExpansion] or false)..'; bHaveLowPower='..tostring(bHaveLowPower)..'; Island mex count='..(M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZData[M28Map.subrefMidpoint])] or 'nil')..'; tLZTeamData[M28Map.subrefLZSValue]='..tLZTeamData[M28Map.subrefLZSValue]..'; StallingMass='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass])..'; tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][iFactoryTechLevel + 1]='..(tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][iFactoryTechLevel + 1] or 'nil')..'; refbPrimaryFactoryForIslandOrPond='..tostring(oFactory[refbPrimaryFactoryForIslandOrPond] or false)..'; Row1 condition='..tostring((tLZTeamData[M28Map.subrefLZbCoreBase] or (tLZTeamData[M28Map.subrefLZCoreExpansion] and (not (bHaveLowMass) or M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZData[M28Map.subrefMidpoint])] >= 7))))..'; Row2 condition='..tostring((not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) and not(bHaveLowPower) and (tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][iFactoryTechLevel + 1] > 0 or (tLZTeamData[M28Map.subrefLZSValue] >= 15000 and M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[83] or _m28InitCat and _m28InitCat()[83] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])))) and tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(2, math.max(1, tLZData[M28Map.subrefLZOrWZMexCount])) and (tLZData[M28Map.subrefLZOrWZMexCount] >= 2 or tLZTeamData[M28Map.subrefLZSValue] >= 15000 or M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZData[M28Map.subrefMidpoint])] >= 3) and aiBrain[M28Economy.refiOurHighestAirFactoryTech] >= 3 and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0))) end
-                    if (tLZTeamData[M28Map.subrefLZbCoreBase] or (tLZTeamData[M28Map.subrefLZCoreExpansion] and (not (bHaveLowMass) or M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZData[M28Map.subrefMidpoint])] >= 7
-                            or (not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) and not(bHaveLowPower) and oFactory[refbPrimaryFactoryForIslandOrPond] and (tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][iFactoryTechLevel + 1] > 0 or (tLZTeamData[M28Map.subrefLZSValue] >= 15000 and M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[83] or _m28InitCat and _m28InitCat()[83] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])))) and tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(2, math.max(1, tLZData[M28Map.subrefLZOrWZMexCount])) and (tLZData[M28Map.subrefLZOrWZMexCount] >= 2 or tLZTeamData[M28Map.subrefLZSValue] >= 15000 or M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZData[M28Map.subrefMidpoint])] >= 3) and aiBrain[M28Economy.refiOurHighestAirFactoryTech] >= 3 and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0)))) then
+                    local iCurIslandMexCount = (M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount] and M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZData[M28Map.subrefMidpoint])]) or 0
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': subrefLZCoreExpansion='..tostring(tLZTeamData[M28Map.subrefLZCoreExpansion] or false)..'; bHaveLowPower='..tostring(bHaveLowPower)..'; Island mex count='..iCurIslandMexCount..'; tLZTeamData[M28Map.subrefLZSValue]='..tLZTeamData[M28Map.subrefLZSValue]..'; StallingMass='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass])..'; tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][iFactoryTechLevel + 1]='..(tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][iFactoryTechLevel + 1] or 'nil')..'; refbPrimaryFactoryForIslandOrPond='..tostring(oFactory[refbPrimaryFactoryForIslandOrPond] or false)..'; Row1 condition='..tostring((tLZTeamData[M28Map.subrefLZbCoreBase] or (tLZTeamData[M28Map.subrefLZCoreExpansion] and (not (bHaveLowMass) or iCurIslandMexCount >= 7))))..'; Row2 condition='..tostring((not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) and not(bHaveLowPower) and (tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][iFactoryTechLevel + 1] > 0 or (tLZTeamData[M28Map.subrefLZSValue] >= 15000 and M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[83] or _m28InitCat and _m28InitCat()[83] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])))) and tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(2, math.max(1, tLZData[M28Map.subrefLZOrWZMexCount])) and (tLZData[M28Map.subrefLZOrWZMexCount] >= 2 or tLZTeamData[M28Map.subrefLZSValue] >= 15000 or iCurIslandMexCount >= 3) and aiBrain[M28Economy.refiOurHighestAirFactoryTech] >= 3 and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0))) end
+                    if (tLZTeamData[M28Map.subrefLZbCoreBase] or (tLZTeamData[M28Map.subrefLZCoreExpansion] and (not (bHaveLowMass) or iCurIslandMexCount >= 7
+                            or (not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) and not(bHaveLowPower) and oFactory[refbPrimaryFactoryForIslandOrPond] and (tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][iFactoryTechLevel + 1] > 0 or (tLZTeamData[M28Map.subrefLZSValue] >= 15000 and M28Utilities.IsTableEmpty(EntityCategoryFilterDown((_m28Cat and _m28Cat[83] or _m28InitCat and _m28InitCat()[83] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])))) and tLZTeamData[M28Map.subrefMexCountByTech][3] >= math.min(2, math.max(1, tLZData[M28Map.subrefLZOrWZMexCount])) and (tLZData[M28Map.subrefLZOrWZMexCount] >= 2 or tLZTeamData[M28Map.subrefLZSValue] >= 15000 or iCurIslandMexCount >= 3) and aiBrain[M28Economy.refiOurHighestAirFactoryTech] >= 3 and M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0)))) then
                         local iAdjustFactor = 1
                         if aiBrain[M28Overseer.refbPrioritiseAir] or aiBrain[M28Overseer.refbPrioritiseLowTech] or aiBrain[M28Overseer.refbPrioritiseNavy] then iAdjustFactor = 2
                         else
@@ -6484,7 +7045,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
                         LOG(sFunctionRef .. ': Time ' .. GetGameTimeSeconds() .. '; aiBrain[M28Overseer.refiDistanceToNearestEnemyBase]=' .. (aiBrain[M28Overseer.refiDistanceToNearestEnemyBase] or 'nil') .. '; iPlateau=' .. (iPlateau or 'nil') .. '; iLandZone=' .. (iLandZone or 'nil') .. '; iEnemyLandZone=' .. (iEnemyLandZone or 'nil') .. '; Factory=' .. oFactory.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oFactory) .. ' at position ' .. repru(oFactory:GetPosition()) .. '; Primary enemy base location=' .. repru(M28Map.GetPrimaryEnemyBaseLocation(aiBrain)))
                     end
                     local iDistToEnemyBaseToConsider
-                    if iEnemyLandZone == iLandZone then
+                    if not(iEnemyLandZone == iLandZone) then
                         iDistToEnemyBaseToConsider = (M28Map.GetTravelDistanceBetweenLandZones(iPlateau, iLandZone, iEnemyLandZone) or aiBrain[M28Overseer.refiDistanceToNearestEnemyBase]) * 0.5
                     else
                         iDistToEnemyBaseToConsider = aiBrain[M28Overseer.refiDistanceToNearestEnemyBase] * 0.4
@@ -6751,7 +7312,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
         iCurrentConditionToTry = iCurrentConditionToTry + 1
         if iFactoryTechLevel == 1 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] >= 2 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 20 and GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastMassStall] or -5) >= 3 then
             if ((tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil and next(tLZTeamData[M28Map.subreftoActiveUpgrades]) ~= nil) and table.getn(tLZTeamData[M28Map.subreftoActiveUpgrades]) >= 3 then
-                if (tLZTeamData[M28Map.subrefLZbCoreBase] or (tLZTeamData[M28Map.subrefLZCoreExpansion] and (not (bHaveLowMass) or (not(aiBrain[M28Overseer.refbPrioritiseAir] or aiBrain[M28Overseer.refbPrioritiseLowTech]) or M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZData[M28Map.subrefMidpoint])] >= 7)))) then
+                if (tLZTeamData[M28Map.subrefLZbCoreBase] or (tLZTeamData[M28Map.subrefLZCoreExpansion] and (not (bHaveLowMass) or (not(aiBrain[M28Overseer.refbPrioritiseAir] or aiBrain[M28Overseer.refbPrioritiseLowTech]) or ((M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount] and M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandMexCount][NavUtils.GetLabel(M28Map.refPathingTypeLand, tLZData[M28Map.subrefMidpoint])]) or 0) >= 7)))) then
                     local iCurMexUpgrades = 0
                     local iCurT1FactoryUpgrades = 0
                     for iUnit, oUnit in tLZTeamData[M28Map.subreftoActiveUpgrades] do
@@ -6815,7 +7376,7 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
         if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.95 then
             if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefLZTAlliedCombatUnits]) or table.getn(tLZTeamData[M28Map.subrefLZTAlliedCombatUnits]) < 25 then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to overflow and no combat units in this zone so will get some') end
-                if tLZTeamData[M28Map.subrefTbWantBP] and ConsiderBuildingCategory((_m28Cat and _m28Cat[86] or _m28InitCat and _m28InitCat()[86] or (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryIndirect))) then return sBPIDToBuild end
+                if tLZTeamData[M28Map.subrefTbWantBP] and ConsiderBuildingCategory(M28UnitInfo.refCategoryEngineer) then return sBPIDToBuild end
                 if ConsiderBuildingCategory((_m28Cat and _m28Cat[86] or _m28InitCat and _m28InitCat()[86] or (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryIndirect))) then return sBPIDToBuild end
             end
         end
@@ -6828,6 +7389,10 @@ function GetBlueprintToBuildForLandFactory(aiBrain, oFactory)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Updated time that last had nothing to build for land factory to '..M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadNothingToBuildForLandFactory]) end
 end
 
+-- @intent Top-level factory dispatcher: route oFactory by type (land, experimental land, air, naval, gateway, mobile land, carrier, special, Tempest) to its selector, apply current-tech land fallback when idle, and pass non-upgrade production through GetEconomyAdmittedFactoryProductionBlueprint.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 function DetermineWhatToBuild(aiBrain, oFactory)
     local sFunctionRef = 'DetermineWhatToBuild'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -6846,14 +7411,14 @@ function DetermineWhatToBuild(aiBrain, oFactory)
         sBPIDToBuild = GetBlueprintToBuildForQuantumGateway(aiBrain, oFactory)
     elseif EntityCategoryContains(M28UnitInfo.refCategoryMobileLandFactory, oFactory.UnitId) then
         sBPIDToBuild = GetBlueprintToBuildForMobileLandFactory(aiBrain, oFactory)
-    elseif EntityCategoryContains(M28UnitInfo.refCategoryMobileAircraftFactory, oFactory.UnitId) or (EntityCategoryContains(categories.EXTERNALFACTORYUNIT, oFactory.UnitId) and oFactory.Parent.UnitId and EntityCategoryContains(M28UnitInfo.refCategoryCarrier, oFactory.Parent.UnitId)) then
+    elseif EntityCategoryContains(M28UnitInfo.refCategoryMobileAircraftFactory, oFactory.UnitId) or (EntityCategoryContains(categories.EXTERNALFACTORYUNIT, oFactory.UnitId) and oFactory.Parent and oFactory.Parent.UnitId and EntityCategoryContains(M28UnitInfo.refCategoryCarrier, oFactory.Parent.UnitId)) then
         sBPIDToBuild = GetBlueprintToBuildForAircraftCarrier(aiBrain, oFactory)
     elseif EntityCategoryContains(M28UnitInfo.refCategorySpecialFactory, oFactory.UnitId) then
         sBPIDToBuild = GetBlueprintToBuildForExperimentalFactoryBuilding(aiBrain, oFactory)
-    elseif oFactory.Parent.UnitId and EntityCategoryContains(categories.EXTERNALFACTORYUNIT, oFactory.UnitId) and EntityCategoryContains((_m28Cat and _m28Cat[87] or _m28InitCat and _m28InitCat()[87] or (M28UnitInfo.refCategoryBattleship * categories.EXPERIMENTAL)), oFactory.Parent.UnitId) then
+    elseif oFactory.Parent and oFactory.Parent.UnitId and EntityCategoryContains(categories.EXTERNALFACTORYUNIT, oFactory.UnitId) and EntityCategoryContains((_m28Cat and _m28Cat[87] or _m28InitCat and _m28InitCat()[87] or (M28UnitInfo.refCategoryBattleship * categories.EXPERIMENTAL)), oFactory.Parent.UnitId) then
         sBPIDToBuild = GetBlueprintToBuildForTempest(aiBrain, oFactory)
     else
-        M28Utilities.ErrorHandler('Need to add code - unexpected factory type, unitID='..(oFactory.UnitId or 'nil')..'; ParentID (if external factory unit)='..(oFactory.Parent.UnitId or 'nil'))
+        M28Utilities.ErrorHandler('Need to add code - unexpected factory type, unitID='..(oFactory.UnitId or 'nil')..'; ParentID (if external factory unit)='..((oFactory.Parent and oFactory.Parent.UnitId) or 'nil'))
     end
     if not(sBPIDToBuild) and not(bEnhancement) and not(M28Map.bIsCampaignMap)
             and aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] and not(aiBrain[M28Overseer.refbCloseToUnitCap])
@@ -6892,6 +7457,9 @@ function DetermineWhatToBuild(aiBrain, oFactory)
     end
     return sBPIDToBuild, bEnhancement
 end
+-- @intent Return true iff oFactory is completed, idle (0 progress, not Building/Upgrading/Busy, empty queue or Guarding), past campaign cutscene/delay, at a valid non-zero position, and past the 0.09s per-zone stagger window (or AIx high-eco bypass).
+-- @verify L2
+-- @param oFactory : Object
 function IsFactoryReadyToBuild(oFactory)
     local sFunctionRef = 'IsFactoryReadyToBuild'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -6909,7 +7477,7 @@ function IsFactoryReadyToBuild(oFactory)
         --Add further check that we havent built something at a nearby factory and have recently stalled
         local aiBrain = oFactory:GetAIBrain()
 
-        if aiBrain.HostileCampaignAI and tonumber(ScenarioInfo.Options.CmpAIDelay) > GetGameTimeSeconds() then
+        if aiBrain.HostileCampaignAI and (tonumber(ScenarioInfo.Options.CmpAIDelay) or 0) > GetGameTimeSeconds() then
             WaitForFactoryCampaignDelayIfNeeded(aiBrain)
         end
 
@@ -6941,7 +7509,7 @@ function IsFactoryReadyToBuild(oFactory)
                 --i.e. dont start production in more than 1 factory per zone per tick, so e.g. air facs are less likely to all build asfs at the same time and cause a power stall
                 return true
                 --backup for scenarios where dont want to wait - if high mass and energy and AIx
-            elseif aiBrain.CheatEnabled and tonumber(ScenarioInfo.Options.CheatMult or 1.5) >= 2 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.5 and M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled] > (M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled] or 0) * 1.25 and GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastEnergyStall] or -100) >= 15 then
+            elseif aiBrain.CheatEnabled and tonumber(ScenarioInfo.Options.CheatMult or 1.5) >= 2 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.5 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] or 0) > (M28Team.tTeamData[iTeam][M28Team.subrefiGrossEnergyWhenStalled] or 0) * 1.25 and GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeOfLastEnergyStall] or -100) >= 15 then
                 return true
             end
         end
@@ -6950,6 +7518,9 @@ function IsFactoryReadyToBuild(oFactory)
     return false
 end
 
+-- @intent Score candidate rally offsets around oFactory in cardinal order (270/0/90/180 deg) avoiding structures and out-of-playable-area tiles, store oFactory[reftFactoryRallyPoint], and issue IssueFactoryRallyPoint.
+-- @verify L2
+-- @param oFactory : Object
 function SetFactoryRallyPoint(oFactory)
     --Search to the left of the factory as the first choice; if not in buildable area search to the right; then up; then down
     local sFunctionRef = 'SetFactoryRallyPoint'
@@ -6988,12 +7559,15 @@ function SetFactoryRallyPoint(oFactory)
     end
     if not(tPreferredRally) then tPreferredRally = oFactory:GetPosition() end
     oFactory[reftFactoryRallyPoint] = {tPreferredRally[1], tPreferredRally[2], tPreferredRally[3]}
-    if M28UnitInfo.bDontConsiderCombinedArmy or oFactory.M28Active then
+    if M28Orders.bDontConsiderCombinedArmy or oFactory.M28Active then
         if not(oFactory:IsUnitState('Building')) then IssueClearFactoryCommands({oFactory}) end
         IssueFactoryRallyPoint({oFactory}, oFactory[reftFactoryRallyPoint])
     end
 end
 
+-- @intent Find completed same-team M28AI mobile land units inside oFactory's footprint and issue temporary micro move orders toward its rally point (throttled to once per 10s per unit) to clear pathing blocks.
+-- @verify L2
+-- @param oFactory : Object
 function MovePotentialBlockingUnitsFromFactory(oFactory)
     local sFunctionRef = 'MovePotentialBlockingUnitsFromFactory'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -7023,6 +7597,9 @@ function MovePotentialBlockingUnitsFromFactory(oFactory)
     end
 end
 
+-- @intent Forked anti-stuck watchdog for oFactory: poll every 1s up to 5s while build count and work progress stay 0, then clear blocking units, refill/re-decide production, and self-destruct same-team non-factory structures blocking T3 naval build exits.
+-- @verify L2
+-- @param oFactory : Object
 function DelayedCheckIfFactoryBuildingAndRetry(oFactory)
     local sFunctionRef = 'DelayedCheckIfFactoryBuildingAndRetry'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -7064,7 +7641,7 @@ function DelayedCheckIfFactoryBuildingAndRetry(oFactory)
                             if M28Utilities.IsTableEmpty(tBlockingBuildings) == false then
                                 if bDebugMessages == true then M28Utilities.DrawRectangle(rBuildArea) end
                                 for iBuilding, oBuilding in tBlockingBuildings do
-                                    if oBuilding:GetAIBrain().M28AI then
+                                    if oBuilding:GetAIBrain().M28AI and oBuilding:GetAIBrain().M28Team == oFactory:GetAIBrain().M28Team then
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..'; Will self destruct oBuilding='..oBuilding.UnitId..M28UnitInfo.GetUnitLifetimeCount(oBuilding)) end
                                         M28Orders.IssueTrackedKillUnit(oBuilding)
                                     end
@@ -7082,6 +7659,9 @@ function DelayedCheckIfFactoryBuildingAndRetry(oFactory)
     end
 end
 
+-- @intent Return the number of issued build orders on oFactory, reconciling oFactory[reftFactoryBuildPlan], engine GetNumBuildOrders, and recorded M28Orders.
+-- @verify L2
+-- @param oFactory : Object
 function GetFactoryBuildOrderCount(oFactory)
     local tBuildPlan = oFactory and oFactory[reftFactoryBuildPlan]
     local iActualBuildOrders = GetFactoryActualBuildOrderCount(oFactory)
@@ -7107,6 +7687,9 @@ function GetFactoryBuildOrderCount(oFactory)
     return iBuildOrders
 end
 
+-- @intent Clear oFactory's cached build plan and issued-order counter fields.
+-- @verify L2
+-- @param oFactory : Object?
 function InvalidateFactoryBuildPlan(oFactory)
     if oFactory then
         oFactory[reftFactoryBuildPlan] = nil
@@ -7114,6 +7697,10 @@ function InvalidateFactoryBuildPlan(oFactory)
     end
 end
 
+-- @intent Remove the completed sBlueprint (or leading entry) from oFactory[reftFactoryBuildPlan], decrement refiFactoryBuildPlanIssuedCount, and invalidate the plan if empty.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String?
 local function ConsumeFactoryBuildPlanEntry(oFactory, sBlueprint)
     local tBuildPlan = oFactory and oFactory[reftFactoryBuildPlan]
     if M28Utilities.IsTableEmpty(tBuildPlan) then
@@ -7146,6 +7733,9 @@ local function ConsumeFactoryBuildPlanEntry(oFactory, sBlueprint)
     end
 end
 
+-- @intent Refresh M28Orders on oFactory and return an ordered list of recorded refiOrderIssueFactoryBuild blueprint IDs.
+-- @verify L2
+-- @param oFactory : Object
 local function GetRecordedFactoryQueuedBlueprints(oFactory)
     local tQueuedBlueprints = {}
     if M28UnitInfo.IsUnitValid(oFactory) then
@@ -7161,6 +7751,9 @@ local function GetRecordedFactoryQueuedBlueprints(oFactory)
     return tQueuedBlueprints
 end
 
+-- @intent Return the ordered list of currently issued factory build blueprints from oFactory[reftFactoryBuildPlan]'s issued prefix, falling back to recorded M28Orders.
+-- @verify L2
+-- @param oFactory : Object
 function GetQueuedFactoryBlueprints(oFactory)
     local tBuildPlan = oFactory and oFactory[reftFactoryBuildPlan]
     local iIssuedCount = GetFactoryBuildOrderCount(oFactory)
@@ -7174,6 +7767,10 @@ function GetQueuedFactoryBlueprints(oFactory)
     return GetRecordedFactoryQueuedBlueprints(oFactory)
 end
 
+-- @intent Return the count of issued build orders on oFactory matching iCategoryWanted via engine GetNumBuildOrders or queued blueprint scan, or 0 if arguments are nil.
+-- @verify L2
+-- @param oFactory : Object?
+-- @ensures (oFactory == nil) => (result == 0)
 local function GetFactoryIssuedQueueCountByCategory(oFactory, iCategoryWanted)
     if not(oFactory) or not(iCategoryWanted) then
         return 0
@@ -7196,6 +7793,11 @@ local function GetFactoryIssuedQueueCountByCategory(oFactory, iCategoryWanted)
     return iQueuedCount
 end
 
+-- @intent Return true iff sBlueprint is a known mobile T1-T3 unit blueprint (excluding SACUs/experimentals) and oFactory is a valid managed factory.
+-- @verify L2
+-- @param oFactory : Object?
+-- @param sBlueprint : String?
+-- @ensures (sBlueprint == nil) => not result
 local function IsManagedFactoryProductionBlueprint(oFactory, sBlueprint)
     if not(sBlueprint) or not(__blueprints[string.lower(sBlueprint)]) then
         return false
@@ -7205,12 +7807,20 @@ local function IsManagedFactoryProductionBlueprint(oFactory, sBlueprint)
             and EntityCategoryContains(iFactoryProductionCategory, sBlueprint)
 end
 
+-- @intent Return true iff sBlueprint is a managed mobile T1-T3 air blueprint built by an air factory or mobile aircraft factory.
+-- @verify L2
+-- @param oFactory : Object?
+-- @param sBlueprint : String?
 local function IsAirProductionBlueprint(oFactory, sBlueprint)
     return IsManagedFactoryProductionBlueprint(oFactory, sBlueprint)
             and EntityCategoryContains(iAirProducingFactoryCategory, oFactory.UnitId)
             and EntityCategoryContains(iAirProductionCategory, sBlueprint)
 end
 
+-- @intent Compute (iMassDrainPerTick, iEnergyDrainPerTick, iBuildDurationTicks) for oFactory building sBlueprint at the brain's effective build rate, returning (nil, nil, nil) if invalid or non-positive build time/rate.
+-- @verify L2
+-- @param oFactory : Object?
+-- @param sBlueprint : String?
 local function GetFactoryBlueprintResourceProfile(oFactory, sBlueprint)
     if not(M28UnitInfo.IsUnitValid(oFactory)) or not(sBlueprint) then
         return nil, nil, nil
@@ -7235,6 +7845,9 @@ local function GetFactoryBlueprintResourceProfile(oFactory, sBlueprint)
     return iMassDrainPerTick, iEnergyDrainPerTick, iBuildDurationTicks
 end
 
+-- @intent Return actual per-tick (iMassDrain, iEnergyDrain) currently consumed by an actively building oFactory plus all deduplicated same-team guards assisting the factory or its focus unit.
+-- @verify L2
+-- @param oFactory : Object?
 local function GetFactoryCurrentProductionResourceDrain(oFactory)
     if not(IsFactoryActivelyBuilding(oFactory)) or not(oFactory.GetFocusUnit) then
         return 0, 0
@@ -7261,6 +7874,10 @@ local function GetFactoryCurrentProductionResourceDrain(oFactory)
     return iMass * 0.1, iEnergy * 0.1
 end
 
+-- @intent Collect and return (toCompletedManagedFactories, tFriendlyActiveM28Brains) across all active M28 brains on iTeam.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int
 local function GetTeamManagedFactories(aiBrain, iTeam)
     local toFactories = {}
     local tTeamData = M28Team.tTeamData[iTeam]
@@ -7284,6 +7901,9 @@ local function GetTeamManagedFactories(aiBrain, iTeam)
     return toFactories, tFriendlyBrains
 end
 
+-- @intent Return the single blueprint oFactory is currently committed to (pending upgrade, active upgrade, incomplete focus unit, first queued order, or first planned entry), or nil.
+-- @verify L2
+-- @param oFactory : Object
 local function GetFactoryCommittedBlueprint(oFactory)
     local sUpgrade = oFactory[refsPendingFactoryUpgradeBlueprint]
     if sUpgrade then return sUpgrade end
@@ -7298,6 +7918,13 @@ local function GetFactoryCommittedBlueprint(oFactory)
     return tPlan and tPlan[1]
 end
 
+-- @intent Sum unfunded per-tick mass and energy drain across all other unpaused managed factories on iTeam (excluding oCandidateFactory) plus total team mass and energy storage capacities.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int
+-- @param oCandidateFactory : Object?
+-- @param toManagedFactories : Table?
+-- @param tManagedBrains : Table?
 local function GetTeamPendingFactoryResourceDrain(aiBrain, iTeam, oCandidateFactory, toManagedFactories, tManagedBrains)
     -- Queue and helper reservations change without yielding; each admission sees them immediately.
     local iPendingMassDrain = 0
@@ -7338,6 +7965,22 @@ end
 
 
 
+-- @intent Project whether team net income plus spare stored resource above reserve ratio covers candidate+pending drain and per-brain net reserve over the build duration (and unassisted duration if helpers are traveling); returns (bAllowed, iNetReserve, iRequiredStored, iSpareStored).
+-- @verify L2
+-- @param iCandidateDrain : Scalar
+-- @param iPendingDrain : Scalar
+-- @param iBuildDurationTicks : Scalar
+-- @param iNetIncome : Scalar
+-- @param iGrossIncome : Scalar
+-- @param iStoredResource : Scalar
+-- @param iStorageCapacity : Scalar
+-- @param iStorageReserveRatio : Scalar
+-- @param iNetReservePerBrain : Scalar
+-- @param iActiveBrains : Int
+-- @param iResourceMultiplier : Scalar
+-- @param iUnassistedDurationTicks : Scalar?
+-- @param iCurrentDrain : Scalar
+-- @requires iBuildDurationTicks >= 0 and iActiveBrains >= 1 and iResourceMultiplier >= 1 and iStorageCapacity >= 0 and iStorageReserveRatio >= 0 and iStoredResource >= 0
 local function GetProjectedFactoryResourceAdmission(iCandidateDrain, iPendingDrain, iBuildDurationTicks, iNetIncome, iGrossIncome, iStoredResource, iStorageCapacity, iStorageReserveRatio, iNetReservePerBrain, iActiveBrains, iResourceMultiplier, iUnassistedDurationTicks, iCurrentDrain)
     local iNetReserve = math.max(iNetReservePerBrain * iActiveBrains * iResourceMultiplier, iGrossIncome * iFactoryGrossResourceReserveRatio)
     local iShortfallPerTick = math.max(0, iCandidateDrain + iPendingDrain + iNetReserve - iNetIncome)
@@ -7351,6 +7994,15 @@ local function GetProjectedFactoryResourceAdmission(iCandidateDrain, iPendingDra
     return iRequiredStoredResource <= iSpareStoredResource, iNetReserve, iRequiredStoredResource, iSpareStoredResource
 end
 
+-- @intent Add full-speed resource drain from all deduplicated same-team guards, assisting units, and optional oAdditionalEngineer to (iMassDrain, iEnergyDrain), and optionally recompute accelerated iBuildDurationTicks.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String
+-- @param iMassDrain : Scalar
+-- @param iEnergyDrain : Scalar
+-- @param oAdditionalEngineer : Object?
+-- @param iBuildDurationTicks : Scalar?
+-- @requires iMassDrain >= 0 and iEnergyDrain >= 0
 GetFactoryAssistedCombatDrain = function(oFactory, sBlueprint, iMassDrain, iEnergyDrain, oAdditionalEngineer, iBuildDurationTicks)
     local tEconomy = __blueprints[string.lower(sBlueprint)].Economy
     local iAssistRate = 0
@@ -7393,6 +8045,9 @@ GetFactoryAssistedCombatDrain = function(oFactory, sBlueprint, iMassDrain, iEner
     return iMassDrain, iEnergyDrain
 end
 
+-- @intent Return true (1s cached on aiBrain) on land-pathable skirmish maps when completed mobile land army mass is below max(400, 450 * grossMassBaseIncome).
+-- @verify L2
+-- @param aiBrain : Object
 function HasLandArmyInvestmentDeficit(aiBrain)
     if M28Map.bIsCampaignMap or not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]) then return false end
     local tPrevious = aiBrain.M28LandInvestmentCheck
@@ -7410,6 +8065,11 @@ function HasLandArmyInvestmentDeficit(aiBrain)
     return bDeficit
 end
 
+-- @intent Sum per-tick mass drain, energy drain, and unassisted base mass drain across active/pending factory upgrades (plus candidate sUpgrade and optional oAdditionalEngineer) on aiBrain.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sUpgrade : String?
+-- @param oAdditionalEngineer : Object?
 function GetFactoryUpgradeDrain(oFactory, sUpgrade, oAdditionalEngineer)
     local aiBrain = oFactory:GetAIBrain()
     local iMass, iEnergy, iBaseMass = 0, 0, 0
@@ -7464,6 +8124,11 @@ function GetFactoryUpgradeDrain(oFactory, sUpgrade, oAdditionalEngineer)
     return iMass, iEnergy, iBaseMass
 end
 
+-- @intent Verify whether aiBrain can afford a land or air factory upgrade (and optional assisting engineer) within its income/banked-mass/energy budget, plus full projected team mass/energy admission for air upgrades.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sUpgrade : String?
+-- @param oAdditionalEngineer : Object?
 function CanFundFactoryUpgrade(oFactory, sUpgrade, oAdditionalEngineer)
     if M28Map.bIsCampaignMap or not(EntityCategoryContains((_m28Cat and _m28Cat[75] or _m28InitCat and _m28InitCat()[75] or (M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory)), oFactory.UnitId)) then return true end
     local aiBrain = oFactory:GetAIBrain()
@@ -7499,6 +8164,10 @@ function CanFundFactoryUpgrade(oFactory, sUpgrade, oAdditionalEngineer)
             iFactoryNetEnergyReservePerBrain, iBrains, iMultiplier, iUnassistedDuration, iCurrentEnergy)
 end
 
+-- @intent Return true iff oEngineer may assist oFactory's upgrade: always allowed for non-land factories or reserved HQ upgrades, and gated by CanFundFactoryUpgrade for parallel support-factory conversions.
+-- @verify L2
+-- @param oFactory : Object
+-- @param oEngineer : Object?
 function CanAssistLandFactoryUpgrade(oFactory, oEngineer)
     if not(EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oFactory.UnitId)) then return true end
     local sUpgrade = M28UnitInfo.GetUnitUpgradeBlueprint(oFactory, true)
@@ -7507,6 +8176,10 @@ function CanAssistLandFactoryUpgrade(oFactory, oEngineer)
     return sUpgrade and CanFundFactoryUpgrade(oFactory, sUpgrade, oEngineer) or false
 end
 
+-- @intent Return true iff upgrading a T2 land HQ to T3 leaves at least one non-upgrading T2+ land factory (actively producing funded combat units when under a land army investment deficit).
+-- @verify L2
+-- @param oFactory : Object
+-- @param sUpgrade : String?
 function CanKeepProducingDuringLandHQUpgrade(oFactory, sUpgrade)
     if M28Map.bIsCampaignMap or not(EntityCategoryContains((_m28Cat and _m28Cat[62] or _m28InitCat and _m28InitCat()[62] or (M28UnitInfo.refCategoryLandFactory * categories.TECH2)), oFactory.UnitId))
             or not(M28Team.IsFactoryHQUpgradeBlueprint(sUpgrade)) then return true end
@@ -7528,6 +8201,13 @@ function CanKeepProducingDuringLandHQUpgrade(oFactory, sUpgrade)
     return false
 end
 
+-- @intent Decide whether an engineer production order is admitted (recovery/local-recovery override, raid veto, zone build-power coverage, awaiting factory transition, or tech-scaled mass/energy share); returns (bAllowed, sReason, bIsRecovery).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sBlueprint : String
+-- @param iMassDrain : Scalar
+-- @param iEnergyDrain : Scalar
 GetEngineerProductionAllocation = function(aiBrain, oFactory, sBlueprint, iMassDrain, iEnergyDrain)
     local iTech = M28UnitInfo.GetBlueprintTechLevel(sBlueprint)
     local iWorkers, iTechWorkers, iPendingWorkers, iPendingTechWorkers = 0, 0, 0, 0
@@ -7635,6 +8315,10 @@ GetEngineerProductionAllocation = function(aiBrain, oFactory, sBlueprint, iMassD
     return true, 'EngineerWorkReserve', false
 end
 
+-- @intent Return a SUPPORTFACTORY upgrade blueprint for an under-tech land factory on land-pathable skirmish maps when HQ tech is already unlocked (P13-A3), energy is >=50% and unstalled, and concurrent team upgrade count/cost/energy budgets allow; otherwise nil.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 GetLandSupportFactoryTransition = function(aiBrain, oFactory)
     if M28Map.bIsCampaignMap or not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand])
             or GetLandProductionTech(oFactory) <= M28UnitInfo.GetUnitTechLevel(oFactory) then return nil end
@@ -7671,6 +8355,10 @@ GetLandSupportFactoryTransition = function(aiBrain, oFactory)
     return sUpgrade
 end
 
+-- @intent Return true iff enemy air threat is positive, the air subteam lacks air control, and its AirAA threat is below max(300, 90% of enemy total air threat).
+-- @verify L2
+-- @param iTeam : Int
+-- @param iAirSubteam : Int
 function IsAirSubteamUrgentlyNeedingAirAA(iTeam, iAirSubteam)
     local tTeam = M28Team and M28Team.tTeamData and M28Team.tTeamData[iTeam]
     local tAir = M28Team and M28Team.tAirSubteamData and M28Team.tAirSubteamData[iAirSubteam]
@@ -7681,6 +8369,15 @@ function IsAirSubteamUrgentlyNeedingAirAA(iTeam, iAirSubteam)
     return iOurAA < math.max(300, iEnemyAir * 0.9)
 end
 
+-- @intent Evaluate whether adding oFactory's sBlueprint (and optional engineer) fits within team combined combat mass (45%) and energy (55%) shares while protecting unused land headroom (unless overflowing or under urgent air/naval defense) and water-map shifts; returns (bBoth, bMassOk, iLandHeadroom, bEnergyOk, iLandMass).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sBlueprint : String
+-- @param iMassDrain : Scalar
+-- @param iEnergyDrain : Scalar
+-- @param oAdditionalEngineer : Object?
+-- @param toManagedFactories : Table?
 local function IsCombinedCombatBudgetAvailable(aiBrain, oFactory, sBlueprint, iMassDrain, iEnergyDrain, oAdditionalEngineer, toManagedFactories)
     local bAir = EntityCategoryContains(categories.AIR, sBlueprint)
     local iCategory = bAir and (_m28Cat and _m28Cat[92] or _m28InitCat and _m28InitCat()[92] or (((categories.LAND * categories.MOBILE * (categories.DIRECTFIRE + categories.INDIRECTFIRE)
@@ -7733,6 +8430,14 @@ local function IsCombinedCombatBudgetAvailable(aiBrain, oFactory, sBlueprint, iM
     return bMassAvailable and bEnergyAvailable, bMassAvailable, iLandHeadroom, bEnergyAvailable, iLandMass
 end
 
+-- @intent Return (bReserved, bMassAvailable) allowing bounded continuous land combat production (including unassisted 90-240s T1 opening window up to 35% share, and post-240s 20%/35% shares) while protecting energy reserves.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sBlueprint : String
+-- @param iMassDrain : Scalar
+-- @param iEnergyDrain : Scalar
+-- @param toManagedFactories : Table?
 local function CanReserveContinuousLandProduction(aiBrain, oFactory, sBlueprint, iMassDrain, iEnergyDrain, toManagedFactories)
     if M28Map.bIsCampaignMap or not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand])
             or not(EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oFactory.UnitId)) then return false end
@@ -7782,6 +8487,14 @@ local function CanReserveContinuousLandProduction(aiBrain, oFactory, sBlueprint,
         and iEnergyDrain <= (tTeamData[M28Team.subrefiTeamGrossEnergy] or 0) * (bT1 and 0.3 or 0.4), bMassAvailable
 end
 
+-- @intent Return true to reserve mass (<=20% gross mass, >=35% stored energy) for one T3 land factory's first 3 T3 combat units once >=1 T3 engineer exists and no other factory queues T3 combat.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sBlueprint : String
+-- @param iMassDrain : Scalar
+-- @param iEnergyDrain : Scalar
+-- @param toManagedFactories : Table?
 local function CanReserveInitialT3CombatProduction(aiBrain, oFactory, sBlueprint, iMassDrain, iEnergyDrain, toManagedFactories)
     if M28Map.bIsCampaignMap or not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand])
             or not(EntityCategoryContains((_m28Cat and _m28Cat[83] or _m28InitCat and _m28InitCat()[83] or (M28UnitInfo.refCategoryLandFactory * categories.TECH3)), oFactory.UnitId)) then return false end
@@ -7803,6 +8516,9 @@ end
 
 
 
+-- @intent Return and per-tick cache total recent (<=15s) energy demand from idle unpaused land/air factories waiting on energy admission, capped at 40% of team gross energy.
+-- @verify L2
+-- @param iTeam : Int
 function GetCombatProductionEnergyDemand(iTeam)
     local tTeamData = M28Team.tTeamData[iTeam]
     -- Stall managers query this per paused unit; factory demand is fixed within a tick.
@@ -7823,6 +8539,11 @@ function GetCombatProductionEnergyDemand(iTeam)
     return iDemand
 end
 
+-- @intent Return true on calm skirmish zones when stationary, uncommitted, idle (>=90s) T1 land attackers exceed max(400, 20% * 450 * grossMass) mass, throttling redundant T1 land stockpiling (1s cached per zone/army).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sBlueprint : String
 local function HasUnusedT1LandStockpile(aiBrain, oFactory, sBlueprint)
     if M28Map.bIsCampaignMap or not(IsLandAttackerBlueprint(oFactory, sBlueprint))
             or not(EntityCategoryContains(categories.TECH1, sBlueprint)) then return false end
@@ -7860,6 +8581,12 @@ local function HasUnusedT1LandStockpile(aiBrain, oFactory, sBlueprint)
     return iUnusedMass >= math.max(400, (aiBrain[M28Economy.refiGrossMassBaseIncome] or 0) * 450 * 0.2)
 end
 
+-- @intent Central factory economy admission gate: reject disabled gunships (P13-A1), Fire Beetles, obsolete/stockpiled/paused builds, then verify shared combat, engineer, T3-initial, continuous-land/air reserves, and projected mass/energy storage admission; returns (bAllowed, sReason).
+-- @verify L2
+-- @param aiBrain : Object?
+-- @param oFactory : Object
+-- @param sBlueprint : String?
+-- @param oAdditionalEngineer : Object?
 GetFactoryProductionAdmission = function(aiBrain, oFactory, sBlueprint, oAdditionalEngineer)
     if sBlueprint and EntityCategoryContains(M28UnitInfo.refCategoryGunship, sBlueprint) then return false, 'DisabledGunship' end
     -- Fire Beetles are excluded even when a saved plan requests them directly.
@@ -7895,6 +8622,11 @@ GetFactoryProductionAdmission = function(aiBrain, oFactory, sBlueprint, oAdditio
         iActiveBrains = tTeamData and math.max(1, tTeamData[M28Team.subrefiActiveM28BrainCount] or 1) or 1,
     }
 
+    -- @intent Nested helper inside GetFactoryProductionAdmission: emit throttled Factory diagnostics and debug logs for the admission decision and return (bAllowed, sReason).
+    -- @verify L2
+    -- @param bAllowed : Bool
+    -- @param sReason : String
+    -- @ensures result == bAllowed
     local function FinishAdmission(bAllowed, sReason)
         if M28Diagnostics.ShouldLog('Factory', aiBrain and aiBrain:GetArmyIndex(), 'admission:'..oFactory.EntityId) then
             M28Diagnostics.Record('Factory', aiBrain and aiBrain:GetArmyIndex(), 'admission:'..oFactory.EntityId, sReason,
@@ -7978,6 +8710,7 @@ GetFactoryProductionAdmission = function(aiBrain, oFactory, sBlueprint, oAdditio
 
     local bContinuousLandReserve, bContinuousLandMassAvailable = CanReserveContinuousLandProduction(aiBrain, oFactory, sBlueprint, iCandidateMassDrain, iCandidateEnergyDrain, toManagedFactories)
     local bContinuousLandFunded = false
+    -- @intent Nested helper inside GetFactoryProductionAdmission: stamp oFactory.M28CombatEnergyDemand when mass-funded combat production is blocked by energy so stall managers prioritize energy recovery.
     local function RecordCombatEnergyDemand()
         if bInitialT3CombatReserve or bContinuousLandMassAvailable or bContinuousLandFunded or bAirMassAvailable then
             oFactory.M28CombatEnergyDemand = {time = GetGameTimeSeconds(), energy = tDetails.iCandidateEnergyDrain}
@@ -8068,6 +8801,10 @@ GetFactoryProductionAdmission = function(aiBrain, oFactory, sBlueprint, oAdditio
     return FinishAdmission(false, 'ProjectedEnergyShortfall')
 end
 
+-- @intent Return true iff an active unpaused air factory (with >=8 engineers on the brain) can afford assistance from oEngineer on its committed upgrade or AirAA/bomber blueprint.
+-- @verify L2
+-- @param oFactory : Object?
+-- @param oEngineer : Object?
 function CanAssistAirFactoryProduction(oFactory, oEngineer)
     if not(M28UnitInfo.IsUnitValid(oFactory)) or oFactory:GetFractionComplete() < 1
             or not(EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oFactory.UnitId))
@@ -8085,8 +8822,12 @@ function CanAssistAirFactoryProduction(oFactory, oEngineer)
     return GetFactoryProductionAdmission(aiBrain, oFactory, sBlueprint, oEngineer)
 end
 
+-- @intent Return true for a T3 air-producing factory when enemy air tech >=3, refbOnlyGetASFs is set, or any enemy T3 AirAA exists (unless M28PrioritiseBPs == 2).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 local function ShouldRequireT3AirAA(aiBrain, oFactory)
-    if ScenarioInfo.Options.M28PrioritiseBPs == 2
+    if tonumber(ScenarioInfo.Options.M28PrioritiseBPs) == 2
             or not(EntityCategoryContains(iAirProducingFactoryCategory * categories.TECH3, oFactory.UnitId)) then return false end
     if (M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiHighestEnemyAirTech] or 0) >= 3 then return true end
     if M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbOnlyGetASFs] then return true end
@@ -8096,11 +8837,21 @@ local function ShouldRequireT3AirAA(aiBrain, oFactory)
     return false
 end
 
+-- @intent Return truthy iff sBlueprint is a T1/T2 AirAA unit built by a T3 air factory that currently requires T3 AirAA.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sBlueprint : String?
 local function IsObsoleteAirAABlueprint(aiBrain, oFactory, sBlueprint)
     return sBlueprint and EntityCategoryContains(iAirAAProductionCategory - categories.TECH3, sBlueprint)
         and ShouldRequireT3AirAA(aiBrain, oFactory)
 end
 
+-- @intent Promote obsolete AirAA to T3, curb consecutive T2+ engineer repeats, test GetFactoryProductionAdmission, and fall back to affordable current-tech regular land combat, admitted engineer, or T1 AirAA alternatives; returns (sAdmittedBlueprintOrNil, sReason).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sBlueprint : String?
 GetEconomyAdmittedFactoryProductionBlueprint = function(aiBrain, oFactory, sBlueprint)
     if IsObsoleteAirAABlueprint(aiBrain, oFactory, sBlueprint) then
         sBlueprint = GetBlueprintThatCanBuildOfCategory(aiBrain, (_m28Cat and _m28Cat[99] or _m28InitCat and _m28InitCat()[99] or (M28UnitInfo.refCategoryAirAA * categories.TECH3)), oFactory)
@@ -8185,6 +8936,12 @@ GetEconomyAdmittedFactoryProductionBlueprint = function(aiBrain, oFactory, sBlue
     return nil, sAdmissionReason
 end
 
+-- @intent Final issuance gate before queueing sBlueprint on oFactory: blocks obsolete AirAA, disabled gunships (P13-A1), over-allowance intermediate units, unadmitted builds, queued engineer trains, and per-category live queue cap overflows.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String?
+-- @param bAddToExistingQueue : Bool?
+-- @ensures (sBlueprint == nil) => result
 function CanIssueFactoryBlueprintToQueue(oFactory, sBlueprint, bAddToExistingQueue)
     if not(sBlueprint) then
         return true
@@ -8225,6 +8982,9 @@ function CanIssueFactoryBlueprintToQueue(oFactory, sBlueprint, bAddToExistingQue
     return GetFactoryIssuedQueueCountByCategory(oFactory, iCapCategory) < iCap
 end
 
+-- @intent Classify a land blueprint into queue-composition role 'skirmisher', 'indirect', 'support', 'direct', or nil.
+-- @verify L2
+-- @param sBlueprint : String?
 local function GetLandFactoryQueueCompositionRole(sBlueprint)
     if not(sBlueprint) then
         return nil
@@ -8240,6 +9000,10 @@ local function GetLandFactoryQueueCompositionRole(sBlueprint)
     return nil
 end
 
+-- @intent Summarize entry counts by role (direct, skirmisher, indirect, support, and recentDirect over the last 2 entries) from tBuildPlan, live queue, or last ordered/built blueprint.
+-- @verify L2
+-- @param oFactory : Object
+-- @param tBuildPlan : Table?
 local function GetLandFactoryQueueCompositionState(oFactory, tBuildPlan)
     local tSequence = {}
     if M28Utilities.IsTableEmpty(tBuildPlan) == false then
@@ -8283,6 +9047,11 @@ local function GetLandFactoryQueueCompositionState(oFactory, tBuildPlan)
     return tState
 end
 
+-- @intent Find an ordinary non-skirmisher, non-intermediate, non-protector direct-fire land fallback blueprint buildable by oFactory at sBlueprint's tech level (or lower fallback).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sBlueprint : String?
 local function GetLandFactoryDirectFireFallbackBlueprint(aiBrain, oFactory, sBlueprint)
     local iTechLevel = M28UnitInfo.GetBlueprintTechLevel(sBlueprint) or M28UnitInfo.GetUnitTechLevel(oFactory) or 1
     local iTechCategory = M28UnitInfo.ConvertTechLevelToCategory(iTechLevel)
@@ -8302,6 +9071,10 @@ local function GetLandFactoryDirectFireFallbackBlueprint(aiBrain, oFactory, sBlu
     return sFallbackBlueprint
 end
 
+-- @intent Return the queue-composition support cap for a land support blueprint: 3 for mobile shield/stealth, dynamic MAA cap for MAA, or 2 otherwise.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String
 local function GetLandFactorySupportQueueCapForBlueprint(oFactory, sBlueprint)
     if EntityCategoryContains((_m28Cat and _m28Cat[104] or _m28InitCat and _m28InitCat()[104] or (M28UnitInfo.refCategoryMobileLandShield + M28UnitInfo.refCategoryMobileLandStealth)), sBlueprint) then
         return 3
@@ -8311,6 +9084,12 @@ local function GetLandFactorySupportQueueCapForBlueprint(oFactory, sBlueprint)
     return 2
 end
 
+-- @intent Maintain healthy direct-fire anchors in land factory queues by enforcing intermediate quotas and redirecting over-capped skirmisher/indirect/support picks (or depleted frontlines) to an issuable direct-fire fallback.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sBlueprint : String?
+-- @param tBuildPlan : Table?
 local function AdjustLandFactoryBlueprintForQueueComposition(aiBrain, oFactory, sBlueprint, tBuildPlan, sFunctionRef, bDebugMessages, tDebugContext)
     if not(M28UnitInfo.IsUnitValid(oFactory)) or not(sBlueprint) then
         return sBlueprint
@@ -8403,6 +9182,9 @@ local function AdjustLandFactoryBlueprintForQueueComposition(aiBrain, oFactory, 
     return sBlueprint
 end
 
+-- @intent Reconcile oFactory[reftFactoryBuildPlan] and refiFactoryBuildPlanIssuedCount against live engine build orders or recorded M28Orders; returns (tBuildPlan, iBuildOrders, iIssuedCount).
+-- @verify L2
+-- @param oFactory : Object
 local function SyncFactoryBuildPlanWithQueue(oFactory)
     local tBuildPlan = oFactory[reftFactoryBuildPlan]
     local iIssuedCount = oFactory[refiFactoryBuildPlanIssuedCount] or 0
@@ -8436,6 +9218,9 @@ local function SyncFactoryBuildPlanWithQueue(oFactory)
     return oFactory[reftFactoryBuildPlan], iQueuedBlueprints, oFactory[refiFactoryBuildPlanIssuedCount] or 0
 end
 
+-- @intent Return the tail blueprint of oFactory's issued queue, next unissued plan entry, or last ordered/built blueprint.
+-- @verify L2
+-- @param oFactory : Object
 function GetFactoryLatestQueuedBlueprint(oFactory)
     local tQueuedBlueprints = GetQueuedFactoryBlueprints(oFactory)
     if table.getn(tQueuedBlueprints) > 0 then
@@ -8449,6 +9234,12 @@ function GetFactoryLatestQueuedBlueprint(oFactory)
     return oFactory[refsLastBlueprintOrdered] or oFactory[refsLastBlueprintBuilt]
 end
 
+-- @intent Return the desired live queue depth (0..12) for oFactory: 0 if invalid/paused/upgrading/stalled, 1-2 under eco queue limits or unit cap, 1 for SACU/experimental/late T2+ engineers, and 12 for standard factories.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object?
+-- @param sReferenceBlueprint : String?
+-- @ensures result >= 0
 function GetFactoryTargetQueueDepth(aiBrain, oFactory, sReferenceBlueprint)
     local iQueueDepth = 1
     if not(M28UnitInfo.IsUnitValid(oFactory)) then
@@ -8486,6 +9277,12 @@ function GetFactoryTargetQueueDepth(aiBrain, oFactory, sReferenceBlueprint)
     return math.max(0, iQueueDepth)
 end
 
+-- @intent Return the speculative plan buffer depth beyond iTargetQueueDepth: 0 when target depth <=1, else clamped to [2, iTargetQueueDepth] at ceil(0.75 * target).
+-- @verify L2
+-- @param iTargetQueueDepth : Int?
+-- @ensures result >= 0
+-- @ensures (iTargetQueueDepth == nil or iTargetQueueDepth <= 1) => (result == 0)
+-- @ensures (iTargetQueueDepth ~= nil and iTargetQueueDepth >= 2) => (result >= 2 and result <= iTargetQueueDepth)
 local function GetFactoryQueueRefillFloor(iTargetQueueDepth)
     if (iTargetQueueDepth or 0) <= 1 then
         return 0
@@ -8493,6 +9290,10 @@ local function GetFactoryQueueRefillFloor(iTargetQueueDepth)
     return math.min(iTargetQueueDepth, math.max(2, math.ceil(iTargetQueueDepth * 0.75)))
 end
 
+-- @intent Query M28Team.GetBrainHQUpgradeDesire for an HQ factory and return (iDesiredHQTech, bPriority) iff it equals the factory's next tech level (P13-A3); otherwise (nil, false).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 local function GetFactoryMatchingHQUpgradeDesire(aiBrain, oFactory)
     local iDesiredHQTech
     local bPriorityDesiredHQ
@@ -8510,11 +9311,18 @@ local function GetFactoryMatchingHQUpgradeDesire(aiBrain, oFactory)
     return nil, false
 end
 
+-- @intent Clear refsPendingFactoryUpgradeBlueprint and refiPendingFactoryUpgradeTime on oFactory without releasing team HQ ownership.
+-- @verify L2
+-- @param oFactory : Object
 local function ClearPendingFactoryUpgradeFields(oFactory)
     oFactory[refsPendingFactoryUpgradeBlueprint] = nil
     oFactory[refiPendingFactoryUpgradeTime] = nil
 end
 
+-- @intent Clear pending upgrade fields on oFactory, unregister upgrade tracking in M28Team, and release any claimed HQ upgrade ownership.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sReasonRef : String?
 local function CancelPendingFactoryUpgrade(oFactory, sReasonRef)
     local sPendingUpgradeBlueprint = oFactory[refsPendingFactoryUpgradeBlueprint]
     ClearPendingFactoryUpgradeFields(oFactory)
@@ -8524,11 +9332,17 @@ local function CancelPendingFactoryUpgrade(oFactory, sReasonRef)
     M28Team.ReleaseFactoryHQUpgrade(oFactory:GetAIBrain(), oFactory, sReasonRef)
 end
 
+-- @intent Clear deferred AirAA priority shift blueprint and reason fields on oFactory.
+-- @verify L2
+-- @param oFactory : Object
 local function ClearPendingAirQueuePriority(oFactory)
     oFactory[refsPendingAirQueuePriorityBlueprint] = nil
     oFactory[refsPendingAirQueuePriorityReason] = nil
 end
 
+-- @intent Return oFactory's pending upgrade blueprint if still buildable and not yet upgrading, clearing fields if already upgrading or canceling ownership if no longer buildable.
+-- @verify L2
+-- @param oFactory : Object
 local function GetPendingFactoryUpgradeBlueprint(oFactory)
     if oFactory:IsUnitState('Upgrading') or oFactory:IsUnitState('BeingUpgraded') then
         ClearPendingFactoryUpgradeFields(oFactory)
@@ -8544,6 +9358,9 @@ local function GetPendingFactoryUpgradeBlueprint(oFactory)
     return nil
 end
 
+-- @intent Inspect oFactory's refreshed M28Orders and return the blueprint of any queued refiOrderUpgrade order, or nil.
+-- @verify L2
+-- @param oFactory : Object
 local function GetQueuedFactoryUpgradeBlueprint(oFactory)
     M28Orders.UpdateRecordedOrders(oFactory)
     if M28Utilities.IsTableEmpty(oFactory[M28Orders.reftiLastOrders]) == false then
@@ -8556,6 +9373,10 @@ local function GetQueuedFactoryUpgradeBlueprint(oFactory)
     return nil
 end
 
+-- @intent Record an admitted pending factory upgrade on oFactory, clear any AirAA priority shift, invalidate the unit build plan, and register upgrade tracking in M28Team.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sUpgradeBlueprint : String
 local function RecordPendingFactoryUpgrade(oFactory, sUpgradeBlueprint)
     ClearPendingAirQueuePriority(oFactory)
     oFactory[refsPendingFactoryUpgradeBlueprint] = sUpgradeBlueprint
@@ -8564,6 +9385,12 @@ local function RecordPendingFactoryUpgrade(oFactory, sUpgradeBlueprint)
     M28Team.UpdateUpgradeTrackingOfUnit(oFactory, false, sUpgradeBlueprint)
 end
 
+-- @intent Claim centralized HQ upgrade ownership in M28Team (P13-A3) and record the pending upgrade on oFactory; returns true iff claim succeeded.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sUpgradeBlueprint : String
+-- @param sReasonRef : String?
 local function SetPendingFactoryUpgrade(aiBrain, oFactory, sUpgradeBlueprint, sReasonRef)
     if not(M28Team.TryClaimFactoryHQUpgrade(aiBrain, oFactory, sUpgradeBlueprint, sReasonRef)) then
         return false
@@ -8572,6 +9399,10 @@ local function SetPendingFactoryUpgrade(aiBrain, oFactory, sUpgradeBlueprint, sR
     return true
 end
 
+-- @intent Return (true, sReason) iff oFactory owns a pending or queued factory upgrade and candidate sBlueprint is not itself a factory upgrade.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String?
 local function ShouldSuppressFactoryProductionForOwnedUpgrade(oFactory, sBlueprint)
     local sSuppressionReason
     if GetPendingFactoryUpgradeBlueprint(oFactory) then
@@ -8588,6 +9419,10 @@ local function ShouldSuppressFactoryProductionForOwnedUpgrade(oFactory, sBluepri
     return true, sSuppressionReason
 end
 
+-- @intent Determine whether an active unpaused factory should preempt its production queue for an owned pending upgrade or newly selected factory upgrade, returning (sUpgradeBlueprintOrNil, sNormalBlueprintOrNil).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 local function GetFactoryQueuePreemptingUpgradeBlueprint(aiBrain, oFactory)
     if not(M28UnitInfo.IsUnitValid(oFactory)) or oFactory:IsPaused() or oFactory[M28UnitInfo.refbPaused]
             or oFactory:IsUnitState('Upgrading') or oFactory:IsUnitState('BeingUpgraded') then
@@ -8609,6 +9444,9 @@ local function GetFactoryQueuePreemptingUpgradeBlueprint(aiBrain, oFactory)
     return nil, sBlueprintToBuild
 end
 
+-- @intent Return the 1-based queue index of the first issued blueprint on oFactory matching iCategoryWanted, or nil if absent.
+-- @verify L2
+-- @param oFactory : Object
 local function GetFactoryFirstQueuedCategoryIndex(oFactory, iCategoryWanted)
     local tQueuedBlueprints = GetQueuedFactoryBlueprints(oFactory)
     if M28Utilities.IsTableEmpty(tQueuedBlueprints) == false then
@@ -8621,6 +9459,9 @@ local function GetFactoryFirstQueuedCategoryIndex(oFactory, iCategoryWanted)
     return nil
 end
 
+-- @intent Scan oFactory's issued queue and return (iFirstAirAAIndex, iAttackAirBeforeAirAA, iIssuedAttackAir, sFirstAirAABlueprint).
+-- @verify L2
+-- @param oFactory : Object
 local function GetFactoryIssuedAirQueueState(oFactory)
     local iFirstAirAAIndex
     local sFirstAirAABlueprint
@@ -8643,6 +9484,9 @@ local function GetFactoryIssuedAirQueueState(oFactory)
     return iFirstAirAAIndex, iAttackAirBeforeAirAA, iIssuedAttackAir, sFirstAirAABlueprint
 end
 
+-- @intent Strip unissued attack-air entries from the tail of oFactory[reftFactoryBuildPlan] and return the count removed.
+-- @verify L2
+-- @param oFactory : Object
 local function RemoveUnissuedAttackAirFromBuildPlan(oFactory)
     local tBuildPlan = oFactory[reftFactoryBuildPlan]
     if M28Utilities.IsTableEmpty(tBuildPlan) then
@@ -8660,6 +9504,9 @@ local function RemoveUnissuedAttackAirFromBuildPlan(oFactory)
     return iRemovedCount
 end
 
+-- @intent Truncate oFactory[reftFactoryBuildPlan] down to its refiFactoryBuildPlanIssuedCount prefix, discarding speculative unissued entries.
+-- @verify L2
+-- @param oFactory : Object
 local function TrimFactoryBuildPlanToIssuedOrders(oFactory)
     local tBuildPlan = oFactory[reftFactoryBuildPlan]
     if M28Utilities.IsTableEmpty(tBuildPlan) then
@@ -8672,6 +9519,11 @@ local function TrimFactoryBuildPlanToIssuedOrders(oFactory)
     end
 end
 
+-- @intent Check if an air factory under an urgent AirAA deficit should shift an admitted AirAA blueprint ahead of queued attack-air, stripping unissued attack-air from the plan and returning shift details or nil.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sPriorityBlueprint : String?
 local function GetFactoryAirAAQueuePriorityShift(aiBrain, oFactory, sPriorityBlueprint)
     if not(M28UnitInfo.IsUnitValid(oFactory)) or oFactory:IsPaused() or oFactory[M28UnitInfo.refbPaused]
             or oFactory:IsUnitState('Upgrading') or oFactory:IsUnitState('BeingUpgraded')
@@ -8680,7 +9532,7 @@ local function GetFactoryAirAAQueuePriorityShift(aiBrain, oFactory, sPriorityBlu
     end
 
     local sPriorityReason, iOurAirAAThreat, iEnemyAirAAThreat, iEnemyAirToGroundThreat, bHaveAirControl, bFarBehindOnAir = GetAirQueuePriorityState(aiBrain)
-    if not(sPriorityReason) or ScenarioInfo.Options.M28PrioritiseBPs == 2 then
+    if not(sPriorityReason) or tonumber(ScenarioInfo.Options.M28PrioritiseBPs) == 2 then
         return nil
     end
     if sPriorityBlueprint and EntityCategoryContains((_m28Cat and _m28Cat[108] or _m28InitCat and _m28InitCat()[108] or (M28UnitInfo.refCategoryEngineer + M28UnitInfo.refCategoryTransport + M28UnitInfo.refCategoryFactory)), sPriorityBlueprint) then
@@ -8714,6 +9566,10 @@ local function GetFactoryAirAAQueuePriorityShift(aiBrain, oFactory, sPriorityBlu
     }
 end
 
+-- @intent Return (sMAABlueprint, tMAAQueueState, iFirstMAAIndex) when a land factory faces urgent MAA demand (cap >=4 or shortfall >=150) without MAA in slots 1-2 and DetermineWhatToBuild selects an admitted MAA blueprint.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 local function GetFactoryQueuePreemptingMAABlueprint(aiBrain, oFactory)
     if not(M28UnitInfo.IsUnitValid(oFactory)) or oFactory:IsPaused() or oFactory[M28UnitInfo.refbPaused]
             or oFactory:IsUnitState('Upgrading') or oFactory:IsUnitState('BeingUpgraded')
@@ -8742,6 +9598,9 @@ local function GetFactoryQueuePreemptingMAABlueprint(aiBrain, oFactory)
     return sBlueprintToBuild, tMAAQueueState, iFirstMAAQueuedIndex
 end
 
+-- @intent Invalidate oFactory's build plan and issue IssueTrackedClearCommands if the factory has live build orders or is actively building.
+-- @verify L2
+-- @param oFactory : Object?
 local function ClearFactoryProductionQueue(oFactory)
     if not(M28UnitInfo.IsUnitValid(oFactory)) then
         return
@@ -8754,6 +9613,10 @@ local function ClearFactoryProductionQueue(oFactory)
     end
 end
 
+-- @intent Upon unit completion, clear oFactory's remaining production queue (preserving any queued upgrade) if the completed or next queued blueprint is obsolete lower-tech land, mature light T3, obsolete AirAA, or a disabled gunship (P13-A1).
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String
 local function ClearCompletedObsoleteLandQueue(oFactory, sBlueprint)
     local aiBrain = oFactory:GetAIBrain()
     local bObsolete = IsLandAttackerBlueprint(oFactory, sBlueprint)
@@ -8775,6 +9638,11 @@ local function ClearCompletedObsoleteLandQueue(oFactory, sBlueprint)
     return true
 end
 
+-- @intent If oFactory has active build orders, record the admitted upgrade as pending and clear queued unit production (returning true); otherwise clear plans and return false so the upgrade can start immediately.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sUpgradeBlueprint : String
+-- @param sReasonRef : String?
 function DeferAdmittedFactoryUpgrade(oFactory, sUpgradeBlueprint, sReasonRef)
     local iBuildOrders = GetFactoryActualBuildOrderCount(oFactory) or 0
     local bFactoryActivelyBuilding = IsFactoryActivelyBuilding(oFactory)
@@ -8795,12 +9663,20 @@ function DeferAdmittedFactoryUpgrade(oFactory, sUpgradeBlueprint, sReasonRef)
     return true
 end
 
+-- @intent Record a deferred AirAA priority rebuild blueprint and reason on oFactory and trim unissued speculative entries from its build plan.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sAirAABlueprint : String
+-- @param sReason : String
 local function SetPendingAirQueuePriority(oFactory, sAirAABlueprint, sReason)
     oFactory[refsPendingAirQueuePriorityBlueprint] = sAirAABlueprint
     oFactory[refsPendingAirQueuePriorityReason] = sReason
     TrimFactoryBuildPlanToIssuedOrders(oFactory)
 end
 
+-- @intent Execute a deferred AirAA priority queue rebuild when oFactory finishes its current aircraft and the AirAA deficit still holds, or cancel the pending shift if no longer needed; returns true iff rebuilt.
+-- @verify L2
+-- @param oFactory : Object
 local function ApplyPendingAirQueuePriority(oFactory)
     local sFunctionRef = 'ApplyPendingAirQueuePriority'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -8832,6 +9708,10 @@ local function ApplyPendingAirQueuePriority(oFactory)
     return false
 end
 
+-- @intent Revalidate centralized HQ ownership (P13-A3) for oFactory's pending upgrade, clear remaining unit orders if busy, and issue M28Economy.UpgradeUnit once clear; returns true if the upgrade owns this factory tick.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 local function TryStartPendingFactoryUpgrade(aiBrain, oFactory, sFunctionRef, bDebugMessages, tDebugContext)
     local sPendingUpgradeBlueprint = GetPendingFactoryUpgradeBlueprint(oFactory)
     if not(sPendingUpgradeBlueprint) then
@@ -8876,6 +9756,13 @@ local function TryStartPendingFactoryUpgrade(aiBrain, oFactory, sFunctionRef, bD
     return true
 end
 
+-- @intent Compute the maximum consecutive run length (0..iRemainingPlanDepth) to plan for sBlueprint on oFactory according to unit class, intermediate allowance, early T1 pacing, and engineer/air/MAA caps.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String?
+-- @param iRemainingPlanDepth : Int
+-- @requires iRemainingPlanDepth >= 0
+-- @ensures (sBlueprint == nil) => (result == 0)
 local function GetFactoryBuildPlanRunLength(oFactory, sBlueprint, iRemainingPlanDepth)
     if not(sBlueprint) then
         return 0
@@ -8920,6 +9807,11 @@ local function GetFactoryBuildPlanRunLength(oFactory, sBlueprint, iRemainingPlan
     end
 end
 
+-- @intent Single-threaded queue-plan manager for oFactory: prune obsolete/gunship speculative entries (P13-A1), respect economy depth limits and owned upgrades/AirAA shifts, refill tBuildPlan via DetermineWhatToBuild/composition/admission, and issue orders up to iTargetQueueDepth.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sReferenceBlueprint : String?
 local function EnsureFactoryBuildPlanCoverage(aiBrain, oFactory, sReferenceBlueprint)
     local sFunctionRef = 'EnsureFactoryBuildPlanCoverage'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -8928,6 +9820,10 @@ local function EnsureFactoryBuildPlanCoverage(aiBrain, oFactory, sReferenceBluep
     end
     oFactory[refbFactoryBuildPlanUpdateActive] = true
 
+    -- @intent Nested helper inside EnsureFactoryBuildPlanCoverage: release oFactory's refbFactoryBuildPlanUpdateActive lock and return iResult.
+    -- @verify L2
+    -- @param iResult : Int
+    -- @ensures result == iResult
     local function FinishFactoryBuildPlanCoverage(iResult)
         oFactory[refbFactoryBuildPlanUpdateActive] = nil
         return iResult
@@ -9062,10 +9958,19 @@ local function EnsureFactoryBuildPlanCoverage(aiBrain, oFactory, sReferenceBluep
     return FinishFactoryBuildPlanCoverage(iCurBuildOrders)
 end
 
+-- @intent Public wrapper invoking EnsureFactoryBuildPlanCoverage to top up oFactory's live build queue.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param sReferenceBlueprint : String?
 function QueueAdditionalFactoryBuildOrders(aiBrain, oFactory, sReferenceBlueprint)
     return EnsureFactoryBuildPlanCoverage(aiBrain, oFactory, sReferenceBlueprint)
 end
 
+-- @intent Maintain an active factory's queue without letting it go idle: purge Fire Beetles/obsolete/gunships (P13-A1), honor pending upgrades and AirAA/MAA preemptions, detect 5s-stuck queues, and top up orders; returns true if queue stays active.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 function TryManageActiveFactoryBuildQueue(aiBrain, oFactory)
     local sFunctionRef = 'TryManageActiveFactoryBuildQueue'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -9176,6 +10081,11 @@ function TryManageActiveFactoryBuildQueue(aiBrain, oFactory)
     return (GetFactoryActualBuildOrderCount(oFactory) or GetFactoryBuildOrderCount(oFactory)) > 0 or bFactoryActivelyBuilding
 end
 
+-- @intent Main per-factory coroutine driver (serialized by M28BuilderCheckActive): wait until ready, start pending upgrades or select/issue new build/upgrade/enhancement orders, top up queues, retry on rejection, or execute ShouldRetireFactoryAfterNoBuild retirement.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+-- @param bDontWait : Bool?
 function DecideAndBuildUnitForFactory(aiBrain, oFactory, bDontWait)
     if M28UnitInfo.IsUnitValid(oFactory) and oFactory:GetFractionComplete() == 1 then
         oFactory.M28FactoryCompletedTime = oFactory.M28FactoryCompletedTime or GetGameTimeSeconds()
@@ -9197,7 +10107,7 @@ function DecideAndBuildUnitForFactory(aiBrain, oFactory, bDontWait)
         local bDontCheckCutsceneStatus = true
         if M28Map.bIsCampaignMap and GetGameTimeSeconds() <= 120 then bDontCheckCutsceneStatus = false end
         local bClearFactoryWhenReadyToBuild = false
-        if aiBrain.HostileCampaignAI and tonumber(ScenarioInfo.Options.CmpAIDelay) > GetGameTimeSeconds() then
+        if aiBrain.HostileCampaignAI and (tonumber(ScenarioInfo.Options.CmpAIDelay) or 0) > GetGameTimeSeconds() then
             bClearFactoryWhenReadyToBuild = true
             WaitForFactoryCampaignDelayIfNeeded(aiBrain)
         end
@@ -9248,8 +10158,9 @@ function DecideAndBuildUnitForFactory(aiBrain, oFactory, bDontWait)
                 elseif iTicksWaited >= 40 then
                     iTicksToWait = math.min(iTicksToWait + 1, 10)
                     if iTicksWaited >= 50 and oFactory:GetWorkProgress() == 0 and not(oFactory:IsUnitState('Upgrading')) and not(oFactory[M28UnitInfo.refbPaused]) and not(oFactory:IsUnitState('BeingUpgraded')) then
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have a facotry stuck at 0 work progress, factory order blueprint='..(oFactory[M28Orders.reftiLastOrders][oFactory[M28Orders.refiOrderCount]][M28Orders.subrefsOrderBlueprint] or 'nil')..'; oFactory[refiFirstTimeOfLastOrder]='..(oFactory[refiFirstTimeOfLastOrder] or 'nil')) end
-                        if oFactory[M28Orders.reftiLastOrders][oFactory[M28Orders.refiOrderCount]][M28Orders.subrefsOrderBlueprint] and ((oFactory[refiFirstTimeOfLastOrder] and GetGameTimeSeconds() - oFactory[refiFirstTimeOfLastOrder] >= 5) or (M28Utilities.IsTableEmpty(oFactory:GetCommandQueue()) == false)) then
+                        local tLastFacOrder = oFactory[M28Orders.reftiLastOrders] and oFactory[M28Orders.refiOrderCount] and oFactory[M28Orders.reftiLastOrders][oFactory[M28Orders.refiOrderCount]]
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have a facotry stuck at 0 work progress, factory order blueprint='..((tLastFacOrder and tLastFacOrder[M28Orders.subrefsOrderBlueprint]) or 'nil')..'; oFactory[refiFirstTimeOfLastOrder]='..(oFactory[refiFirstTimeOfLastOrder] or 'nil')) end
+                        if tLastFacOrder and tLastFacOrder[M28Orders.subrefsOrderBlueprint] and ((oFactory[refiFirstTimeOfLastOrder] and GetGameTimeSeconds() - oFactory[refiFirstTimeOfLastOrder] >= 5) or (M28Utilities.IsTableEmpty(oFactory:GetCommandQueue()) == false)) then
                             --Naval facs can take longer for units to clear'; v74 - tried adjusting to allow naval facs to wait >200 ticks
                             if iTicksWaited <= 200 or not(EntityCategoryContains(M28UnitInfo.refCategoryNavalFactory, oFactory.UnitId)) or (oFactory[refiFirstTimeOfLastOrder] and GetGameTimeSeconds() - oFactory[refiFirstTimeOfLastOrder] >= 20) then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Factory '..oFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFactory)..' has been waiting a while and isnt ready, will see if issue is a blocking unit') end
@@ -9302,7 +10213,8 @@ function DecideAndBuildUnitForFactory(aiBrain, oFactory, bDontWait)
                     else
                         --Do we already have this order? If so then want to start tracking how long we have had this order for, and consider redundancies after a while in case a unit is blocking us
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oFactory[refiFirstTimeOfLastOrder]='..(oFactory[refiFirstTimeOfLastOrder] or 'nil')..'; Time from now='..(GetGameTimeSeconds() - (oFactory[refiFirstTimeOfLastOrder] or GetGameTimeSeconds()))..'; Is factory paused='..tostring(oFactory[M28UnitInfo.refbPaused])) end
-                        if oFactory[refiFirstTimeOfLastOrder] and not(oFactory[M28UnitInfo.refbPaused]) and oFactory[M28Orders.reftiLastOrders][oFactory[M28Orders.refiOrderCount]][M28Orders.subrefsOrderBlueprint] == sBPToBuild then
+                        local tLastFacOrder = oFactory[M28Orders.reftiLastOrders] and oFactory[M28Orders.refiOrderCount] and oFactory[M28Orders.reftiLastOrders][oFactory[M28Orders.refiOrderCount]]
+                        if oFactory[refiFirstTimeOfLastOrder] and not(oFactory[M28UnitInfo.refbPaused]) and tLastFacOrder and tLastFacOrder[M28Orders.subrefsOrderBlueprint] == sBPToBuild then
                             if GetGameTimeSeconds() - (oFactory[refiFirstTimeOfLastOrder] or -100) >= 5 then --If changing the time from 5s need to also change it in the delayedcheck function
                                 --Redundancy with code here - would expect this to be called via DelayedCheckifFactoryBuildingAndRetry
                                 MovePotentialBlockingUnitsFromFactory(oFactory)
@@ -9412,6 +10324,9 @@ function DecideAndBuildUnitForFactory(aiBrain, oFactory, bDontWait)
     oFactory['M28BuilderCheckActive'] = false
 end
 
+-- @intent Initialize aiBrain[reftBlueprintPriorityOverride] with permanently disabled units (e.g., reconstruction bot, drop-pod arti) and QUIET/FAF default priority biases, including default -1 deprioritization of QUIET penetrator fighters/bombers (P13-A5).
+-- @verify L2
+-- @param aiBrain : Object
 function SetPriorityPreferredUnitsByCategory(aiBrain)
     aiBrain[reftBlueprintPriorityOverride] = {}
 
@@ -9419,7 +10334,7 @@ function SetPriorityPreferredUnitsByCategory(aiBrain)
     aiBrain[reftBlueprintPriorityOverride]['ssl0403'] = -1000 --experimental reconstruction bot
     aiBrain[reftBlueprintPriorityOverride]['seb2404'] = -1000 --experimental drop pod artillery
 
-    if not(ScenarioInfo.Options.M28PrioritiseBPs == 2) then
+    if not(tonumber(ScenarioInfo.Options.M28PrioritiseBPs) == 2) then
         --v89 - moved the LAB logic to when a unit is built so we can build a couple of LABs first before always building tanks
         if not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]) then
             aiBrain[reftBlueprintPriorityOverride]['ual0106'] = -1 --LAB (so prioritise aurora instead)
@@ -9559,6 +10474,9 @@ function SetPriorityPreferredUnitsByCategory(aiBrain)
     end
 end
 
+-- @intent Per-brain background loop polling completed factories (1 tick per factory) to transfer support factories to matching HQs, dispatch DecideAndBuildUnitForFactory on idle/stuck factories, and clear orphaned factory pauses.
+-- @verify L2
+-- @param aiBrain : Object
 function IdleFactoryMonitor(aiBrain)
     --Cycles through every factory owned by aiBrain, max of 1 factory per tick, to check if it is idle
     local sFunctionRef = 'IdleFactoryMonitor'
@@ -9576,7 +10494,7 @@ function IdleFactoryMonitor(aiBrain)
                     if IsFactoryReadyToBuild(oFactory) and GetGameTimeSeconds() - (oFactory[refiTimeSinceLastOrderCheck] or 0) >= 5 then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..'; more than 5s since we have checked for an order, will consider self destruct') end
                         oFactory[refiTimeSinceLastOrderCheck] = GetGameTimeSeconds()
-                        ForkThread(DecideAndBuildUnitForFactory, aiBrain, oFactory, nil, true)
+                        ForkThread(DecideAndBuildUnitForFactory, aiBrain, oFactory, false)
                         --Redundancy for paused factories (in theory shouldnt be needed)
                     elseif oFactory[M28UnitInfo.refbPaused] or oFactory:IsPaused() then
                         iTeam = oFactory:GetAIBrain().M28Team
@@ -9588,7 +10506,7 @@ function IdleFactoryMonitor(aiBrain)
                     elseif oFactory[refiFirstTimeOfLastOrder] and GetGameTimeSeconds() - oFactory[refiFirstTimeOfLastOrder] >= 15 and oFactory:GetWorkProgress() == 0 and GetGameTimeSeconds() - (oFactory[refiTimeSinceLastOrderCheck] or 0) >= 5 and M28UnitInfo.GetUnitState(oFactory) == '' then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have a factory that hasnt been given an order to build for some time now, will call DecideAndBuildUnitForFactory for the factory, and consider self destructing if no order') end
                         oFactory[refiTimeSinceLastOrderCheck] = GetGameTimeSeconds()
-                        ForkThread(DecideAndBuildUnitForFactory, aiBrain, oFactory, nil, true)
+                        ForkThread(DecideAndBuildUnitForFactory, aiBrain, oFactory, false)
                     end
                 end
                 WaitTicks(1)
@@ -9598,6 +10516,11 @@ function IdleFactoryMonitor(aiBrain)
     end
 end
 
+-- @intent Return false for optional air-factory engineer builds once aiBrain owns >=28 engineers, or >=12 engineers while the air subteam urgently needs AirAA; otherwise true.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param iTeam : Int
+-- @param iAirSubteam : Int
 local function ShouldAirFactoryBuildOptionalEngineer(aiBrain, iTeam, iAirSubteam)
     local iEngineers = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer)
     if iEngineers >= 28 then return false end
@@ -9605,6 +10528,9 @@ local function ShouldAirFactoryBuildOptionalEngineer(aiBrain, iTeam, iAirSubteam
     return true
 end
 
+-- @intent Return true iff tLZTeamData has at least one valid waiting transport requesting >=1 engineer, or false if tLZTeamData is nil or empty.
+-- @verify L2
+-- @param tLZTeamData : Table?
 local function HasTransportWaitingForEngineersInZone(tLZTeamData)
     local tWaiting = tLZTeamData and tLZTeamData[M28Map.reftoTransportsWaitingForUnits]
     if not(tWaiting) or next(tWaiting) == nil then return false end
@@ -9616,6 +10542,10 @@ local function HasTransportWaitingForEngineersInZone(tLZTeamData)
     return false
 end
 
+-- @intent Main air-factory unit and upgrade selector: handles ground-AA suppression, HQ catchup, fighter/bomber mix, low-power recovery vs full-power production, P13-A1 permanent gunship exclusion, P13-A2 transport scaling, scouts, torp bombers, and enhancements; returns (sBlueprintOrEnhancement, bIsEnhancement).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
     local sFunctionRef = 'GetBlueprintToBuildForAirFactory'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -9647,6 +10577,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
     local sBPIDToBuild
     local iCurrentConditionToTry = 0
 
+    -- @intent Nested helper inside GetBlueprintToBuildForAirFactory: return oFactory's upgrade blueprint iff CheckIfNeedMoreEngineersOrSnipeUnitsBeforeUpgrading allows upgrading.
     local function ConsiderUpgrading()
         if not(M28Conditions.CheckIfNeedMoreEngineersOrSnipeUnitsBeforeUpgrading(oFactory)) then
             sBPIDToBuild = M28UnitInfo.GetUnitUpgradeBlueprint(oFactory, true)
@@ -9657,6 +10588,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
     end
 
     --subfunctions to mean we can do away with the 'current condition == 1, == 2.....==999 type approach making it much easier to add to
+    -- @intent Nested helper inside GetBlueprintToBuildForAirFactory: strip disabled gunships (P13-A1), select and override-adjust a blueprint, enforce fighter-mix ratio for bombers, and optionally require economy admission.
     local function ConsiderBuildingCategory(iCategoryToBuild, bRequireFunding)
         --GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
         iCategoryToBuild = iCategoryToBuild - M28UnitInfo.refCategoryGunship
@@ -9729,6 +10661,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
     local bZoneUnderAirAttack = (tLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) > 0
         or (tLZTeamData[M28Map.refiEnemyAirAAThreat] or 0) > 0
+    -- @intent Nested helper inside GetBlueprintToBuildForAirFactory: attempt to build a funded AirAA fighter (T3-only at tech 3) in response to known air threat.
     local function ConsiderFighterResponse()
         local iCategory = M28UnitInfo.refCategoryAirAA
         if iFactoryTechLevel >= 3 then iCategory = iCategory * categories.TECH3 end
@@ -9811,12 +10744,11 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                     end
                 end
             end
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Emergency gunship builder for enemies in this zone, iOurGunshipThreat='..(iOurGunshipThreat or 'nil')..'; M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat]='..(M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] or 'nil')) end
-            if iOurGunshipThreat == 0 or (iOurGunshipThreat < 600 and (iOurGunshipThreat < 200 * iFactoryTechLevel or iOurGunshipThreat < M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat]) and (M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] == 0 or (tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] > math.min(500, (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) * 0.5) and (tLZTeamData[M28Map.refiEnemyAirAAThreat] or 0) < 20 and ((tLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) == 0 or tLZTeamData[M28Map.subrefiThreatEnemyGroundAA] < iFactoryTechLevel * iFactoryTechLevel * 50))))
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Emergency air-to-ground builder for enemies in this zone (gunships disabled per P13-A1), iOurGunshipThreat='..(iOurGunshipThreat or 'nil')..'; M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat]='..(M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] or 'nil')) end
+            if iOurGunshipThreat == 0 or (iOurGunshipThreat < 600 and (iOurGunshipThreat < 200 * iFactoryTechLevel or iOurGunshipThreat < (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] or 0)) and (M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] == 0 or (tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] > math.min(500, (tLZTeamData[M28Map.subrefLZTThreatAllyCombatTotal] or 0) * 0.5) and (tLZTeamData[M28Map.refiEnemyAirAAThreat] or 0) < 20 and ((tLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0) == 0 or tLZTeamData[M28Map.subrefiThreatEnemyGroundAA] < iFactoryTechLevel * iFactoryTechLevel * 50))))
                     or (M28Team.tTeamData[iTeam][M28Team.refbEnemyHasTeleport] and iOurGunshipThreat <= 2000 and (iOurGunshipThreat <= 1000 or M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftRecentEnemyTeleportDetails]) == false) and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryEngineer * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)) >= 2)
             then
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have no or almost no gunship threat and enemy lacks airaa so will try and build some, iOurGunshipThreat='..iOurGunshipThreat) end
-                if ConsiderBuildingCategory(M28UnitInfo.refCategoryGunship) then return sBPIDToBuild end
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy lacks airaa in zone; gunships disabled (P13-A1), checking emergency bomber fallback, iOurBomberThreat='..iOurBomberThreat) end
                 if iOurBomberThreat == 0 or (iOurBomberThreat <= 250 and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] == 0) then
                     if ConsiderBuildingCategory(iNormalBomberCategoryToBuild) then return sBPIDToBuild end
                 end
@@ -9837,12 +10769,11 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
         if M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.toActiveSnipeTargets]) == false and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) then
             local oACUToSnipe = M28Conditions.GetNearbyACUForAirFacBomberSnipe(oFactory, iTeam)
             if oACUToSnipe and (not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbNoAvailableTorpsForEnemies]) or iFactoryTechLevel == 1) then
-                if M28Utilities.bLoudModActive and iFactoryTechLevel >= 3 and ConsiderBuildingCategory(M28UnitInfo.refCategoryGunship) then return sBPIDToBuild
-                elseif iFactoryTechLevel == 2 and EntityCategoryContains(categories.UEF, oFactory.UnitId) and ConsiderBuildingCategory(iNormalBomberCategoryToBuild * categories.TECH1) then
+                if iFactoryTechLevel == 2 and EntityCategoryContains(categories.UEF, oFactory.UnitId) and ConsiderBuildingCategory(iNormalBomberCategoryToBuild * categories.TECH1) then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Low power will build T1 UEF bombers due to ACU snipe target, oACUToSnipe='..oACUToSnipe.UnitId..M28UnitInfo.GetUnitLifetimeCount(oACUToSnipe)) end
                     return sBPIDToBuild
                 elseif iFactoryTechLevel == 2 and EntityCategoryContains(categories.AEON, oFactory.UnitId) and M28Utilities.bFAFActive and ConsiderBuildingCategory(iGunshipCategoryUnlessBombersBetter) then
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Low power Aeon T2 air fac so will get spectres for snipe due to their high alpha damage') end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Low power Aeon T2 air fac so will get bombers for snipe (gunships disabled per P13-A1)') end
                     return sBPIDToBuild
                 elseif ConsiderBuildingCategory(iNormalBomberCategoryToBuild) then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Low power sniper, will build bombers due to ACU snipe target, oACUToSnipe='..oACUToSnipe.UnitId..M28UnitInfo.GetUnitLifetimeCount(oACUToSnipe)) end
@@ -9924,8 +10855,8 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
         --Get inties ASAP if enemy has t2 transport in  case they are planning a drop
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Low power enemy t2 transport intie builder, M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat]='..M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat]..'; M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat]='..M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat]..'; M28Team.tTeamData[iTeam][M28Team.refbEnemyHasT2PlusTransport]='..tostring(M28Team.tTeamData[iTeam][M28Team.refbEnemyHasT2PlusTransport] or false)..'; Stalling E='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])) end
-        if M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat] >= 150 and M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] < math.min(500 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount], 2 * M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat]) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) and M28Team.tTeamData[iTeam][M28Team.refbEnemyHasT2PlusTransport] then
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Low power enemy t2 transport intie builder, M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat]='..M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat]..'; M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat]='..(M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] or 0)..'; M28Team.tTeamData[iTeam][M28Team.refbEnemyHasT2PlusTransport]='..tostring(M28Team.tTeamData[iTeam][M28Team.refbEnemyHasT2PlusTransport] or false)..'; Stalling E='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])) end
+        if M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat] >= 150 and (M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] or 0) < math.min(500 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount], 2 * M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat]) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) and M28Team.tTeamData[iTeam][M28Team.refbEnemyHasT2PlusTransport] then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Low power enemy might have T2+ transports so will build more inties') end
             if ConsiderBuildingCategory(M28UnitInfo.refCategoryAirAA) then return sBPIDToBuild end
         end
@@ -9980,7 +10911,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to get low power priority upgrade to T3 air for safe zone') end
                         if ConsiderUpgrading() then return sBPIDToBuild end
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want more engis before we go to t3 air') end
-                        if oFactory[refbWantMoreEngineersBeforeUpgrading] then ConsiderBuildingCategory(M28UnitInfo.refCategoryEngineer) end
+                        if oFactory[refbWantMoreEngineersBeforeUpgrading] and ConsiderBuildingCategory(M28UnitInfo.refCategoryEngineer) then return sBPIDToBuild end
                     end
                 end
             end
@@ -10098,10 +11029,6 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if want to reduce min engis wanted, tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ]='..tostring(tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ])..'; bHaveLowMass='..tostring(bHaveLowMass)..'; iFactoryTechLevel='..iFactoryTechLevel) end
             if tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] and bHaveLowMass then
                 iMinEngisWanted = iMinEngisWanted - 1
-                if M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat] <= 3000 and iFactoryTechLevel >= 3 and M28Conditions.GetLifetimeBuildCount(aiBrain, (_m28Cat and _m28Cat[118] or _m28InitCat and _m28InitCat()[118] or (M28UnitInfo.refCategoryGunship * categories.TECH3))) == 0 then
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Nearby enemy threats and we dont have amny gunships and are at t3 so will try building ag unship first') end
-                    iMinEngisWanted = -iMinEngisWanted - 1
-                end
             end
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMinEngisWanted='..iMinEngisWanted..'; iEngisOfTechInZone='..iEngisOfTechInZone..'; subrefiTeamAverageMassPercentStored='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored]..'; iBPWanted='..iBPWanted..'; iFactoryTechLevel='..iFactoryTechLevel..'; M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti]='..tostring(M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti])..'; Nmber of T3 engis being built in zone='..M28Conditions.GetNumberOfUnitsCurrentlyBeingBuiltOfCategoryInZone(tLZTeamData, (_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategoryEngineer * categories.TECH3)))) end
             if iEngisOfTechInZone < 3 or (iEngisOfTechInZone < iMinEngisWanted and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] > 0) or (iEngisOfTechInZone < iMinEngisWanted + 5 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] > 1000 or iBPWanted >= 100) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.05 or M28Conditions.GetNumberOfUnitsCurrentlyBeingBuiltOfCategoryInZone(tLZTeamData, (_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategoryEngineer * categories.TECH3))) == 0))
@@ -10303,7 +11230,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
             local iUnitsWantingPriorityScouts = 0
             if M28Utilities.IsTableEmpty(M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.reftPriorityUnitsWantingAirScout]) == false then iUnitsWantingPriorityScouts = table.getn(M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.reftPriorityUnitsWantingAirScout]) end
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAirSubteamAirScouts='..iAirSubteamAirScouts..'; iFactoryTechLevel='..iFactoryTechLevel..'; iDesiredAirScouts='..iDesiredAirScouts) end
-            if iAirSubteamAirScouts < iDesiredAirScouts and ((((iAirSubteamAirScouts == 0 and tLZTeamData[M28Map.refiRadarCoverage] or 0) <= math.min(300, math.max(200, M28UnitInfo.iT3RadarSize - 50)) or (iAirSubteamAirScouts <= math.ceil(iDesiredAirScouts * 0.5) and (iFactoryTechLevel == 3 or iAirSubteamAirScouts == 0 or iAirSubteamAirScouts < math.min(iUnitsWantingPriorityScouts, 4, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) and M28Team.tTeamData[iTeam][M28Team.subrefiLongestOverdueScoutingTarget] >= 360 and (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0 or M28Team.tTeamData[iTeam][M28Team.subrefiLongestOverdueScoutingTarget] >= 900) and M28Conditions.GetNumberOfUnitsCurrentlyBeingBuiltOfCategoryInZone(tLZTeamData, (_m28Cat and _m28Cat[120] or _m28InitCat and _m28InitCat()[120] or (M28UnitInfo.refCategoryAirScout * categories.TECH3))) == 0)) and M28Conditions.GetFactoryLifetimeCount(oFactory, M28UnitInfo.refCategoryAirScout) <= math.floor((oFactory[refiTotalBuildCount] or 0) * 0.1))
+            if iAirSubteamAirScouts < iDesiredAirScouts and ((((iAirSubteamAirScouts == 0 and (tLZTeamData[M28Map.refiRadarCoverage] or 0) <= math.min(300, math.max(200, M28UnitInfo.iT3RadarSize - 50))) or (iAirSubteamAirScouts <= math.ceil(iDesiredAirScouts * 0.5) and (iFactoryTechLevel == 3 or iAirSubteamAirScouts == 0 or iAirSubteamAirScouts < math.min(iUnitsWantingPriorityScouts, 4, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])) and M28Team.tTeamData[iTeam][M28Team.subrefiLongestOverdueScoutingTarget] >= 360 and (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0 or M28Team.tTeamData[iTeam][M28Team.subrefiLongestOverdueScoutingTarget] >= 900) and M28Conditions.GetNumberOfUnitsCurrentlyBeingBuiltOfCategoryInZone(tLZTeamData, (_m28Cat and _m28Cat[120] or _m28InitCat and _m28InitCat()[120] or (M28UnitInfo.refCategoryAirScout * categories.TECH3))) == 0)) and M28Conditions.GetFactoryLifetimeCount(oFactory, M28UnitInfo.refCategoryAirScout) <= math.floor((oFactory[refiTotalBuildCount] or 0) * 0.1))
                     or (iFactoryTechLevel >= 3 and M28Utilities.IsTableEmpty(M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.reftPriorityUnitsWantingAirScout]) == false and iAirSubteamAirScouts < math.min(2, table.getn(M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.reftPriorityUnitsWantingAirScout])))) then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want an air scout') end
                 if ConsiderBuildingCategory(M28UnitInfo.refCategoryAirScout) then return sBPIDToBuild end
@@ -10361,7 +11288,6 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Poor AirAA ratio so will get more airaa') end
                     if ConsiderBuildingCategory(M28UnitInfo.refCategoryAirAA) then return sBPIDToBuild end
                 end
-                if ConsiderBuildingCategory(M28UnitInfo.refCategoryGunship) then return sBPIDToBuild end
                 if ConsiderBuildingCategory(iNormalBomberCategoryToBuild) then return sBPIDToBuild end
             end
         end
@@ -10398,12 +11324,11 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
             local oACUToSnipe = M28Conditions.GetNearbyACUForAirFacBomberSnipe(oFactory, iTeam)
             if oACUToSnipe and (not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbNoAvailableTorpsForEnemies]) or iFactoryTechLevel == 1) then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oACUToSnipe='..oACUToSnipe.UnitId..M28UnitInfo.GetUnitLifetimeCount(oACUToSnipe)..'; HealthAndShield%='..M28UnitInfo.GetUnitHealthAndShieldPercent(oACUToSnipe)..'; iFactoryTechLevel='..iFactoryTechLevel..'; subrefiOurT1ToT3BomberThreat='..M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat]) end
-                if M28Utilities.bLoudModActive and iFactoryTechLevel >= 3 and ConsiderBuildingCategory(M28UnitInfo.refCategoryGunship) then return sBPIDToBuild
-                elseif iFactoryTechLevel == 2 and EntityCategoryContains(categories.UEF, oFactory.UnitId) and ConsiderBuildingCategory(iNormalBomberCategoryToBuild * categories.TECH1) then
+                if iFactoryTechLevel == 2 and EntityCategoryContains(categories.UEF, oFactory.UnitId) and ConsiderBuildingCategory(iNormalBomberCategoryToBuild * categories.TECH1) then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will build T1 UEF bombers due to ACU snipe target, oACUToSnipe='..oACUToSnipe.UnitId..M28UnitInfo.GetUnitLifetimeCount(oACUToSnipe)) end
                     return sBPIDToBuild
                 elseif iFactoryTechLevel == 2 and EntityCategoryContains(categories.AEON, oFactory.UnitId) and M28Utilities.bFAFActive and ConsiderBuildingCategory(iGunshipCategoryUnlessBombersBetter) then
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Aeon T2 air fac so will get spectres for snipe due to their high alpha damage') end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Aeon T2 air fac so will get bombers for snipe (gunships disabled per P13-A1)') end
                     return sBPIDToBuild
                 elseif ConsiderBuildingCategory(iNormalBomberCategoryToBuild) then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Sniper, will build bombers due to ACU snipe target, oACUToSnipe='..oACUToSnipe.UnitId..M28UnitInfo.GetUnitLifetimeCount(oACUToSnipe)) end
@@ -10420,20 +11345,13 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
         --Get inties ASAP if enemy has t2 transport in  case they are planning a drop
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy t2 transport intie builder, M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat]='..M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat]..'; M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat]='..M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat]..'; M28Team.tTeamData[iTeam][M28Team.refbEnemyHasT2PlusTransport]='..tostring(M28Team.tTeamData[iTeam][M28Team.refbEnemyHasT2PlusTransport] or false)) end
-        if M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat] >= 150 and M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] < math.min(500 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount], 2 * M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat]) and M28Team.tTeamData[iTeam][M28Team.refbEnemyHasT2PlusTransport] then
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy t2 transport intie builder, M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat]='..M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat]..'; M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat]='..(M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] or 0)..'; M28Team.tTeamData[iTeam][M28Team.refbEnemyHasT2PlusTransport]='..tostring(M28Team.tTeamData[iTeam][M28Team.refbEnemyHasT2PlusTransport] or false)) end
+        if M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat] >= 150 and (M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] or 0) < math.min(500 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount], 2 * M28Team.tTeamData[iTeam][M28Team.refiEnemyAirOtherThreat]) and M28Team.tTeamData[iTeam][M28Team.refbEnemyHasT2PlusTransport] then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy might have T2+ transports so will build more inties') end
             if ConsiderBuildingCategory(M28UnitInfo.refCategoryAirAA) then return sBPIDToBuild end
         end
 
-        --Gunships to help handle enemy tele-snipe attempt
-        iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if M28Team.tTeamData[iTeam][M28Team.refbEnemyHasTeleport] and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] <= 2000 and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] <= 1000 or M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftRecentEnemyTeleportDetails]) == false) then
-            --Check we have built engineers of this tech level
-            if M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryEngineer * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)) >= 2 then
-                if ConsiderBuildingCategory(M28UnitInfo.refCategoryGunship) then return sBPIDToBuild end
-            end
-        end
+        --P13-A1: Gunship tele-snipe builder removed (gunships permanently disabled).
 
         --Priority engineers as we are being prevented from upgrading
         iCurrentConditionToTry = iCurrentConditionToTry + 1
@@ -10478,7 +11396,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
         --Upgrade to T2 if at T1 air and have a certain level of mass and energy, and either cant path to enemy by land or it will take a while or we have good gross mass and energy income
         iCurrentConditionToTry = iCurrentConditionToTry + 1
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to upgrade T1 air fac to T2, iFactoryTechLevel='..iFactoryTechLevel..'; aiBrain[M28Economy.refiGrossEnergyBaseIncome]='..aiBrain[M28Economy.refiGrossEnergyBaseIncome]..'; aiBrain[M28Economy.refiGrossMassBaseIncome]='..aiBrain[M28Economy.refiGrossMassBaseIncome]) end
-        if iFactoryTechLevel == 1 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] <= 1 or (tLZTeamData[M28Map.subrefMexCountByTech][2] >= 3 or (aiBrain[M28Economy.refiGrossMassBaseIncome] >= 6 and aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 75) or not(bHaveLowMass))) and aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 32 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 2 and (not (M28Team.DoesBrainHaveActiveHQUpgradesOfCategory(aiBrain, (_m28Cat and _m28Cat[75] or _m28InitCat and _m28InitCat()[75] or (M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory)))) or (aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 100 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 7 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] >= 2 or not(M28Team.DoesBrainHaveActiveHQUpgradesOfCategory(aiBrain, M28UnitInfo.refCategoryAirFactory))))) and ((aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 10 and aiBrain[M28Economy.refiOurHighestLandFactoryTech] >= 2) or (aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 45 and not (bHaveLowMass)) or not (aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]) or M28Utilities.GetTravelDistanceBetweenPositions(oFactory:GetPosition(), tLZTeamData[M28Map.reftClosestEnemyBase], M28Map.refPathingTypeLand) >= 375) then
+        if iFactoryTechLevel == 1 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] <= 1 or (tLZTeamData[M28Map.subrefMexCountByTech][2] >= 3 or (aiBrain[M28Economy.refiGrossMassBaseIncome] >= 6 and aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 75) or not(bHaveLowMass))) and aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 32 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 2 and (not (M28Team.DoesBrainHaveActiveHQUpgradesOfCategory(aiBrain, (_m28Cat and _m28Cat[75] or _m28InitCat and _m28InitCat()[75] or (M28UnitInfo.refCategoryLandFactory + M28UnitInfo.refCategoryAirFactory)))) or (aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 100 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 7 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] >= 2 or not(M28Team.DoesBrainHaveActiveHQUpgradesOfCategory(aiBrain, M28UnitInfo.refCategoryAirFactory))))) and ((aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 10 and aiBrain[M28Economy.refiOurHighestLandFactoryTech] >= 2) or (aiBrain[M28Economy.refiGrossEnergyBaseIncome] >= 45 and not (bHaveLowMass)) or not (aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]) or (M28Utilities.GetTravelDistanceBetweenPositions(oFactory:GetPosition(), tLZTeamData[M28Map.reftClosestEnemyBase], M28Map.refPathingTypeLand) or 9999) >= 375) then
             --Only upgrade if not in t1 spam mode, and either have a t2 mex or high gross mass
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering further conditions, M28Team.tTeamData[iTeam][M28Team.refbFocusOnT1Spam]='..tostring(M28Team.tTeamData[iTeam][M28Team.refbFocusOnT1Spam])..'; tLZTeamData[M28Map.subrefMexCountByTech]='..repru(tLZTeamData[M28Map.subrefMexCountByTech])..'; M28Conditions.ZoneWantsT1Spam(tLZTeamData, iTeam)='..tostring(M28Conditions.ZoneWantsT1Spam(tLZTeamData, iTeam) or false)) end
             if not(M28Conditions.ZoneWantsT1Spam(tLZTeamData, iTeam)) and not(aiBrain[M28Overseer.refbPrioritiseLowTech]) and not(aiBrain[M28Overseer.refbPrioritiseLand]) and (not(aiBrain[M28Overseer.refbPrioritiseNavy]) or aiBrain[M28Economy.refiOurHighestNavalFactoryTech] == 0) and (tLZTeamData[M28Map.subrefMexCountByTech][2] + tLZTeamData[M28Map.subrefMexCountByTech][3] > 0 or aiBrain[M28Economy.refiGrossMassBaseIncome] >= 5 or aiBrain[M28Economy.refiOurHighestLandFactoryTech] > 1 or aiBrain[M28Economy.refiOurHighestAirFactoryTech] > 1 or (oFactory[refiTotalBuildCount] or 0) >= 25 or ((aiBrain[M28Overseer.refbPrioritiseAir] or aiBrain[M28Overseer.refbPrioritiseHighTech]) and (oFactory[refiTotalBuildCount] or 0) >= 5)) then
@@ -10565,8 +11483,8 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adjacent zone has enemy threat so will try and build gunship unless we lack air control and have more mass in air to ground than airaa, tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]='..tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal]..'; Our AirAA='..M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat]..'; Our gunship='..M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat]..'; Our bomber='..M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat]..'; subrefiOurExpBomberThreat='..(M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0)..'; subrefiThreatEnemyGroundAA='..(tAdjLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0)) end
                         if ((tAdjLZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0) <= math.max(1500, math.min(8000, M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] * 0.25)) and not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl]) and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] < 2 * (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] + M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0)) and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] >= 100)
                                 or (M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] >= 500 and M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir] and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] / 5 < M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] + M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0))
-                                or (not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl]) and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] > M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] or (M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] < 400 * aiBrain[M28Economy.refiOurHighestAirFactoryTech] and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] * 3 > M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat])))
-                                or (not(bHaveClearAirControl) and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] > 6000 and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] * 3 > M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] > 4 * (tAdjLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0)) then
+                                or (not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl]) and ((M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] or 0) > (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] or 0) or ((M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] or 0) < 400 * aiBrain[M28Economy.refiOurHighestAirFactoryTech] and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] or 0) * 3 > (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] or 0))))
+                                or (not(bHaveClearAirControl) and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] or 0) > 6000 and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] or 0) * 3 > (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] or 0) and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] or 0) > 4 * (tAdjLZTeamData[M28Map.subrefiThreatEnemyGroundAA] or 0)) then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try getting more AirAA so enemy cant just kill our gunships') end
                             if ConsiderBuildingCategory(M28UnitInfo.refCategoryAirAA) then return sBPIDToBuild end
                         end
@@ -10600,7 +11518,11 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                             if iExistingCombatCargoInZone >= 12 and iFactoryTechLevel >= 3 then iPreferredTransportTech = math.max(iPreferredTransportTech, 3) end
                         end
                     end
-                    iTransportsWanted = math.min(iTransportsWanted, 1)
+                    if IsIslandNavalOrLargeDropMapForTransports(aiBrain, iTeam) then
+                        iTransportsWanted = math.min(iTransportsWanted, 3)
+                    else
+                        iTransportsWanted = math.min(iTransportsWanted, 1)
+                    end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurTransports='..iCurTransports..'; iDifIslandDropLocations='..iDifIslandDropLocations..'; iSameIslandDropLocations='..iSameIslandDropLocations..'; iCombatDropLocations='..iCombatDropLocations..'; iHighTechEngiDropLocations='..iHighTechEngiDropLocations..'; iTransportsWanted='..iTransportsWanted..'; iPreferredTransportTech='..iPreferredTransportTech..'; iExistingCombatCargoInZone='..iExistingCombatCargoInZone) end
 
                     local iTransportBuildRetryDelay = 150
@@ -10609,7 +11531,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                     end
                     if iExistingCombatCargoInZone >= 6 then iTransportBuildRetryDelay = math.min(iTransportBuildRetryDelay, 60) end
 
-                    if iCurTransports < iTransportsWanted and ShouldAllowAnotherTransport(aiBrain, iTeam) and ((iFactoryTechLevel <= 2 and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryTransport) <= iTransportsWanted + 2) or (M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl] and GetGameTimeSeconds() - (M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refiTimeLastTriedBuildingTransport] or -100) >= iTransportBuildRetryDelay) or (GetGameTimeSeconds() - (M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refiTimeLastTriedBuildingTransport] or -100) >= iTransportBuildRetryDelay * 2) or (iCurTransports == 0 and M28Team.tTeamData[iTeam][M28Team.refbEnemyBaseInCombatDropShortlist] and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryTransport) <= 5)) then
+                    if iCurTransports < iTransportsWanted and ShouldAllowAnotherTransport(aiBrain, iTeam, iTransportsWanted) and ((iFactoryTechLevel <= 2 and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryTransport) <= iTransportsWanted + 2) or (M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl] and GetGameTimeSeconds() - (M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refiTimeLastTriedBuildingTransport] or -100) >= iTransportBuildRetryDelay) or (GetGameTimeSeconds() - (M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refiTimeLastTriedBuildingTransport] or -100) >= iTransportBuildRetryDelay * 2) or (iCurTransports == 0 and M28Team.tTeamData[iTeam][M28Team.refbEnemyBaseInCombatDropShortlist] and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryTransport) <= 5)) then
                         local iAlreadyBuilding = M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tLZTeamData, M28UnitInfo.refCategoryTransport, false)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAlreadyBuilding='..iAlreadyBuilding) end
                         if iAlreadyBuilding == 0 then
@@ -10726,14 +11648,9 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                         if ConsiderUpgrading() then return sBPIDToBuild end
                     end
                 else
-                    --Base level of gunship and torp bomber threat before considering to get asf, assuming we have a base level of asf
+                    --Base level of asf and torp bomber threat (gunships permanently disabled per P13-A1)
                     if M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] <= 1000 then
                         if ConsiderBuildingCategory(iAirAASearchCategory) then return sBPIDToBuild end
-                    end
-
-                    --Gunships
-                    if M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] <= 600 then
-                        if ConsiderBuildingCategory(M28UnitInfo.refCategoryGunship) then return sBPIDToBuild end
                     end
 
                     --Torp bomber if need them
@@ -10748,15 +11665,19 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
             --Priority AirAA if need to support ahwassa or exp gunship/czar
             iCurrentConditionToTry = iCurrentConditionToTry + 1
             if iFactoryTechLevel == 3 then
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Priority AirAA for experimental bomber or other exp air, our bomber threat='..M28Team.tTeamData[iTeam][M28Team.subrefiOurT1ToT3BomberThreat]..'; Our AirAA threat='..M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat]..'; Our gunship threat='..M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat]..'; Our AirAA threat='..M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat]..'; Have air control='..tostring(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl])) end
-                if M28Team.tTeamData[iTeam][M28Team.subrefiOurT1ToT3BomberThreat] + (M28Team.tTeamData[iTeam][M28Team.subrefiOurExpBomberThreat] or 0) >= math.max(10000, M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] * 1.25) or (not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl]) and M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat] + M28Team.tTeamData[iTeam][M28Team.subrefiOurT1ToT3BomberThreat] + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0) >= math.max(22500, math.min(40000, M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] * 1.3))) then
+                local iTeamBomberThreat = (M28Team.tTeamData[iTeam][M28Team.subrefiOurT1ToT3BomberThreat] or 0)
+                local iTeamExpBomberThreat = (M28Team.tTeamData[iTeam][M28Team.subrefiOurExpBomberThreat] or 0)
+                local iTeamGunshipThreat = (M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat] or 0)
+                local iTeamAirAAThreat = (M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] or 0)
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Priority AirAA for experimental bomber or other exp air, our bomber threat='..iTeamBomberThreat..'; Our AirAA threat='..iTeamAirAAThreat..'; Our gunship threat='..iTeamGunshipThreat..'; Have air control='..tostring(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl])) end
+                if iTeamBomberThreat + iTeamExpBomberThreat >= math.max(10000, iTeamAirAAThreat * 1.25) or (not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl]) and iTeamGunshipThreat + iTeamBomberThreat + iTeamExpBomberThreat >= math.max(22500, math.min(40000, iTeamAirAAThreat * 1.3))) then
                     if ConsiderBuildingCategory((_m28Cat and _m28Cat[99] or _m28InitCat and _m28InitCat()[99] or (M28UnitInfo.refCategoryAirAA * categories.TECH3))) then return sBPIDToBuild end
-                elseif M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] <= 30000 and (not(bHaveClearAirControl) or M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] <= 10000) then
+                elseif iTeamAirAAThreat <= 30000 and (not(bHaveClearAirControl) or iTeamAirAAThreat <= 10000) then
                     --Are we building an ahwassa, czar or soulripper that is 25%+ constructed?
                     local tAirExpInZone = EntityCategoryFilterDown((_m28Cat and _m28Cat[127] or _m28InitCat and _m28InitCat()[127] or (M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if we want to get AirAA to support under construction experimental air, Is table of ahwassa/exp air in zone empty='..tostring(M28Utilities.IsTableEmpty(tAirExpInZone))) end
                     if M28Utilities.IsTableEmpty(tAirExpInZone) == false then
-                        if M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] <= 5000 or (M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir] and M28Team.tTeamData[iTeam][M28Team.subrefiOurAirAAThreat] <= 15000) then
+                        if iTeamAirAAThreat <= 5000 or (M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir] and iTeamAirAAThreat <= 15000) then
                             if ConsiderBuildingCategory((_m28Cat and _m28Cat[99] or _m28InitCat and _m28InitCat()[99] or (M28UnitInfo.refCategoryAirAA * categories.TECH3))) then return sBPIDToBuild end
                         else
                             local bPartwayDone = false
@@ -10834,7 +11755,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                         for iUnit, oUnit in tLZTeamData[M28Map.subreftoActiveUpgrades] do
                             if EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oUnit.UnitId) and M28UnitInfo.GetUnitTechLevel(oUnit) >= iFactoryTechLevel then
                                 if bDebugMessages == true then
-                                    LOG(sFunctionRef .. ': Have an active land factory upgrade=' .. oUnit.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oUnit.UnitId) .. '; Is unit valid=' .. tostring(M28UnitInfo.IsUnitValid(oUnit)) .. '; Fraction complete=' .. oUnit:GetFractionComplete() .. '; Work progress=' .. oUnit:GetWorkProgress())
+                                    LOG(sFunctionRef .. ': Have an active air factory upgrade=' .. oUnit.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oUnit) .. '; Is unit valid=' .. tostring(M28UnitInfo.IsUnitValid(oUnit)) .. '; Fraction complete=' .. oUnit:GetFractionComplete() .. '; Work progress=' .. oUnit:GetWorkProgress())
                                 end
                                 bUpgradingAirFactory = true
                                 break
@@ -10953,7 +11874,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to get priority upgrade to T3 air for safe zone') end
                                 if ConsiderUpgrading() then return sBPIDToBuild end
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want some more engis before we go to t3 air') end
-                                if oFactory[refbWantMoreEngineersBeforeUpgrading] then ConsiderBuildingCategory(M28UnitInfo.refCategoryEngineer) end
+                                if oFactory[refbWantMoreEngineersBeforeUpgrading] and ConsiderBuildingCategory(M28UnitInfo.refCategoryEngineer) then return sBPIDToBuild end
                             end
                         end
                     end
@@ -11066,13 +11987,8 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                     if ConsiderBuildingCategory(M28UnitInfo.refCategoryAirAA) then return sBPIDToBuild end
                 end
 
-                --Gunship if dont have at least 3
-                iCurrentConditionToTry = iCurrentConditionToTry + 1
+                --P13-A1: Gunship minimum-count builder removed (gunships permanently disabled); keep count for legacy ratio checks.
                 local iCurGunships = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryGunship)
-                if iCurGunships < 2 and (iCurGunships == 0 or M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] < 1500 or not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir])) then
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Fewer than 2 Gunships so will try and get a Gunships') end
-                    if ConsiderBuildingCategory(M28UnitInfo.refCategoryGunship) then return sBPIDToBuild end
-                end
 
                 -- T2 bomber production - prioritize T2 bombers when we have air control or contested air and enemy has ground targets - QUIET
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
@@ -11137,7 +12053,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                 --Bombers if dont have at least 2 and either losses dont exceed kills, or thye're more effective than gunships, subject to our air subteam having bombers
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Min bomber count, subrefiOurT1ToT3BomberThreat='..M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat]..'; refbHaveAirControl='..tostring(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl])) end
-                if (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] < 500 or M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl] or (iFactoryTechLevel == 3 and M28Conditions.GetAirSubteamLifetimeBuildCount(iAirSubteam, (_m28Cat and _m28Cat[131] or _m28InitCat and _m28InitCat()[131] or (M28UnitInfo.refCategoryBomber * categories.TECH3))) == 0)) and ((M28Utilities.bQuietModActive) and M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] <= M28Team.tTeamData[iTeam][M28Team.refiBomberKills]) or (M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] > 0 and M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] > 0 and M28Team.tTeamData[iTeam][M28Team.refiBomberKills] / M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] > M28Team.tTeamData[iTeam][M28Team.refiGunshipKills] / M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses]) then
+                if (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] < 500 or M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl] or (iFactoryTechLevel == 3 and M28Conditions.GetAirSubteamLifetimeBuildCount(iAirSubteam, (_m28Cat and _m28Cat[131] or _m28InitCat and _m28InitCat()[131] or (M28UnitInfo.refCategoryBomber * categories.TECH3))) == 0)) and (((M28Utilities.bQuietModActive) and M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] <= M28Team.tTeamData[iTeam][M28Team.refiBomberKills]) or (M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] > 0 and M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] > 0 and M28Team.tTeamData[iTeam][M28Team.refiBomberKills] / M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] > M28Team.tTeamData[iTeam][M28Team.refiGunshipKills] / M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses])) then
                     local iCurBombers = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryBomber) + M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tLZTeamData, M28UnitInfo.refCategoryBomber, false, false)
                     if (iCurBombers < 2 or (iCurBombers < 4 and M28Team.tTeamData[iTeam][M28Team.refiBomberKills] > M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] * 1.25)) and (iCurBombers == 0 or not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir])) then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurBombers='..iCurBombers..'; will try and get a basic number') end
@@ -11163,7 +12079,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iEngineersUnderConstruction='..iEngineersUnderConstruction..'; bHaveLowMass='..tostring(bHaveLowMass)..'; iCurBPWanted='..iCurBPWanted) end
                         if ((iEngineersUnderConstruction <= 2 and (iEngineersUnderConstruction == 0 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.03 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] > 0 or ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil or next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil))) or (not(bHaveLowMass) and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.1 or iEngineersUnderConstruction <= math.max(2, M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] * 0.02)))) and iEngineersUnderConstruction * M28Engineer.tiBPByTech[3] < iCurBPWanted then
                             --If we have <1% mass stored, and aren't defending against arti, and enemy has experimental threat, then dont get more engis
-                            if M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti] or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.03 or M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals] or M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] + M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0) > 10000) then
+                            if M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti] or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.03 or M28Utilities.IsTableEmpty(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) or (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] or 0) + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] or 0) + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0) > 10000 then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try building more engineers') end
                                 if ConsiderBuildingCategory(M28UnitInfo.refCategoryEngineer) then return sBPIDToBuild end
                             end
@@ -11288,15 +12204,9 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                     if iAirAASearchCategory and ConsiderBuildingCategory(iAirAASearchCategory) then return sBPIDToBuild end
                 end
 
-                --Gunships subject to mass and existing number
-                iCurrentConditionToTry = iCurrentConditionToTry + 1
-                if iCurGunships < 5 or (not (bHaveLowMass) and iCurGunships < 40 and not(bAirToGroundIsIneffective) and (not(M28Map.bIsCampaignMap) or iCurGunships < 100) and iGunshipCategoryUnlessBombersBetter == M28UnitInfo.refCategoryGunship and
-                        (iCurGunships < 22 or (iFactoryTechLevel >= 3 and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 20) or ((M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.3 or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.2 and M28Map.bIsCampaignMap)) and M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl] and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] <= 2 or M28Map.bIsCampaignMap)))) then
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont have a large number of gunships so will get more') end
-                    if ConsiderBuildingCategory(M28UnitInfo.refCategoryGunship) then return sBPIDToBuild end
-                end
+                --P13-A1: Mass-surplus gunship builder removed (gunships permanently disabled).
 
-                --Gunships or bombers if have approaching enemy land experimental
+                --Bombers or torp bombers if have approaching enemy land experimental
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if have approaching experimental, iCurGunships='..iCurGunships..'; Is table of enemy land exp empty='..tostring( ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil or next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) == nil))..'; Can path to base with amphibious='..tostring(aiBrain[M28Map.refbCanPathToEnemyBaseWithAmphibious])) end
                 if iCurGunships < 20 and ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil) and aiBrain[M28Map.refbCanPathToEnemyBaseWithAmphibious] then
@@ -11311,7 +12221,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                             end
                         end
                     end
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering getting gunship, bomber or torp bomber in response to approaching land experimental threat, oClosestLandExp='..(oClosestLandExp.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oClosestLandExp) or 'nil')..'; iClosestLandExp='..iClosestLandExp) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering getting bomber or torp bomber in response to approaching land experimental threat, oClosestLandExp='..((oClosestLandExp and oClosestLandExp.UnitId) or 'nil')..((oClosestLandExp and M28UnitInfo.GetUnitLifetimeCount(oClosestLandExp)) or 'nil')..'; iClosestLandExp='..iClosestLandExp) end
                     if oClosestLandExp then
                         if iFactoryTechLevel == 1 and iClosestLandExp >= 250 and ConsiderUpgrading() then return sBPIDToBuild
                         elseif M28UnitInfo.IsUnitUnderwater(oClosestLandExp) then
@@ -11372,13 +12282,17 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                             if iExistingCombatCargoInZone >= 12 and iFactoryTechLevel >= 3 then iPreferredTransportTech = math.max(iPreferredTransportTech, 3) end
                         end
                     end
-                    iTransportsWanted = math.min(iTransportsWanted, 1)
+                    if IsIslandNavalOrLargeDropMapForTransports(aiBrain, iTeam) then
+                        iTransportsWanted = math.min(iTransportsWanted, 3)
+                    else
+                        iTransportsWanted = math.min(iTransportsWanted, 1)
+                    end
                     local iTransportBuildRetryDelay = 120
                     if iCombatDropLocations > 0 then iTransportBuildRetryDelay = 60
                     elseif iTransportsWanted >= 2 then iTransportBuildRetryDelay = 90
                     end
                     if iExistingCombatCargoInZone >= 6 then iTransportBuildRetryDelay = math.min(iTransportBuildRetryDelay, 45) end
-                    if iCurTransports < iTransportsWanted and ShouldAllowAnotherTransport(aiBrain, iTeam) and GetGameTimeSeconds() - (M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refiTimeLastTriedBuildingTransport] or -100) >= iTransportBuildRetryDelay then
+                    if iCurTransports < iTransportsWanted and ShouldAllowAnotherTransport(aiBrain, iTeam, iTransportsWanted) and GetGameTimeSeconds() - (M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refiTimeLastTriedBuildingTransport] or -100) >= iTransportBuildRetryDelay then
                         local iAlreadyBuilding = M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tLZTeamData, M28UnitInfo.refCategoryTransport, false)
                         if iAlreadyBuilding == 0 then
                             M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refiTimeLastTriedBuildingTransport] = GetGameTimeSeconds()
@@ -11427,20 +12341,19 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                 if not(iAirSubteamAirScouts) then iAirSubteamAirScouts = M28Conditions.GetNumberOfConstructedUnitsInAirSubteam(iAirSubteam, M28UnitInfo.refCategoryAirScout) end
                 local iDesiredAirScouts = M28Intel.GetDesiredAirScoutCount(iTeam, M28Team.tTeamData[iTeam][M28Team.refiFriendlyGameEnderCount] or 0)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get air scouts if could do with more; iCurrentConditionToTry='..iCurrentConditionToTry..'; iAirSubteamAirScouts='..iAirSubteamAirScouts..'; iDesiredAirScouts='..iDesiredAirScouts..'; M28Team.tTeamData[iTeam][M28Team.subrefiLongestOverdueScoutingTarget]='..M28Team.tTeamData[iTeam][M28Team.subrefiLongestOverdueScoutingTarget]) end
-                if M28Team.tTeamData[iTeam][M28Team.subrefiLongestOverdueScoutingTarget] >= 20 and (iAirSubteamAirScouts < iDesiredAirScouts or (M28Team.tTeamData[iTeam][M28Team.subrefiLongestOverdueScoutingTarget] >= 40 and iAirSubteamAirScouts < iDesiredAirScouts)) then
+                if M28Team.tTeamData[iTeam][M28Team.subrefiLongestOverdueScoutingTarget] >= 20 and iAirSubteamAirScouts < iDesiredAirScouts then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We will get an air scout') end
                     if ConsiderBuildingCategory(M28UnitInfo.refCategoryAirScout) then return sBPIDToBuild end
                 end
 
-                --T3 bomber if have high mass and are at T3 (incase e.g. the T2 gunship cap has bitten)
+                --T3 bomber if have high mass and are at T3 (gunships disabled per P13-A1)
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
                 if not (bHaveLowMass) and iFactoryTechLevel >= 3 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 5000 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.75 then
                     if tLZTeamData[M28Map.subrefTbWantBP] and (iEngineersUnderConstruction < 4 or iPercentOfFactoriesBuildingEngineers < M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored]) then
                         if ConsiderBuildingCategory(M28UnitInfo.refCategoryEngineer) then return sBPIDToBuild end --redundancy
                     end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': High mass so want a strat bomber') end
-                    if M28Utilities.bLoudModActive and ConsiderBuildingCategory((_m28Cat and _m28Cat[118] or _m28InitCat and _m28InitCat()[118] or (M28UnitInfo.refCategoryGunship * categories.TECH3))) then return sBPIDToBuild
-                    elseif ConsiderBuildingCategory(iNormalBomberCategoryToBuild) then return sBPIDToBuild end
+                    if ConsiderBuildingCategory(iNormalBomberCategoryToBuild) then return sBPIDToBuild end
                 end
 
                 --Bombers if have enemies in adjacent water zone and no enemy air units in cur zone, or AirAA if enemy air units are there, up to a distance of 250
@@ -11491,24 +12404,20 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Low priority gunship builder, iFactoryTechLevel='..iFactoryTechLevel..'; Lowest air fac tech='..M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyAirFactoryTech]..'; have air control='..tostring(M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbHaveAirControl])..'; Have low mass='..tostring(bHaveLowMass)..'; CampaignMap='..tostring(M28Map.bIsCampaignMap)..'; team mass stored='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored]..'; Is table of upgrading HQs empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil))..'; Is table of upgrading mexes empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil))) end
                 if (not(bAirToGroundIsIneffective) or M28Map.bIsCampaignMap) and iCurGunships <= 200 and iFactoryTechLevel >= M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyAirFactoryTech] and M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbHaveAirControl] and (not(bHaveLowMass) or (M28Map.bIsCampaignMap and iFactoryTechLevel >= 2 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 500 and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs]) == nil) and ((M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingMexes]) == nil))) then
-                    --Either build gunships or AirAA dpeending on which we have less of
-                    if not(bHaveClearAirControl) and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] < 3 * M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] + M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] + M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] then
+                    --Either build bombers or AirAA depending on air control (gunships permanently disabled per P13-A1)
+                    if not(bHaveClearAirControl) and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] or 0) < 3 * ((M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] or 0) + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] or 0) + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0)) then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont have clear air control so will get more airaa') end
                         if ConsiderBuildingCategory(M28UnitInfo.refCategoryAirAA) then return sBPIDToBuild end
-                    elseif iGunshipCategoryUnlessBombersBetter == M28UnitInfo.refCategoryGunship then
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try to build a gunship as have air control') end
-                        if ConsiderBuildingCategory(M28UnitInfo.refCategoryGunship) then return sBPIDToBuild end
                     elseif M28Team.tTeamData[iTeam][M28Team.refiGunshipKills] + M28Team.tTeamData[iTeam][M28Team.refiBomberKills] > (M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] + M28Team.tTeamData[iTeam][M28Team.refiBomberLosses]) * 0.5 then
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try to build our preferred unti category (gunship or bomber) as have air control and dont have low mass') end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try to build our preferred air-to-ground category as have air control and dont have low mass') end
                         if ConsiderBuildingCategory(iGunshipCategoryUnlessBombersBetter) then return sBPIDToBuild end
                     end
                 end
 
-                --Campaign specific - bombers if we lack gunship and bomber threat
+                --Campaign specific - bombers if we lack bomber threat
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
-                if iCurGunships == 0 and iFactoryTechLevel < 3 and M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyAirFactoryTech] < 3 and (M28Map.bIsCampaignMap or M28Overseer.bUnitRestrictionsArePresent) and M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat] == 0 and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0) < 1500 then
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': In campaign so want more gunships or bombers') end
-                    if ConsiderBuildingCategory(M28UnitInfo.refCategoryGunship) then return sBPIDToBuild end --redundancy but unlikely we can build them
+                if iCurGunships == 0 and iFactoryTechLevel < 3 and M28Team.tTeamData[iTeam][M28Team.subrefiLowestFriendlyAirFactoryTech] < 3 and (M28Map.bIsCampaignMap or M28Overseer.bUnitRestrictionsArePresent) and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat] or 0) == 0 and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat] or 0) + (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0) < 1500 then
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': In campaign so want more bombers') end
                     if ConsiderBuildingCategory(iNormalBomberCategoryToBuild) then return sBPIDToBuild end
                 end
 
@@ -11548,6 +12457,10 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
 end
 
+-- @intent Main naval-factory unit and upgrade selector: evaluates shield/stealth boats, tech-scaled frigate/sub/destroyer/cruiser/battlecruiser/battleship ratios, immediate local water threats, pond-scaled upgrades, bombardment ships, stuck-navy throttling, and overflow production; returns (sBlueprintOrEnhancement, bIsEnhancement).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
     local sFunctionRef = 'GetBlueprintToBuildForNavalFactory'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -11617,6 +12530,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
     local iCurrentConditionToTry = 0
 
     --subfunctions to mean we can do away with the 'current condition == 1, == 2.....==999 type approach making it much easier to add to
+    -- @intent Nested helper inside GetBlueprintToBuildForNavalFactory: select and override-adjust a naval blueprint, falling back to a factory upgrade when a non-engineer T1/T2 pick is blocked near unit cap.
     local function ConsiderBuildingCategory(iCategoryToBuild)
         --GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
         sBPIDToBuild = GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryToBuild, oFactory, nil,          nil,           nil,            nil,                                false)
@@ -11644,6 +12558,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
         end
     end
 
+    -- @intent Nested helper inside GetBlueprintToBuildForNavalFactory: return oFactory's upgrade blueprint when engineer/snipe prerequisites pass and no same-faction naval HQ of >= tech is already upgrading below 85% mass.
     local function ConsiderUpgrading()
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering upgrading, do we want to delay to get more engineers or snipe units='..tostring(M28Conditions.CheckIfNeedMoreEngineersOrSnipeUnitsBeforeUpgrading(oFactory))) end
         if not(M28Conditions.CheckIfNeedMoreEngineersOrSnipeUnitsBeforeUpgrading(oFactory)) then
@@ -11652,7 +12567,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
                 local iFactionWanted = M28UnitInfo.GetUnitFaction(oFactory)
                 local tUpgradingNavalHQs = EntityCategoryFilterDown(M28UnitInfo.refCategoryNavalFactory, M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs])
                 if M28Utilities.IsTableEmpty(tUpgradingNavalHQs) == false then
-                    for iHQ, oHQ in M28Team.tTeamData[iTeam][M28Team.subreftTeamUpgradingHQs] do
+                    for iHQ, oHQ in tUpgradingNavalHQs do
                         if M28UnitInfo.IsUnitValid(oHQ) and oHQ:GetAIBrain() == aiBrain and M28UnitInfo.GetUnitFaction(oHQ) == iFactionWanted and M28UnitInfo.GetUnitTechLevel(oHQ) >= iFactoryTechLevel then
                             return nil
                         end
@@ -11662,7 +12577,6 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
 
 
             sBPIDToBuild = M28UnitInfo.GetUnitUpgradeBlueprint(oFactory, true)
-            if sBPIDToBuild then M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd) end
             return sBPIDToBuild
         end
     end
@@ -11789,7 +12703,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
         LOG(sFunctionRef .. ': Checking if we want to get cruisers, iCurCruiserCarrier=' .. iCurCruiserCarrier..'; Cruiser LC='..M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryCruiser))
     end
     if iCurCruiserCarrier == 0 and iFactoryTechLevel >= 2 and (
-            ((oFactory[refiTotalBuildCount] or 0) <= 5 and M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat] > 0 and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryCruiser) < M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat] * 1500 and (not(tWZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ]) or tWZTeamData[M28Map.refiEnemyAirToGroundThreat] > 0.5 * tWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or (tWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] < M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat] and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryDestroyer) >= 2))) or
+            ((oFactory[refiTotalBuildCount] or 0) <= 5 and M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat] > 0 and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryCruiser) < M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat] / 1500 and (not(tWZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ]) or tWZTeamData[M28Map.refiEnemyAirToGroundThreat] > 0.5 * tWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or (tWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] < M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat] and M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryDestroyer) >= 2))) or
                     aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryBattleship) + aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryBattlecruiser) > 0
                     or aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryDestroyer) >= 3) then
         if bDebugMessages == true then
@@ -11999,7 +12913,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
                         LOG(sFunctionRef .. ': Lifetime build amount of naval units=' .. M28Conditions.GetLifetimeBuildCount(aiBrain, M28UnitInfo.refCategoryNavalSurface * M28UnitInfo.ConvertTechLevelToCategory(iFactoryTechLevel)))
                     end
                     if iLifetimeBuildCount >= 14 then
-                        iGrossMassThreshold = iGrossMassThreshold * math.max(0.35, (1 - iGrossMassThreshold * 0.02))
+                        iGrossMassThreshold = iGrossMassThreshold * math.max(0.35, (1 - iLifetimeBuildCount * 0.02))
                         if aiBrain[M28Economy.refiGrossMassBaseIncome] >= iGrossMassThreshold then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': LC high enough so Will try and upgrade naval fac') end
                             if ConsiderUpgrading() then
@@ -12123,10 +13037,11 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
         local iDistThatDeferredAA, bEncounteredEnemyAirThreat
 
         for iEntry, tSubtable in tWZData[M28Map.subrefWZOtherWaterZones] do
-            if bDontCheckPlayableArea or M28Conditions.IsLocationInPlayableArea(tWZData[M28Map.subrefMidpoint]) then
-                iOtherWZ = tSubtable[M28Map.subrefWZAWZRef]
-                iOtherPond = M28Map.tiPondByWaterZone[iOtherWZ]
-                local tOtherWZTeamData = M28Map.tPondDetails[iOtherPond][M28Map.subrefPondWaterZones][iOtherWZ][M28Map.subrefWZTeamData][iTeam]
+            iOtherWZ = tSubtable[M28Map.subrefWZAWZRef]
+            iOtherPond = M28Map.tiPondByWaterZone[iOtherWZ]
+            local tOtherWZData = M28Map.tPondDetails[iOtherPond][M28Map.subrefPondWaterZones][iOtherWZ]
+            if bDontCheckPlayableArea or M28Conditions.IsLocationInPlayableArea(tOtherWZData[M28Map.subrefMidpoint]) then
+                local tOtherWZTeamData = tOtherWZData[M28Map.subrefWZTeamData][iTeam]
                 iOurCumulativeAAThreat = iOurCumulativeAAThreat + tOtherWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA]
                 iOurCumulativeCombatThreat = iOurCumulativeCombatThreat + tOtherWZTeamData[M28Map.subrefWZTThreatAllyCombatTotal]
                 iEnemyCumulativeAntiNavyThreat = iEnemyCumulativeAntiNavyThreat + (tOtherWZTeamData[M28Map.subrefWZThreatEnemyAntiNavy] or 0)
@@ -12172,7 +13087,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Will try and get CombatCategory or (if that fails) a sub') end
                         if bConsiderBuildingMoreCombat then
                             --Consider building subs if T1-T2 factory and enemy has no antinavy threat and lacks T2 air
-                            if not(tOtherWZTeamData[M28Map.subrefbWZOnlyHoverEnemies]) and (((oFactory[refiTotalBuildCount] or 0) <= 15 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] <= 1 or M28Team.tAirSubteamData[aiBrain.iAirSubteam][M28Team.refbHaveAirControl]))
+                            if not(tOtherWZTeamData[M28Map.subrefbWZOnlyHoverEnemies]) and (((oFactory[refiTotalBuildCount] or 0) <= 15 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] <= 1 or M28Team.tAirSubteamData[aiBrain.M28AirSubteam][M28Team.refbHaveAirControl]))
                                     or (M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat] == 0 and iEnemyCumulativeAntiNavyThreat < iEnemyCumulativeCombatThreat * 0.1))
                             then
                                 --Do we want to try building a sub instead?
@@ -12320,7 +13235,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
         local iCurBattleships = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryBattleship) + M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tWZTeamData, M28UnitInfo.refCategoryBattleship)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are at T3 and in bombardment mode, is categories.brmst3bom nil='..tostring(categories.brmst3bom == nil)) end
         if categories.brmst3bom and oFactory:CanBuild('brmst3bom') then
-            local iCurBombardment = aiBrain:GetCurrentUnits(categories.brmst3bom) + M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tWZTeamData, M28UnitInfo.refCategoryBattleship)
+            local iCurBombardment = aiBrain:GetCurrentUnits(categories.brmst3bom) + M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tWZTeamData, categories.brmst3bom)
             if iCurBombardment < iCurBattleships * 2.5 and (iCurBombardment == 0 or iCurBattleships > 0) then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': want to get cybran bombardment ship') end
                 if ConsiderBuildingCategory(categories.brmst3bom) then return sBPIDToBuild end
@@ -12329,7 +13244,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
 
         --Aeon specific - build missile ships once have battleships and are in bombardment mode
         if iCurBattleships >= 1 and EntityCategoryContains(categories.AEON, oFactory.UnitId) then
-            local iCurMissileShips = aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[148] or _m28InitCat and _m28InitCat()[148] or (M28UnitInfo.refCategoryMissileShip * categories.TECH3))) + M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tWZTeamData, M28UnitInfo.refCategoryBattleship)
+            local iCurMissileShips = aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[148] or _m28InitCat and _m28InitCat()[148] or (M28UnitInfo.refCategoryMissileShip * categories.TECH3))) + M28Conditions.GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tWZTeamData, (_m28Cat and _m28Cat[148] or _m28InitCat and _m28InitCat()[148] or (M28UnitInfo.refCategoryMissileShip * categories.TECH3)))
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurMissileShips='..iCurMissileShips..'; iCurBattleships='..iCurBattleships..'; Time since last had bombardment with battleships='..GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadBattleshipBombardmentByPond][iPond] or -100)) end
             if iCurMissileShips < iCurBattleships * 2 and (bAboutToOverflowMass or (iCurMissileShips <= 20 and (iCurMissileShips <= 8 or not(bHaveLowMass)))) and (iCurMissileShips == 0 or iCurMissileShips <= iCurBattleships or GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadBattleshipBombardmentByPond][iPond] or -100) <= 15) then
                 if ConsiderBuildingCategory((_m28Cat and _m28Cat[149] or _m28InitCat and _m28InitCat()[149] or (M28UnitInfo.refCategoryMissileShip * categories.TECH3 - categories.SUBMERSIBLE))) then return sBPIDToBuild end
@@ -12397,7 +13312,7 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
             end
         elseif not(bHaveLowPower) and (GetGameTimeSeconds() >= math.max(230, 600 / aiBrain[M28Economy.refiBrainResourceMultiplier]) or not(bHaveLowMass)) and ((tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil) then
             if (tWZTeamData[M28Map.subrefWZbCoreBase] or not(bHaveLowMass)) then
-                if not(aiBrain[M28Overseer.refbPrioritiseLand] or aiBrain[M28Overseer.refbPrioritiseAir] or aiBrain[M28Overseer.refbPrioritiseLowTech]) or (not(bHaveLowPower) and aiBrain:GetEconomyStoredRatio('MASS') <= 0.3 or (oFactory[refiTotalBuildCount] or 0) >= 15) then
+                if not(aiBrain[M28Overseer.refbPrioritiseLand] or aiBrain[M28Overseer.refbPrioritiseAir] or aiBrain[M28Overseer.refbPrioritiseLowTech]) or (not(bHaveLowPower) and (aiBrain:GetEconomyStoredRatio('MASS') >= 0.3 or (oFactory[refiTotalBuildCount] or 0) >= 15)) then
                     if not(M28Conditions.DelayNavyWhereLessImportant(aiBrain, tWZData, tWZTeamData, iTeam, true)) or (aiBrain:GetEconomyStoredRatio('MASS') >= 0.8 and not(bHaveLowPower)) then
                         if ConsiderUpgrading() then return sBPIDToBuild end
                     end
@@ -12423,18 +13338,18 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
                 if ConsiderBuildingCategory(M28UnitInfo.refCategorySubmarine) then return sBPIDToBuild end
             end
             if iAACombatCount < iMaxCount then
-                if ConsiderBuildingCategory(M28UnitInfo.refCategorySubmarine) then return sBPIDToBuild end
+                if ConsiderBuildingCategory(M28UnitInfo.refCategoryNavalAA) then return sBPIDToBuild end
             end
 
             --Now just try and get them if we dont have lots already
             if iSurfaceCombatCount < iMaxCount then
-                ConsiderBuildingCategory((_m28Cat and _m28Cat[150] or _m28InitCat and _m28InitCat()[150] or (M28UnitInfo.refCategoryNavalSurface * categories.DIRECTFIRE)))
+                if ConsiderBuildingCategory((_m28Cat and _m28Cat[150] or _m28InitCat and _m28InitCat()[150] or (M28UnitInfo.refCategoryNavalSurface * categories.DIRECTFIRE))) then return sBPIDToBuild end
             end
             if iSubCount < iMaxCount then
                 if ConsiderBuildingCategory(M28UnitInfo.refCategorySubmarine) then return sBPIDToBuild end
             end
             if iAACombatCount < iMaxCount then
-                if ConsiderBuildingCategory(M28UnitInfo.refCategorySubmarine) then return sBPIDToBuild end
+                if ConsiderBuildingCategory(M28UnitInfo.refCategoryNavalAA) then return sBPIDToBuild end
             end
         end
     end
@@ -12446,6 +13361,10 @@ function GetBlueprintToBuildForNavalFactory(aiBrain, oFactory)
     if tWZTeamData then tWZTeamData[M28Map.subrefiTimeNavalFacHadNothingToBuild] = GetGameTimeSeconds() end
 end
 
+-- @intent Record sBlueprint in oFactory[refsLastBlueprintOrdered] and stamp refiTimeLastBuiltAtFactory on the factory's zone team data to stagger concurrent starts.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String?
 function UpdateLastOrderedTracker(oFactory, sBlueprint)
     local sFunctionRef = 'UpdateLastOrderedTracker'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -12470,6 +13389,10 @@ function UpdateLastOrderedTracker(oFactory, sBlueprint)
 end
 
 
+-- @intent Update per-blueprint/total/ordinary-T3 completion counters, consume the build-plan entry, clear obsolete queues, apply pending AirAA priority shifts, and arm the anti-stuck watchdog if more orders remain.
+-- @verify L2
+-- @param oFactory : Object
+-- @param sBlueprint : String?
 function RegisterCompletedFactoryBuild(oFactory, sBlueprint)
     local sFunctionRef = 'RegisterCompletedFactoryBuild'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -12506,6 +13429,10 @@ function RegisterCompletedFactoryBuild(oFactory, sBlueprint)
     end
 end
 
+-- @intent Select SACU production for a Quantum Gateway (LOUD low-mass cap, UEF GE-template shield SACUs, unit-cap limits, urgent experimental/SMD assist demand, and RAS SACU cap of 60).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 function GetBlueprintToBuildForQuantumGateway(aiBrain, oFactory)
     local sFunctionRef = 'GetBlueprintToBuildForQuantumGateway'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -12530,6 +13457,7 @@ function GetBlueprintToBuildForQuantumGateway(aiBrain, oFactory)
     local iFactoryTechLevel = M28UnitInfo.GetUnitTechLevel(oFactory) --to be safe given we include it in adjustblueprintforoverrides
     local iCurrentConditionToTry = 0
 
+    -- @intent Nested helper inside GetBlueprintToBuildForQuantumGateway: select an override-adjusted SACU blueprint (optionally cheapest) buildable by oFactory.
     local function ConsiderBuildingCategory(iCategoryToBuild, bOptionalGetCheapest)
         --GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
         sBPIDToBuild = GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryToBuild, oFactory, nil,             nil,        bOptionalGetCheapest, nil,                          false)
@@ -12624,6 +13552,10 @@ function GetBlueprintToBuildForQuantumGateway(aiBrain, oFactory)
 
 end
 
+-- @intent Select units for an experimental land factory: urgent non-experimental AA/land defense, experimental production after 20+ T3/factory builds under healthy eco, or fallback to GetBlueprintToBuildForLandFactory.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 function GetBlueprintToBuildForExperimentalLandFactory(aiBrain, oFactory)
     --E.g. if we have a land factory, but it's experimental, then should call this
     local sFunctionRef = 'GetBlueprintToBuildForExperimentalLandFactory'
@@ -12649,6 +13581,7 @@ function GetBlueprintToBuildForExperimentalLandFactory(aiBrain, oFactory)
     local iFactoryTechLevel = M28UnitInfo.GetUnitTechLevel(oFactory) --to be safe given we include it in adjustblueprintforoverrides
     local iCurrentConditionToTry = 0
 
+    -- @intent Nested helper inside GetBlueprintToBuildForExperimentalLandFactory: select an override-adjusted blueprint for the experimental land factory.
     local function ConsiderBuildingCategory(iCategoryToBuild, bOptionalGetCheapest)
         --GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
         sBPIDToBuild = GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryToBuild, oFactory,  nil,            nil,        bOptionalGetCheapest, nil,                          false)
@@ -12687,6 +13620,10 @@ function GetBlueprintToBuildForExperimentalLandFactory(aiBrain, oFactory)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are stalling mass so wont build anything') end
 end
 
+-- @intent Select experimental satellite/special unit production for special factory buildings (e.g., Novax center) when factory economy allows high-tech production and the team is not near unit cap.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 function GetBlueprintToBuildForExperimentalFactoryBuilding(aiBrain, oFactory)
     --Likeliy to just be novax for now; also includes the 'observational satellite' building added by a unit mod
 
@@ -12714,6 +13651,7 @@ function GetBlueprintToBuildForExperimentalFactoryBuilding(aiBrain, oFactory)
     local iFactoryTechLevel = M28UnitInfo.GetUnitTechLevel(oFactory) --to be safe given we include it in adjustblueprintforoverrides
     local iCurrentConditionToTry = 0
 
+    -- @intent Nested helper inside GetBlueprintToBuildForExperimentalFactoryBuilding: select an override-adjusted blueprint for the special experimental factory building.
     local function ConsiderBuildingCategory(iCategoryToBuild, bOptionalGetCheapest)
         --GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
         sBPIDToBuild = GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryToBuild, oFactory,  nil,            nil,        bOptionalGetCheapest, nil,                          false)
@@ -12734,6 +13672,10 @@ function GetBlueprintToBuildForExperimentalFactoryBuilding(aiBrain, oFactory)
 
 end
 
+-- @intent Select units for a mobile land factory (e.g., Fatboy) when on land: MAA escort/gunship defense, Novax/self mobile shields, reclaim/mex engineers, close-range T3 DF or T1 arti defense, and mass-surplus combat.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 function GetBlueprintToBuildForMobileLandFactory(aiBrain, oFactory)
     local sFunctionRef = 'GetBlueprintToBuildForMobileLandFactory'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -12755,6 +13697,7 @@ function GetBlueprintToBuildForMobileLandFactory(aiBrain, oFactory)
         local bHaveLowMass = tFactoryEco.bHaveLowMass
         local bHaveLowPower = tFactoryEco.bHaveLowPower
 
+        -- @intent Nested helper inside GetBlueprintToBuildForMobileLandFactory: select an override-adjusted blueprint for the mobile land factory.
         local function ConsiderBuildingCategory(iCategoryToBuild, bOptionalGetCheapest)
             --GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
             sBPIDToBuild = GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryToBuild, oFactory,  nil,            nil,        bOptionalGetCheapest, nil,                          false)
@@ -12770,7 +13713,7 @@ function GetBlueprintToBuildForMobileLandFactory(aiBrain, oFactory)
         end
 
         local tFactoryGuards
-        if oFactory.Parent.UnitId and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oFactory.Parent.UnitId) then
+        if oFactory.Parent and oFactory.Parent.UnitId and EntityCategoryContains(M28UnitInfo.refCategoryFatboy, oFactory.Parent.UnitId) then
             tFactoryGuards = oFactory.Parent[M28Land.reftoAssignedMAAGuards]
         else
             tFactoryGuards = oFactory[M28Land.reftoAssignedMAAGuards]
@@ -12852,7 +13795,7 @@ function GetBlueprintToBuildForMobileLandFactory(aiBrain, oFactory)
         if FactoryEcoAllowsHighTechProduction(tFactoryEco) then
             local tNearbyEnemies = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[156] or _m28InitCat and _m28InitCat()[156] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3 + M28UnitInfo.refCategoryLandExperimental)), oFactory:GetPosition(), 130, 'Enemy')
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will get percies if enemies nearby, is tNearbyEnemies empty='..tostring(M28Utilities.IsTableEmpty(tNearbyEnemies))..'; subrefbTeamIsStallingMass='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass])) end
-            if M28Utilities.IsTableEmpty(tNearbyEnemies) then
+            if not(M28Utilities.IsTableEmpty(tNearbyEnemies)) then
                 if ConsiderBuildingCategory((_m28Cat and _m28Cat[21] or _m28InitCat and _m28InitCat()[21] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3)), false) then return sBPIDToBuild end
             end
         end
@@ -12895,6 +13838,10 @@ function GetBlueprintToBuildForMobileLandFactory(aiBrain, oFactory)
 end
 
 
+-- @intent Select aircraft for a naval carrier or Czar under high eco/overflow or healthy Czar proximity: AirAA when behind/contested, torp bombers when needed, and bombers (gunships disabled per P13-A1).
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 function GetBlueprintToBuildForAircraftCarrier(aiBrain, oFactory)
     local sFunctionRef = 'GetBlueprintToBuildForAircraftCarrier'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -12909,7 +13856,7 @@ function GetBlueprintToBuildForAircraftCarrier(aiBrain, oFactory)
         tLZOrWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iLandOrWaterZone]][M28Map.subrefPondWaterZones][iLandOrWaterZone]
         tLZOrWZTeamData = tLZOrWZData[M28Map.subrefWZTeamData][iTeam]
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are in pond '..(M28Map.tiPondByWaterZone[iLandOrWaterZone] or 'nil')) end
-    else
+    elseif (iPlateauOrZero or 0) > 0 and (iLandOrWaterZone or 0) > 0 then
         --Land zone
         tLZOrWZData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone]
         tLZOrWZTeamData = tLZOrWZData[M28Map.subrefLZTeamData][iTeam]
@@ -12924,6 +13871,7 @@ function GetBlueprintToBuildForAircraftCarrier(aiBrain, oFactory)
         local bHaveLowEnergy = tFactoryEco.bHaveLowPower
         local iAirSubteam = aiBrain.M28AirSubteam
 
+        -- @intent Nested helper inside GetBlueprintToBuildForAircraftCarrier: select an override-adjusted aircraft blueprint for the carrier or Czar.
         local function ConsiderBuildingCategory(iCategoryToBuild, bOptionalGetCheapest)
             --GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
             sBPIDToBuild = GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryToBuild, oFactory,  nil,            nil,        bOptionalGetCheapest, nil,                          false)
@@ -12995,6 +13943,10 @@ function GetBlueprintToBuildForAircraftCarrier(aiBrain, oFactory)
 
 end
 
+-- @intent Select naval units for a Tempest external factory: emergency naval AA under air-to-ground threat, or submarines (up to 25) when overflowing mass with dangerous enemies in an adjacent water zone.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
 function GetBlueprintToBuildForTempest(aiBrain, oFactory)
     local sFunctionRef = 'GetBlueprintToBuildForTempest'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -13009,7 +13961,7 @@ function GetBlueprintToBuildForTempest(aiBrain, oFactory)
         tLZOrWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iLandOrWaterZone]][M28Map.subrefPondWaterZones][iLandOrWaterZone]
         tLZOrWZTeamData = tLZOrWZData[M28Map.subrefWZTeamData][iTeam]
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are in pond '..(M28Map.tiPondByWaterZone[iLandOrWaterZone] or 'nil')) end
-    else
+    elseif (iPlateauOrZero or 0) > 0 and (iLandOrWaterZone or 0) > 0 then
         --Land zone
         tLZOrWZData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone]
         tLZOrWZTeamData = tLZOrWZData[M28Map.subrefLZTeamData][iTeam]
@@ -13023,6 +13975,7 @@ function GetBlueprintToBuildForTempest(aiBrain, oFactory)
         local bHaveLowMass = tFactoryEco.bHaveLowMass
         local bHaveLowEnergy = tFactoryEco.bHaveLowPower
 
+        -- @intent Nested helper inside GetBlueprintToBuildForTempest: select an override-adjusted naval blueprint for the Tempest.
         local function ConsiderBuildingCategory(iCategoryToBuild, bOptionalGetCheapest)
             --GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
             sBPIDToBuild = GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryToBuild, oFactory,  nil,            nil,        bOptionalGetCheapest, nil,                          false)
@@ -13055,44 +14008,29 @@ function GetBlueprintToBuildForTempest(aiBrain, oFactory)
 
 end
 
+-- @intent Enforce P13-A1 by always returning bomber categories as primary/preferred/backup air-to-ground categories (excluding T3 bombers in LOUD) along with bAirToGroundIsIneffective when bomber K/L < 0.35 after >=5000 losses.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iFactoryTechLevel : Int
+-- @param iAirSubteam : Int
+-- @param aiBrain : Object?
 function GetBomberAndGunshipOrBomberPreferredCategoryForPrimaryAirToGround(iTeam, iFactoryTechLevel, iAirSubteam, aiBrain)
-    local iNormalBomberCategoryToBuild, iGunshipCategoryUnlessBombersBetter, iBackupAirToGroundCategory, bAirToGroundIsIneffective
-    iNormalBomberCategoryToBuild = M28UnitInfo.refCategoryBomber
+    --P13-A1: Gunships are permanently disabled, so bombers are always the primary/backup air-to-ground category.
+    local iNormalBomberCategoryToBuild = M28UnitInfo.refCategoryBomber
     if M28Utilities.bLoudModActive then iNormalBomberCategoryToBuild = iNormalBomberCategoryToBuild - categories.TECH3 end --LOUD has messed up bomber attributes so a bomber with an attack order on a target can keep circling it and never drop a bomb
-    --Are we prioritising bombers over gunships?
-    if aiBrain[M28Overseer.refbStratsOverGunships] and iFactoryTechLevel >= 3 and (M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] <= 20000 or (M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] > M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] * 0.5 and M28Team.tTeamData[iTeam][M28Team.refiGunshipKills] > 0 and M28Team.tTeamData[iTeam][M28Team.refiGunshipKills] / M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] > 1.2 * M28Team.tTeamData[iTeam][M28Team.refiBomberKills] / M28Team.tTeamData[iTeam][M28Team.refiBomberLosses])) then
-        if M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] >= 5000 and M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] >= 5000 and M28Team.tTeamData[iTeam][M28Team.refiGunshipKills] < M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] * 0.35 and M28Team.tTeamData[iTeam][M28Team.refiBomberKills] < M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] * 0.35 then
-            bAirToGroundIsIneffective = true
-        end
-        iGunshipCategoryUnlessBombersBetter = iNormalBomberCategoryToBuild
-        --Seraphim - prefer strats over t2 gunships if enemy has significant AA threat on our side of map, and has built significant lightnign tanks
-    elseif iFactoryTechLevel == 3 and  M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.refiEnemyGroundAAThreatNearOurSide] >= 4000 and M28Team.tTeamData[iTeam][M28Team.iEnemyT3MAAActiveCount] >= 4 + 4 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] and M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] >= 2000 and (M28Conditions.EnemyTeamHasFaction(iTeam, M28UnitInfo.refFactionSeraphim) or M28Conditions.EnemyTeamHasFaction(iTeam, M28UnitInfo.refFactionUEF)) then
-        if M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] >= 5000 and M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] >= 5000 and M28Team.tTeamData[iTeam][M28Team.refiGunshipKills] < M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] * 0.35 and M28Team.tTeamData[iTeam][M28Team.refiBomberKills] < M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] * 0.35 then
-            bAirToGroundIsIneffective = true
-        end
-        iGunshipCategoryUnlessBombersBetter = iNormalBomberCategoryToBuild
-    elseif M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] <= 75000 or M28Team.tTeamData[iTeam][M28Team.subrefiOurGunshipThreat] <= 10000 then --i.e. c.50 broadswords in losses before consider switching to bombers; also want minimum level of gunships to deal with raids
-        iGunshipCategoryUnlessBombersBetter = M28UnitInfo.refCategoryGunship
-    elseif (M28Team.tTeamData[iTeam][M28Team.refiBomberKills] > 10000 or M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] >= 20000) and M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses] > 0 and M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] > 0 then
-        --Pick whichever of gunships nd bombers has the better kill:loss ratio; we know that losses are > 0 so can divide by this
-        local iGunshipKillLossRatio = M28Team.tTeamData[iTeam][M28Team.refiGunshipKills] / M28Team.tTeamData[iTeam][M28Team.refiGunshipLosses]
-        local iBomberKillLossRatio = M28Team.tTeamData[iTeam][M28Team.refiBomberKills] / M28Team.tTeamData[iTeam][M28Team.refiBomberLosses]
-        if iGunshipKillLossRatio >= iBomberKillLossRatio then
-            iGunshipCategoryUnlessBombersBetter = M28UnitInfo.refCategoryGunship
-        else
-            iGunshipCategoryUnlessBombersBetter = iNormalBomberCategoryToBuild
-        end
-        if iGunshipKillLossRatio < 0.35 and iBomberKillLossRatio < 0.35 and ((M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) or not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl])) then
-            bAirToGroundIsIneffective = true
-        end
-    else
-        --We have built lots of gunships, and not lost lots of bombers (or killed lots with them), so get bombers
-        iGunshipCategoryUnlessBombersBetter = iNormalBomberCategoryToBuild
+    local iGunshipCategoryUnlessBombersBetter = iNormalBomberCategoryToBuild
+    local bAirToGroundIsIneffective
+    local iBomberLosses = M28Team.tTeamData[iTeam][M28Team.refiBomberLosses] or 0
+    local iBomberKills = M28Team.tTeamData[iTeam][M28Team.refiBomberKills] or 0
+    if iBomberLosses >= 5000 and iBomberKills < iBomberLosses * 0.35
+            and (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive or not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl])) then
+        bAirToGroundIsIneffective = true
     end
-
-        if iFactoryTechLevel >= 3 then iBackupAirToGroundCategory = (_m28Cat and _m28Cat[158] or _m28InitCat and _m28InitCat()[158] or (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber))
+    local iBackupAirToGroundCategory
+    if iFactoryTechLevel >= 3 then
+        iBackupAirToGroundCategory = iNormalBomberCategoryToBuild
     else
-    iBackupAirToGroundCategory = (_m28Cat and _m28Cat[159] or _m28InitCat and _m28InitCat()[159] or (M28UnitInfo.refCategoryGunship + M28UnitInfo.refCategoryBomber * categories.TECH2)) --i.e. dont want to risk building t1 bombers from a gunship builder just because we aren't at t3 yet
+        iBackupAirToGroundCategory = iNormalBomberCategoryToBuild * categories.TECH2
     end
     return iNormalBomberCategoryToBuild, iGunshipCategoryUnlessBombersBetter, iBackupAirToGroundCategory, bAirToGroundIsIneffective
 end
