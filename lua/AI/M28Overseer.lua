@@ -25,6 +25,7 @@ local M28Intel = import('/mods/M28AI/lua/AI/M28Intel.lua')
 local NavUtils = M28Utilities.NavUtils
 
 _m28Cat = false
+-- @intent Lazily initializes and caches M28Overseer composite entity-category masks into _m28Cat once M28UnitInfo.bRefCategoriesFinalized is true; returns nil when global categories is absent.
 function _m28InitCat()
     if not(categories) then return nil end
     local t = {
@@ -141,6 +142,9 @@ refiCurGETemplateGlobalCount = 0 --Used to spread out calculations for gameender
 bLikelyGunUpgrade = false --true if anyone has a gun upgrade
 
 
+-- @intent Returns the cached or nearest non-defeated enemy brain to aiBrain (falling back to ignored enemies, civilians when all enemies are defeated, or the farthest brain if none exist) and caches it in aiBrain[refoNearestEnemyBrain].
+-- @verify L2
+-- @param aiBrain : Brain
 function GetNearestEnemyBrain(aiBrain)
     local sFunctionRef = 'GetNearestEnemyBrain'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -228,6 +232,9 @@ function GetNearestEnemyBrain(aiBrain)
     return aiBrain[refoNearestEnemyBrain]
 end
 
+-- @intent Runs once per match to inspect unit restrictions, air-factory availability, no-rush, active sim/AI mods (e.g., flying engineers, BrewLAN transports), Steam/M27 warnings, and non-standard lobby options (with tonumber-safe parsing).
+-- @verify L2
+-- @param aiBrain : Brain
 function GameSettingWarningsChecksAndInitialChatMessages(aiBrain)
     --Run once (i.e. no matter how many M28 brains are present will run max of one time) at start of the game if an M28 brain is present
     local sFunctionRef = 'GameSettingWarningsChecksAndInitialChatMessages'
@@ -453,30 +460,40 @@ function GameSettingWarningsChecksAndInitialChatMessages(aiBrain)
     --Send log warning if have non-standard game options
     local tsNonStandardSettings = {}
     if not(tonumber(ScenarioInfo.Options.M28OvwR or tostring(0)) == 0) and ScenarioInfo.Options.M28OvwT then
-        table.insert(tsNonStandardSettings, 'Overwhelm active, Rate='..tonumber(ScenarioInfo.Options.M28OvwR)..'; Time='..ScenarioInfo.Options.M28OvwT..'; Limit='..ScenarioInfo.Options.M28OvwC)
+        table.insert(tsNonStandardSettings, 'Overwhelm active, Rate='..tonumber(ScenarioInfo.Options.M28OvwR)..'; Time='..ScenarioInfo.Options.M28OvwT..'; Limit='..(ScenarioInfo.Options.M28OvwC or 'nil'))
     end
     if M28Map.bIsCampaignMap then
-        if not(ScenarioInfo.Options.CampAI == 4) then table.insert(tsNonStandardSettings, 'Campaign M28 allies/enemies value='.. ScenarioInfo.Options.CampAI..' (1=none,2=allies,3=enemy,4=both)') end
-        if not(tonumber(ScenarioInfo.Options.CmpAIDelay) == 300) then table.insert(tsNonStandardSettings, 'Campaign combat delay='..tonumber(ScenarioInfo.Options.CmpAIDelay)) end
-        if ScenarioInfo.Options.CmApplyAIx == 1 then  table.insert(tsNonStandardSettings, 'Campaign is using AIx for M28') end
-        if not(ScenarioInfo.Options.CmM28CampPers == 2) then table.insert(tsNonStandardSettings, 'Campaign is using custom personality '..ScenarioInfo.Options.CmM28CampPers..' (1=Easy, 2=Adaptive') end
+        local iCampAI = tonumber(ScenarioInfo.Options.CampAI)
+        if iCampAI and iCampAI ~= 4 then table.insert(tsNonStandardSettings, 'Campaign M28 allies/enemies value='..iCampAI..' (1=none,2=allies,3=enemy,4=both)') end
+        local iCmpAIDelay = tonumber(ScenarioInfo.Options.CmpAIDelay)
+        if iCmpAIDelay and iCmpAIDelay ~= 300 then table.insert(tsNonStandardSettings, 'Campaign combat delay='..iCmpAIDelay) end
+        if tonumber(ScenarioInfo.Options.CmApplyAIx) == 1 then table.insert(tsNonStandardSettings, 'Campaign is using AIx for M28') end
+        local iCampPers = tonumber(ScenarioInfo.Options.CmM28CampPers)
+        if iCampPers and iCampPers ~= 2 then table.insert(tsNonStandardSettings, 'Campaign is using custom personality '..iCampPers..' (1=Easy, 2=Adaptive') end
     end
-    if tonumber(ScenarioInfo.Options.M28TimeBetweenOrders) > 1 then table.insert(tsNonStandardSettings, 'Time between orders='..tonumber(ScenarioInfo.Options.M28TimeBetweenOrders)) end
+    local iTimeBetweenOrders = tonumber(ScenarioInfo.Options.M28TimeBetweenOrders)
+    if iTimeBetweenOrders and iTimeBetweenOrders > 1 then table.insert(tsNonStandardSettings, 'Time between orders='..iTimeBetweenOrders) end
     if not(tonumber(ScenarioInfo.Options.M28Aggression or '1.0') == 1) then
         M28UnitInfo.iThreatFactor = tonumber(ScenarioInfo.Options.M28Aggression or '1.0')
         M28UnitInfo.bCustomThreatFactor = true
         table.insert(tsNonStandardSettings, 'M28 is using a custom aggression factor of '..M28UnitInfo.iThreatFactor)
     end
-    if ScenarioInfo.Options.M28CPUPerformance == 1 then table.insert(tsNonStandardSettings, 'CPU performance mode active') end
-    if ScenarioInfo.Options.M28PrioritiseBPs == 2 then table.insert(tsNonStandardSettings, 'Unit prioritisation disabled') end
-    if not((ScenarioInfo.Options.M28DodgeMicro or 1) == 1) then table.insert(tsNonStandardSettings, 'Dodge micro limit='..tonumber(ScenarioInfo.Options.M28DodgeMicro)-2) end
-    if not((ScenarioInfo.Options.M28HoverMicro or 1) == 1) then table.insert(tsNonStandardSettings, 'Hover micro limit='..tonumber(ScenarioInfo.Options.M28HoverMicro)-2) end
-    if not(ScenarioInfo.Options.M28CombinedArmy == 2) then table.insert(tsNonStandardSettings, 'Combined army setting='..(ScenarioInfo.Options.M28CombinedArmy or 'Nil')..'; Inherit setting='..(ScenarioInfo.Options.M28CAInherit or 'Nil')..'; Engi setting='..(ScenarioInfo.Options.M28CAEngi or 'nil')) end
-    if ScenarioInfo.Options.M28Teammate == 2 then table.insert(tsNonStandardSettings, 'Helpful teammate disabled') end
+    if tonumber(ScenarioInfo.Options.M28CPUPerformance) == 1 then table.insert(tsNonStandardSettings, 'CPU performance mode active') end
+    if tonumber(ScenarioInfo.Options.M28PrioritiseBPs) == 2 then table.insert(tsNonStandardSettings, 'Unit prioritisation disabled') end
+    local iDodgeMicroOpt = tonumber(ScenarioInfo.Options.M28DodgeMicro) or 1
+    if iDodgeMicroOpt ~= 1 then table.insert(tsNonStandardSettings, 'Dodge micro limit='..(iDodgeMicroOpt - 2)) end
+    local iHoverMicroOpt = tonumber(ScenarioInfo.Options.M28HoverMicro) or 1
+    if iHoverMicroOpt ~= 1 then table.insert(tsNonStandardSettings, 'Hover micro limit='..(iHoverMicroOpt - 2)) end
+    local iCombinedArmyOpt = tonumber(ScenarioInfo.Options.M28CombinedArmy) or 2
+    if iCombinedArmyOpt ~= 2 then table.insert(tsNonStandardSettings, 'Combined army setting='..(ScenarioInfo.Options.M28CombinedArmy or 'Nil')..'; Inherit setting='..(ScenarioInfo.Options.M28CAInherit or 'Nil')..'; Engi setting='..(ScenarioInfo.Options.M28CAEngi or 'nil')) end
+    if tonumber(ScenarioInfo.Options.M28Teammate) == 2 then table.insert(tsNonStandardSettings, 'Helpful teammate disabled') end
     if M28Utilities.IsTableEmpty(tsNonStandardSettings) == false then M28Utilities.ErrorHandler('Non standard settings='..reprs(tsNonStandardSettings), true) end
 
 end
 
+-- @intent Policy P6-A4: registers a newly created M28 brain, applies AIx cheat multipliers (preferring aiBrain.CheatValue > 0, else CheatMult/BuildMult or 1.5 in QUIET/LOUD), sets micro caps and personality/Easy flags, launches one-off global map/eco/overseer threads, and forks OverseerManager.
+-- @verify L2
+-- @param aiBrain : Brain
 function M28BrainCreated(aiBrain)
     local sFunctionRef = 'M28BrainCreated'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -487,36 +504,46 @@ function M28BrainCreated(aiBrain)
     M28Utilities.bM28AIInGame = true
     table.insert(tAllActiveM28Brains, aiBrain)
 
-    --Set cheat mult if this is campaign (which doesnt allow in game options)
+    --Set cheat mult if this is campaign (which doesnt allow in game options) or QUIET/LOUD/AIx (P6-A4: prefer aiBrain.CheatValue > 0, else ScenarioInfo.Options.CheatMult/BuildMult or 1.5)
     if aiBrain.CheatEnabled then
-        if M28Utilities.bLoudModActive or M28Utilities.bQuietModActive or aiBrain.CheatValue then
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Setting build and resource cheat modifiers based on aiBrain.CheatValue='..aiBrain.CheatValue) end
-            SetBuildAndResourceCheatModifiers(aiBrain, (aiBrain.CheatValue or 1), (aiBrain.CheatValue or 1), false)
-        elseif not(ScenarioInfo.Options.CheatMult) then
+        local iBrainCheatVal = tonumber(aiBrain.CheatValue)
+        local iOptCheatMult = tonumber(ScenarioInfo.Options.CheatMult)
+        local iOptBuildMult = tonumber(ScenarioInfo.Options.BuildMult)
+        if iBrainCheatVal and iBrainCheatVal > 0 then
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Setting build and resource cheat modifiers based on aiBrain.CheatValue='..tostring(iBrainCheatVal)) end
+            SetBuildAndResourceCheatModifiers(aiBrain, iBrainCheatVal, iBrainCheatVal, true)
+        elseif M28Utilities.bLoudModActive or M28Utilities.bQuietModActive then
+            local iResMult = iOptCheatMult or 1.5
+            local iBldMult = iOptBuildMult or iResMult
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': aiBrain.CheatValue nil in QUIET/LOUD; falling back to CheatMult='..iResMult..'; BuildMult='..iBldMult) end
+            SetBuildAndResourceCheatModifiers(aiBrain, iBldMult, iResMult, true)
+        elseif not(iOptCheatMult) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No cheat mult in scenario options so will set to 1.5 for build and resource') end
             SetBuildAndResourceCheatModifiers(aiBrain, 1.5, 1.5)
-        elseif aiBrain.CheatEnabled and (aiBrain.CampaignAI or M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) and ScenarioInfo.Options.CmApplyAIx == 1 then
+        elseif aiBrain.CampaignAI and tonumber(ScenarioInfo.Options.CmApplyAIx) == 1 then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will apply AIx modifiers to brain '..aiBrain.Nickname) end
-            SetBuildAndResourceCheatModifiers(aiBrain, tonumber(ScenarioInfo.Options.CheatMult), tonumber(ScenarioInfo.Options.BuildMult), true)
-        elseif aiBrain.CheatEnabled then
-            SetBuildAndResourceCheatModifiers(aiBrain, (aiBrain.CheatValue or tonumber(ScenarioInfo.Options.CheatMult) or 1), (aiBrain.CheatValue or tonumber(ScenarioInfo.Options.CheatMult) or 1), true, nil, true)
+            SetBuildAndResourceCheatModifiers(aiBrain, (iOptBuildMult or iOptCheatMult), iOptCheatMult, true)
+        else
+            SetBuildAndResourceCheatModifiers(aiBrain, (iOptBuildMult or iOptCheatMult or 1), (iOptCheatMult or 1), true, nil, true)
         end
     end
 
     --Set micro levels
-    if not((ScenarioInfo.Options.M28DodgeMicro or 1) == 1) then
+    local iDodgeMicroOpt = tonumber(ScenarioInfo.Options.M28DodgeMicro) or 1
+    if iDodgeMicroOpt ~= 1 then
         local iDodgeMicroLimit
-        if ScenarioInfo.Options.M28DodgeMicro == 2 then iDodgeMicroLimit = 0
-        else iDodgeMicroLimit = tonumber(ScenarioInfo.Options.M28DodgeMicro) - 2
+        if iDodgeMicroOpt == 2 then iDodgeMicroLimit = 0
+        else iDodgeMicroLimit = iDodgeMicroOpt - 2
         end
         aiBrain[M28Micro.refiMaxUnitsToDodgeMicroAtOnce] = iDodgeMicroLimit
         aiBrain[M28Micro.refiCurUnitsDodging] = 0
     end
-    if not((ScenarioInfo.Options.M28HoverMicro or 1) == 1) then
+    local iHoverMicroOpt = tonumber(ScenarioInfo.Options.M28HoverMicro) or 1
+    if iHoverMicroOpt ~= 1 then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ScenarioInfo.Options.M28HoverMicro='..(ScenarioInfo.Options.M28HoverMicro or 'nil')) end
         local iHoverMicroLimit
-        if ScenarioInfo.Options.M28HoverMicro == 2 then iHoverMicroLimit = 0
-        else iHoverMicroLimit = tonumber(ScenarioInfo.Options.M28HoverMicro) - 2
+        if iHoverMicroOpt == 2 then iHoverMicroLimit = 0
+        else iHoverMicroLimit = iHoverMicroOpt - 2
         end
         aiBrain[M28Micro.refiMaxUnitsToHoverMicroAtOnce] = iHoverMicroLimit
         aiBrain[M28Micro.refiCurUnitsHoverMicroing] = 0
@@ -538,7 +565,7 @@ function M28BrainCreated(aiBrain)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to do one-off setup for all brains, will also fork various threads including for overwhelm, Overwhelm rate='..tonumber(ScenarioInfo.Options.M28OvwR or tostring(0))..'; ScenarioInfo.Options.M28OvwT='..(ScenarioInfo.Options.M28OvwT or 'nil')) end
         M28Utilities.bM28AIInGame = true
         --Specify if performance mode enabled
-        if ScenarioInfo.Options.M28CPUPerformance == 1 and not(M28Utilities.bCPUPerformanceMode) then
+        if tonumber(ScenarioInfo.Options.M28CPUPerformance) == 1 and not(M28Utilities.bCPUPerformanceMode) then
             M28Utilities.bCPUPerformanceMode = true
             M28UnitInfo.iLandThreatIgnoreHealthThreshold = 900
             M28UnitInfo.iLandThreatJustConsiderHealthThreshold = 500000
@@ -578,6 +605,9 @@ function M28BrainCreated(aiBrain)
 
 end
 
+-- @intent Records per-brain no-rush center coordinates (including scenario offset adjustments) and radius when ScenarioInfo.Options.NoRushOption is active, and starts NoRushMonitor once.
+-- @verify L2
+-- @param aiBrain : Brain
 function SetupNoRushDetails(aiBrain)
     local sFunctionRef = 'SetupNoRushDetails'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -617,6 +647,7 @@ function SetupNoRushDetails(aiBrain)
     end
 end
 
+-- @intent Sleeps for iNoRushTimer seconds and then clears bNoRushActive to false.
 function NoRushMonitor()
     local sFunctionRef = 'NoRushMonitor'
     WaitSeconds(iNoRushTimer)
@@ -625,6 +656,7 @@ end
 
 
 
+-- @intent Iterates all tracked army brains and invokes RefreshMaxUnitCap for every eligible skirmish or M27/M28/non-AI campaign brain.
 function UpdateMaxUnitCapForRelevantBrains()
     local sFunctionRef = 'UpdateMaxUnitCapForRelevantBrains'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -637,6 +669,9 @@ function UpdateMaxUnitCapForRelevantBrains()
     end
 end
 
+-- @intent Applies numeric ScenarioInfo.Options.UnitCap to aiBrain via SetArmyUnitCap, logging via ErrorHandler when no unit cap option is configured.
+-- @verify L2
+-- @param aiBrain : Brain
 function RefreshMaxUnitCap(aiBrain)
     local sFunctionRef = 'RefreshUnitCap'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -655,6 +690,9 @@ function RefreshMaxUnitCap(aiBrain)
 end
 
 
+-- @intent Waits for BeginSession, ensures aiBrain has a team assigned, and forks core per-brain systems (no-rush, team/economy/engineer/ACU/factory/pond/civilian-capture/unit-cap/map-strategy/start-chat).
+-- @verify L2
+-- @param aiBrain : Brain
 function Initialisation(aiBrain)
     --Called after 1 tick has passed so all aibrains should hopefully exist now
     --v24 - delay as want to wait until onbeginsession has started for navmesh to generate properly
@@ -695,6 +733,9 @@ function Initialisation(aiBrain)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished initialisation') end
 end
 
+-- @intent Policies P6-A2 & P6-A5: monitors aiBrain unit cost against GetArmyUnitCap, sets/clears refbCloseToUnitCap, removes tier -1 when ConstructedExperimentalCount==0, protects T1 power on tiers 0/-2, unlocks per-team exp AA, toggles and reverts penetration aircraft overrides, transfers surplus units when Paragon-backed, or self-destructs lowest-priority excess units.
+-- @verify L2
+-- @param aiBrain : Brain
 function CheckUnitCap(aiBrain)
     local sFunctionRef = 'CheckUnitCap'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -748,9 +789,10 @@ function CheckUnitCap(aiBrain)
                 --Exclude MML from category 2
                 tiCategoryToDestroy[2] = (_m28Cat and _m28Cat[13] or _m28InitCat and _m28InitCat()[13] or (M28UnitInfo.refCategoryMobileLand * categories.TECH2 - categories.COMMAND - M28UnitInfo.refCategoryMAA -M28UnitInfo.refCategoryMML + M28UnitInfo.refCategoryAirScout + M28UnitInfo.refCategoryAirAA * categories.TECH1 - categories.INSIGNIFICANTUNIT))
             end
-            --If have no T2+ power, then dont include T1 power in units to ctrlK
+            --If have no T2+ power, then dont include T1 power in units to ctrlK (tiers 0 and -2 carry structure/T1 power)
             if aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[14] or _m28InitCat and _m28InitCat()[14] or (M28UnitInfo.refCategoryPower - categories.TECH1))) == 0 then
-                tiCategoryToDestroy[3] = tiCategoryToDestroy[3] - M28UnitInfo.refCategoryPower
+                tiCategoryToDestroy[0] = tiCategoryToDestroy[0] - M28UnitInfo.refCategoryPower
+                tiCategoryToDestroy[-2] = tiCategoryToDestroy[-2] - M28UnitInfo.refCategoryPower
             end
 
             --If have no asfs then exclude inties from cat 2
@@ -760,13 +802,14 @@ function CheckUnitCap(aiBrain)
                 tiCategoryToDestroy[1] = tiCategoryToDestroy[1] - M28UnitInfo.refCategoryAirAA
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Excluding inties from being ctrlkd from category 1 and 2') end
                 if iUnitCap >= 500 and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirAA) <= 50 then
-                    tiCategoryToDestroy[0] = tiCategoryToDestroy[1] - M28UnitInfo.refCategoryAirAA
+                    tiCategoryToDestroy[0] = tiCategoryToDestroy[0] - M28UnitInfo.refCategoryAirAA
                 end
             end
 
-            --If exp count is 0 then remove cat -1
+            --If exp count is 0 then remove cat -1 (P6-A2)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to include factories in the -2 category to destroy, Exp count='..M28Team.tTeamData[aiBrain.M28Team][M28Team.refiConstructedExperimentalCount]..'; Lowest unit cap adj level='..(M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] or 'nil')..'; Mass%='..aiBrain:GetEconomyStoredRatio('MASS')..'; Energy%='..aiBrain:GetEconomyStoredRatio('ENERGY')..'; Cur land facs='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryLandFactory)..'; Current air facs='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory)) end
             if M28Team.tTeamData[aiBrain.M28Team][M28Team.refiConstructedExperimentalCount] == 0 then
+                tiCategoryToDestroy[-1] = nil
                 --Include t3 land facs in cat-2 if too many of them (if likely overflowing)
                 if (M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] or 100) < 0 and aiBrain:GetEconomyStoredRatio('MASS') >= 0.95 and aiBrain:GetEconomyStoredRatio('ENERGY') >= 0.99 then
                     if aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryLandFactory) >= 30 then
@@ -826,7 +869,7 @@ function CheckUnitCap(aiBrain)
             local iCumulativeCategory = tiCategoryToDestroy[4]
             local bKilledUnit = false
             for iAdjustmentLevel = 4, -2, -1 do
-                if iAdjustmentLevel < 4 then
+                if iAdjustmentLevel < 4 and tiCategoryToDestroy[iAdjustmentLevel] then
                     iCumulativeCategory = iCumulativeCategory + tiCategoryToDestroy[iAdjustmentLevel]
                 end
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurUnitsDestroyed so far='..iCurUnitsDestroyed..'; iMaxToDestroy='..iMaxToDestroy..'; iAdjustmentLevel='..iAdjustmentLevel..'; iCurUnits='..iCurUnits..'; Unit cap='..iUnitCap..'; iThreshold='..iThreshold) end
@@ -835,31 +878,43 @@ function CheckUnitCap(aiBrain)
                         tUnitsToDestroy = aiBrain:GetListOfUnits(tiCategoryToDestroy[iAdjustmentLevel], false, false)
                         if M28Utilities.IsTableEmpty(tUnitsToDestroy) == false then
                             M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] = math.min((M28Team.tTeamData[aiBrain.M28Team][M28Team.refiLowestUnitCapAdjustmentLevel] or 100), iAdjustmentLevel)
-                            if iAdjustmentLevel <= 1 then M28Engineer.tiActionCategory.refActionBuildAA = M28UnitInfo.refCategoryStructureAA end --allow experimental AA when close to unit cap
+                            if iAdjustmentLevel <= 1 then M28Team.tTeamData[aiBrain.M28Team]['M28AllowExpAA'] = true end --P6-A2: per-team experimental AA unlock when close to unit cap
                             --Clear any prioritisation of bombers if we have penetration bombers, and instead prioritise penetration bombers
                             if categories.saa0314 and categories.saa0313 then
-                                --We have penetration fighters - prioritise these over normal figheters and bombers
-                                if (aiBrain[M28Factory.reftBlueprintPriorityOverride]['saa0314'] or 0) <= 0 or (aiBrain[M28Factory.reftBlueprintPriorityOverride]['saa0313'] or 0) <= 0 then
+                                if not(aiBrain[M28Factory.reftBlueprintPriorityOverride]) then
+                                    aiBrain[M28Factory.reftBlueprintPriorityOverride] = {}
+                                end
+                                local tOv = aiBrain[M28Factory.reftBlueprintPriorityOverride]
+                                --We have penetration fighters - prioritise these over normal fighters and bombers
+                                if (tOv['saa0314'] or 0) <= 0 or (tOv['saa0313'] or 0) <= 0 then
+                                    if not(aiBrain['M28UnitCapPenAirOverrideActive']) then
+                                        local tPrev = {}
+                                        for _, sNorm in { 'uea0304', 'ura0304', 'uaa0304', 'xsa0304', 'uea0303', 'ura0303', 'uaa0303', 'xsa0303' } do
+                                            if (tOv[sNorm] or 0) > 0 then tPrev[sNorm] = tOv[sNorm] end
+                                        end
+                                        aiBrain['M28UnitCapPrevAirOverrides'] = tPrev
+                                        aiBrain['M28UnitCapPenAirOverrideActive'] = true
+                                    end
                                     --Penetration bombers
-                                    aiBrain[M28Factory.reftBlueprintPriorityOverride]['saa0314'] = 1
-                                    aiBrain[M28Factory.reftBlueprintPriorityOverride]['sea0314'] = 1
-                                    aiBrain[M28Factory.reftBlueprintPriorityOverride]['sra0314'] = 1
-                                    aiBrain[M28Factory.reftBlueprintPriorityOverride]['ssa0314'] = 1
+                                    tOv['saa0314'] = 1
+                                    tOv['sea0314'] = 1
+                                    tOv['sra0314'] = 1
+                                    tOv['ssa0314'] = 1
                                     --Penetration fighters
-                                    aiBrain[M28Factory.reftBlueprintPriorityOverride]['saa0313'] = 1
-                                    aiBrain[M28Factory.reftBlueprintPriorityOverride]['sea0313'] = 1
-                                    aiBrain[M28Factory.reftBlueprintPriorityOverride]['sra0313'] = 1
-                                    aiBrain[M28Factory.reftBlueprintPriorityOverride]['ssa0313'] = 1
+                                    tOv['saa0313'] = 1
+                                    tOv['sea0313'] = 1
+                                    tOv['sra0313'] = 1
+                                    tOv['ssa0313'] = 1
                                     --Normal bombers
-                                    if (aiBrain[M28Factory.reftBlueprintPriorityOverride]['uea0304'] or 0) > 0 then aiBrain[M28Factory.reftBlueprintPriorityOverride]['uea0304'] = nil end
-                                    if (aiBrain[M28Factory.reftBlueprintPriorityOverride]['ura0304'] or 0) > 0 then aiBrain[M28Factory.reftBlueprintPriorityOverride]['ura0304'] = nil end
-                                    if (aiBrain[M28Factory.reftBlueprintPriorityOverride]['uaa0304'] or 0) > 0 then aiBrain[M28Factory.reftBlueprintPriorityOverride]['uaa0304'] = nil end
-                                    if (aiBrain[M28Factory.reftBlueprintPriorityOverride]['xsa0304'] or 0) > 0 then aiBrain[M28Factory.reftBlueprintPriorityOverride]['xsa0304'] = nil end
+                                    if (tOv['uea0304'] or 0) > 0 then tOv['uea0304'] = nil end
+                                    if (tOv['ura0304'] or 0) > 0 then tOv['ura0304'] = nil end
+                                    if (tOv['uaa0304'] or 0) > 0 then tOv['uaa0304'] = nil end
+                                    if (tOv['xsa0304'] or 0) > 0 then tOv['xsa0304'] = nil end
                                     --Normal asfs
-                                    if (aiBrain[M28Factory.reftBlueprintPriorityOverride]['uea0303'] or 0) > 0 then aiBrain[M28Factory.reftBlueprintPriorityOverride]['uea0303'] = nil end
-                                    if (aiBrain[M28Factory.reftBlueprintPriorityOverride]['ura0303'] or 0) > 0 then aiBrain[M28Factory.reftBlueprintPriorityOverride]['ura0303'] = nil end
-                                    if (aiBrain[M28Factory.reftBlueprintPriorityOverride]['uaa0303'] or 0) > 0 then aiBrain[M28Factory.reftBlueprintPriorityOverride]['uaa0303'] = nil end
-                                    if (aiBrain[M28Factory.reftBlueprintPriorityOverride]['xsa0303'] or 0) > 0 then aiBrain[M28Factory.reftBlueprintPriorityOverride]['xsa0303'] = nil end
+                                    if (tOv['uea0303'] or 0) > 0 then tOv['uea0303'] = nil end
+                                    if (tOv['ura0303'] or 0) > 0 then tOv['ura0303'] = nil end
+                                    if (tOv['uaa0303'] or 0) > 0 then tOv['uaa0303'] = nil end
+                                    if (tOv['xsa0303'] or 0) > 0 then tOv['xsa0303'] = nil end
                                 end
                             end
                             --If we have a paragon, then consider transferring units to a teammate that hasnt suffered any issues under unit cap
@@ -952,6 +1007,23 @@ function CheckUnitCap(aiBrain)
                 --Only reset cap if we have a bit of leeway
                 if iCurUnits < (iUnitCap - iThreshold * 5) - 20 then
                     aiBrain[refbCloseToUnitCap] = false
+                    --P6-A5: Revert unit-cap penetration aircraft priority override once headroom recovers
+                    if aiBrain['M28UnitCapPenAirOverrideActive'] then
+                        local tOv = aiBrain[M28Factory.reftBlueprintPriorityOverride]
+                        if tOv then
+                            for _, sPen in { 'saa0314', 'sea0314', 'sra0314', 'ssa0314', 'saa0313', 'sea0313', 'sra0313', 'ssa0313' } do
+                                if tOv[sPen] == 1 then tOv[sPen] = nil end
+                            end
+                            local tPrev = aiBrain['M28UnitCapPrevAirOverrides']
+                            if tPrev then
+                                for sNorm, iVal in tPrev do
+                                    if not(tOv[sNorm]) then tOv[sNorm] = iVal end
+                                end
+                            end
+                        end
+                        aiBrain['M28UnitCapPrevAirOverrides'] = nil
+                        aiBrain['M28UnitCapPenAirOverrideActive'] = nil
+                    end
                 end
             end
         end
@@ -966,6 +1038,10 @@ function CheckUnitCap(aiBrain)
     end
 end
 
+-- @intent Deduplicated delayed callback that waits (iOptionalSecondsToWait or 30) seconds and re-runs CheckUnitCap(aiBrain).
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param iOptionalSecondsToWait : Scalar?
 function DelayedUnitCapCheck(aiBrain, iOptionalSecondsToWait)
     if not(aiBrain[refbWillDoDelayedUnitCapCheck]) then
         aiBrain[refbWillDoDelayedUnitCapCheck] = true
@@ -975,6 +1051,12 @@ function DelayedUnitCapCheck(aiBrain, iOptionalSecondsToWait)
     end
 end
 
+-- @intent Restores a temporarily allied civilian brain's diplomatic state back to sRealState after 11 ticks and clears refiTemporarilySetAsAllyForTeam.
+-- @verify L2
+-- @param iOurIndex : Int
+-- @param iCivilianIndex : Int
+-- @param sRealState : String
+-- @param oCivilianBrain : Brain
 function ResetCivilianAllianceForBrain(iOurIndex, iCivilianIndex, sRealState, oCivilianBrain)
     local sFunctionRef = 'ResetCivilianAllianceForBrain'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -988,6 +1070,9 @@ function ResetCivilianAllianceForBrain(iOurIndex, iCivilianIndex, sRealState, oC
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have now set alliance back to real state, Time='..GetGameTimeSeconds()..' Have just set civilian brain '..oCivilianBrain.Nickname..' back to being '..sRealState..' for iOurIndex='..iOurIndex) end
 end
 
+-- @intent Deprecated civilian reveal path (superseded by RevealCivilainsToAIByGivingVision) that logs an ErrorHandler notice and temporarily allies civilian brains for 11 ticks.
+-- @verify L2
+-- @param aiBrain : Brain
 function RevealCiviliansToAI(aiBrain)
     --On some maps like burial mounds civilians are revealed to human players but not AI; meanwhile on other maps even if theyre not revealed to humans, the humans will likely know where the buildings are having played the map before
     --Thanks to Relent0r for providing code that I used as a starting point to achieve this
@@ -1043,6 +1128,9 @@ function RevealCiviliansToAI(aiBrain)
     --end
 end
 
+-- @intent Policy P6-A1: waits briefly for game-start units (unless human teammates exist) and forks GetCivilianCaptureTargets to discover neutral/civilian capture targets directly without granting a 10,000-radius ACU vision flash.
+-- @verify L2
+-- @param aiBrain : Brain
 function RevealCivilainsToAIByGivingVision(aiBrain)
     local sFunctionRef = 'RevealCivilainsToAIByGivingVision'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -1060,42 +1148,78 @@ function RevealCivilainsToAIByGivingVision(aiBrain)
         local iTimeToWait = math.min(3, 4.4 - GetGameTimeSeconds())
         WaitSeconds(iTimeToWait)
     end
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to reveal civilains and then consider capture targets if this is M28Brain, aiBrain.M28AI='..tostring(aiBrain.M28AI or false)..'; nickname='..(aiBrain.Nickname or 'nil')) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to discover civilian capture targets without granting global vision, aiBrain.M28AI='..tostring(aiBrain.M28AI or false)..'; nickname='..(aiBrain.Nickname or 'nil')) end
     if aiBrain.M28AI then --redundancy
-        local tACU = aiBrain:GetListOfUnits(categories.COMMAND, false, true)
-        local iTempVisionOverride
-        if bHaveHumanTeammate then iTempVisionOverride = 0.6 end
-        for iUnit, oUnit in tACU do
-            M28UnitInfo.GiveUnitTemporaryVision(oUnit, 10000, iTempVisionOverride)
-            break
-        end
-        --Consider capture targets
+        --P6-A1: Discover neutral/civilian buildings directly via neutral civilian brains without granting a 10,000-radius ACU vision flash
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will now consider capture targets') end
         ForkThread(GetCivilianCaptureTargets, aiBrain)
-
     end
 end
 
+-- @intent Policy P6-A1: discovers undefended neutral civilian mexes, hydros, power, and reclaimable structures/units directly from neutral civilian brains (without vision cheating) and registers valid targets via RecordUnitAsCaptureTarget.
+-- @verify L2
+-- @param aiBrain : Brain
 function GetCivilianCaptureTargets(aiBrain)
     local sFunctionRef = 'GetCivilianCaptureTargets'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
 
     WaitTicks(2) --tried 1 tick but not working for civilian mexes
-    local tStartPoint = M28Map.PlayerStartPoints[aiBrain:GetArmyIndex()]
+    local iOurIndex = aiBrain:GetArmyIndex()
+    local tStartPoint = M28Map.PlayerStartPoints[iOurIndex]
+    if not(tStartPoint) then return end
     local iPlateauWanted, iLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(tStartPoint)
     local iClosestEnemyBase = M28Map.iMapSize
     local iTeam = aiBrain.M28Team
 
-    if iLandZone > 0 then
+    if (iLandZone or 0) > 0 and (iPlateauWanted or 0) > 0 then
         local tLZData = M28Map.tAllPlateaus[iPlateauWanted][M28Map.subrefPlateauLandZones][iLandZone]
         local tLZTeamData = tLZData[M28Map.subrefLZTeamData][iTeam]
-        iClosestEnemyBase = M28Utilities.GetDistanceBetweenPositions(tStartPoint, tLZTeamData[M28Map.reftClosestEnemyBase])
+        if tLZTeamData and tLZTeamData[M28Map.reftClosestEnemyBase] then
+            iClosestEnemyBase = M28Utilities.GetDistanceBetweenPositions(tStartPoint, tLZTeamData[M28Map.reftClosestEnemyBase])
+        end
     end
+
+    --P6-A1: Collect neutral civilian brains directly instead of relying on a global vision flash
+    local tNeutralCivilianBrains = {}
+    for _, oBrain in ArmyBrains do
+        if oBrain ~= aiBrain and M28Conditions.IsCivilianBrain(oBrain) then
+            local iCivIndex = oBrain:GetArmyIndex()
+            if not(IsEnemy(iOurIndex, iCivIndex)) and not(IsAlly(iOurIndex, iCivIndex)) then
+                table.insert(tNeutralCivilianBrains, oBrain)
+            end
+        end
+    end
+    -- @intent Policy P6-A1: filters units of category iCat owned by tNeutralCivilianBrains within squared XZ radius iMaxRange of tStartPoint.
+    -- @verify L2
+    -- @param iMaxRange : Scalar
+    -- @requires iMaxRange >= 0
+    local function GetNeutralCivilianUnitsInRange(iCat, iMaxRange)
+        local tResult = {}
+        local iMaxRangeSq = iMaxRange * iMaxRange
+        for _, oCivBrain in tNeutralCivilianBrains do
+            local tCivUnits = oCivBrain:GetListOfUnits(iCat, false, false)
+            if M28Utilities.IsTableEmpty(tCivUnits) == false then
+                for _, oUnit in tCivUnits do
+                    if M28UnitInfo.IsUnitValid(oUnit) then
+                        local tPos = oUnit:GetPosition()
+                        if tPos then
+                            local dx = tPos[1] - tStartPoint[1]
+                            local dz = tPos[3] - tStartPoint[3]
+                            if dx * dx + dz * dz <= iMaxRangeSq then
+                                table.insert(tResult, oUnit)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return tResult
+    end
+
     local iSearchRange = math.min(450, math.max(iClosestEnemyBase * 0.6, 200, math.min(275, iClosestEnemyBase * 0.75)))
     local iCategoriesOfInterest = (_m28Cat and _m28Cat[23] or _m28InitCat and _m28InitCat()[23] or (M28UnitInfo.refCategoryLandCombat * categories.RECLAIMABLE - categories.TECH1))
-    local tUnitsOfInterest = aiBrain:GetUnitsAroundPoint(iCategoriesOfInterest, tStartPoint, iSearchRange, 'Neutral')
-    if not(tUnitsOfInterest) then tUnitsOfInterest = {} end
-    local tNeutralMexes = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[24] or _m28InitCat and _m28InitCat()[24] or (M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro)), tStartPoint, 10000, 'Neutral')
+    local tUnitsOfInterest = GetNeutralCivilianUnitsInRange(iCategoriesOfInterest, iSearchRange)
+    local tNeutralMexes = GetNeutralCivilianUnitsInRange((_m28Cat and _m28Cat[24] or _m28InitCat and _m28InitCat()[24] or (M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryHydro)), 10000)
     if M28Utilities.IsTableEmpty(tNeutralMexes) == false then
         for iMex, oMex in tNeutralMexes do
             table.insert(tUnitsOfInterest, oMex)
@@ -1103,7 +1227,7 @@ function GetCivilianCaptureTargets(aiBrain)
     end
 
     local iMaxPowerSearchRange = math.min(250, iClosestEnemyBase * 0.225)
-    local tNearbyPower = aiBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryPower, tStartPoint, iMaxPowerSearchRange, 'Neutral')
+    local tNearbyPower = GetNeutralCivilianUnitsInRange(M28UnitInfo.refCategoryPower, iMaxPowerSearchRange)
     if M28Utilities.IsTableEmpty(tNearbyPower) == false then
         for iPower, oPower in tNearbyPower do
             table.insert(tUnitsOfInterest, oPower)
@@ -1112,7 +1236,7 @@ function GetCivilianCaptureTargets(aiBrain)
 
     --Include much closer civilian units of all categories that are in the same plateau, and havent already been recorded
     local bSearchForLowerPriority = not(M28Utilities.IsTableEmpty(tUnitsOfInterest))
-    local tVeryCloseUnits = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (categories.RECLAIMABLE - M28UnitInfo.refCategoryAllAir)), tStartPoint, math.min(iMaxPowerSearchRange, iSearchRange, iClosestEnemyBase * 0.2, M28Map.iMapSize * 0.25, 125), 'Neutral')
+    local tVeryCloseUnits = GetNeutralCivilianUnitsInRange((_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (categories.RECLAIMABLE - M28UnitInfo.refCategoryAllAir)), math.min(iMaxPowerSearchRange, iSearchRange, iClosestEnemyBase * 0.2, M28Map.iMapSize * 0.25, 125))
     if M28Utilities.IsTableEmpty(tVeryCloseUnits) == false then
         local sPathing = M28Map.refPathingTypeHover
         local bDoPathingCheck = not(M28Map.bIsLowMexMap)
@@ -1152,7 +1276,7 @@ function GetCivilianCaptureTargets(aiBrain)
             for iUnit, oUnit in tUnitsOfInterest do
                 table.insert(tOrigUnits, oUnit)
             end
-            local tPotentialUnits = aiBrain:GetUnitsAroundPoint(iCategoriesOfInterest, tStartPoint, iSearchRange, 'Neutral')
+            local tPotentialUnits = GetNeutralCivilianUnitsInRange(iCategoriesOfInterest, iSearchRange)
             if M28Utilities.IsTableEmpty(tPotentialUnits) == false then
                 local bRecordedAlready = false
                 for iUnit, oUnit in tPotentialUnits do
@@ -1166,7 +1290,7 @@ function GetCivilianCaptureTargets(aiBrain)
                 end
             end
         else
-            tUnitsOfInterest = aiBrain:GetUnitsAroundPoint(iCategoriesOfInterest, tStartPoint, iSearchRange, 'Neutral')
+            tUnitsOfInterest = GetNeutralCivilianUnitsInRange(iCategoriesOfInterest, iSearchRange)
         end
     end
 
@@ -1194,6 +1318,12 @@ function GetCivilianCaptureTargets(aiBrain)
     end
 end
 
+-- @intent Registers oUnit as a capture target on its land or water zone (handling iPlateau==0 water zones safely), links island capture lists for land zones, and removes oUnit from any active team reclaim lists.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param iPlateau : Int
+-- @param iLandZone : Int
+-- @requires iPlateau >= 0 and iLandZone >= 1
 function RecordUnitAsCaptureTarget(oUnit, iPlateau, iLandZone)
     local sFunctionRef = 'RevealCiviliansToAI'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -1219,8 +1349,10 @@ function RecordUnitAsCaptureTarget(oUnit, iPlateau, iLandZone)
         end
 
         if tUnitLZData[M28Map.subrefLZIslandRef] then
+            if not(M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandUnitsToCapture]) then
+                M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandUnitsToCapture] = {}
+            end
             if not(M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandUnitsToCapture][tUnitLZData[M28Map.subrefLZIslandRef]]) then
-                if not(M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandUnitsToCapture]) then M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandUnitsToCapture] = {} end
                 M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandUnitsToCapture][tUnitLZData[M28Map.subrefLZIslandRef]] = {}
             end
             table.insert(M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauIslandUnitsToCapture][tUnitLZData[M28Map.subrefLZIslandRef]], oUnit)
@@ -1229,11 +1361,12 @@ function RecordUnitAsCaptureTarget(oUnit, iPlateau, iLandZone)
     end
 
     --Check not recorded as a reclaim target for any team
+    local sTeamDataKey = (iPlateau == 0) and M28Map.subrefWZTeamData or M28Map.subrefLZTeamData
     for iTeam = 1, M28Team.iTotalTeamCount do
         if M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] > 0 then
-            local tUnitLZTeamData = tUnitLZData[M28Map.subrefLZTeamData][iTeam]
+            local tUnitLZTeamData = tUnitLZData[sTeamDataKey] and tUnitLZData[sTeamDataKey][iTeam]
             --Check if unit is recorded to be reclaimed, and if so then remove it
-            if M28Utilities.IsTableEmpty(tUnitLZTeamData[M28Map.subreftoUnitsToReclaim]) == false then
+            if tUnitLZTeamData and M28Utilities.IsTableEmpty(tUnitLZTeamData[M28Map.subreftoUnitsToReclaim]) == false then
                 for iCurEntry = table.getn(tUnitLZTeamData[M28Map.subreftoUnitsToReclaim]), 1, -1 do
                     if tUnitLZTeamData[M28Map.subreftoUnitsToReclaim][iCurEntry] == oUnit then
                         table.remove(tUnitLZTeamData[M28Map.subreftoUnitsToReclaim], iCurEntry)
@@ -1246,6 +1379,9 @@ function RecordUnitAsCaptureTarget(oUnit, iPlateau, iLandZone)
 
 end
 
+-- @intent Per-brain main overseer coroutine: waits for M28Map land setup, forks Initialisation, staggers startup by army index to avoid lockstep spikes, and refreshes economy data every second until defeat.
+-- @verify L2
+-- @param aiBrain : Brain
 function OverseerManager(aiBrain)
     --ForkThread(DebugCheckProfiling, true) --true if want to only give tick count (to help figure out which tick happens just before the issue)
     local sFunctionRef = 'OverseerManager'
@@ -1308,6 +1444,7 @@ function OverseerManager(aiBrain)
     end
 end
 
+-- @intent Sets M28Map.bIsCampaignMap = true and logs campaign lobby options whenever ScenarioInfo.type is not 'skirmish'.
 function CheckIfScenarioMap()
     local sFunctionRef = 'CheckIfScenarioMap'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -1321,6 +1458,9 @@ function CheckIfScenarioMap()
     end
 end
 
+-- @intent Once per team in campaign games with human allies, waits for OpEnded (exiting on defeat) and shares a proportional fraction of nearby completed human base structures/units (with adjacent mex storage) to M28AI teammates.
+-- @verify L2
+-- @param aiBrain : Brain
 function CheckForAlliedCampaignUnitsToShareAtGameStart(aiBrain)
     local sFunctionRef = 'CheckForAlliedCampaignUnitsToShareAtGameStart'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -1410,19 +1550,18 @@ function CheckForAlliedCampaignUnitsToShareAtGameStart(aiBrain)
                                     iUnitsAlreadyOwnedOfBlueprint = iUnitsAlreadyOwnedOfBlueprint + oBrain:GetCurrentUnits(categories[sBlueprint])
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oBrain cur units for sBlueprint='..oBrain:GetCurrentUnits(categories[sBlueprint])) end
                                 end
-                                if iUnitsAlreadyOwnedOfBlueprint > 0 then
-                                    if iUnitsAlreadyOwnedOfBlueprint >= iTotalUnitCount then
-                                        iCurNthEntryToGive = 1000
-                                    else
-                                        iCurNthEntryToGive = iCurNthEntryToGive + (iUnitsAlreadyOwnedOfBlueprint - iTotalUnitCount) * iM28BrainCount
-                                    end
-                                end
-                                iCurCycleCount = 0
-                                for iUnit, oUnit in tUnits do
-                                    iCurCycleCount = iCurCycleCount + 1
-                                    if iCurCycleCount >= iNthEntryToGive then
-                                        table.insert(tUnitsToGive, oUnit)
-                                        iCurCycleCount = 0
+                                local iMaxToGive = math.floor(iTotalUnitCount / iNthEntryToGive) - iUnitsAlreadyOwnedOfBlueprint
+                                if iMaxToGive > 0 then
+                                    local iGiven = 0
+                                    iCurCycleCount = 0
+                                    for iUnit, oUnit in tUnits do
+                                        iCurCycleCount = iCurCycleCount + 1
+                                        if iCurCycleCount >= iCurNthEntryToGive then
+                                            table.insert(tUnitsToGive, oUnit)
+                                            iCurCycleCount = 0
+                                            iGiven = iGiven + 1
+                                            if iGiven >= iMaxToGive then break end
+                                        end
                                     end
                                 end
                             end
@@ -1440,20 +1579,23 @@ function CheckForAlliedCampaignUnitsToShareAtGameStart(aiBrain)
                                 end
                             elseif aiBrain.M28AI then
                                 table.insert(tiM28Brains, aiBrain)
+                                iM28BrainCount = 1
                                 M28Utilities.ErrorHandler('Dont have any activeM28 brains noted despite dealing with an M28Brain')
                             end
-                            for iUnit, oUnit in tUnitsToGive do
-                                if iM28BrainCount > 1 then
-                                    oCurBrain = tiM28Brains[math.random(1, iM28BrainCount)]
-                                else
-                                    oCurBrain = tiM28Brains[iM28BrainCount]
+                            if iM28BrainCount > 0 then
+                                for iUnit, oUnit in tUnitsToGive do
+                                    if iM28BrainCount > 1 then
+                                        oCurBrain = tiM28Brains[math.random(1, iM28BrainCount)]
+                                    else
+                                        oCurBrain = tiM28Brains[1]
+                                    end
+                                    --Gift adjacent mass storage if any
+                                    if EntityCategoryContains(M28UnitInfo.refCategoryMex, oUnit.UnitId) then
+                                        M28Team.GiftAdjacentStorageToMexOwner(oUnit, oCurBrain)
+                                    end
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just about to try and gift unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' owned by '..oUnit:GetAIBrain().Nickname..' to M28AI brain '..oCurBrain.Nickname) end
+                                    M28Team.TransferUnitsToPlayer({ oUnit }, oCurBrain:GetArmyIndex(), false)
                                 end
-                                --Gift adjacent mass storage if any
-                                if EntityCategoryContains(M28UnitInfo.refCategoryMex, oUnit.UnitId) then
-                                    M28Team.GiftAdjacentStorageToMexOwner(oUnit, oCurBrain)
-                                end
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just about to try and gift unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' owned by '..oUnit:GetAIBrain().Nickname..' to M28AI brain '..oCurBrain.Nickname) end
-                                M28Team.TransferUnitsToPlayer({ oUnit }, oCurBrain:GetArmyIndex(), false)
                             end
                         end
                     end
@@ -1473,6 +1615,9 @@ function CheckForAlliedCampaignUnitsToShareAtGameStart(aiBrain)
     end
 end
 
+-- @intent Creates/updates per-army CheatBuildRate and CheatIncome buffs for aiBrain, optionally updates ScenarioInfo/CheatValue, reapplies modifiers to existing production/resource units, and updates team max resource/build multipliers via math.max.
+-- @verify L2
+-- @param aiBrain : Brain
 function SetBuildAndResourceCheatModifiers(aiBrain, iBuildModifier, iResourceModifier, bDontChangeScenarioInfo, iOptionalRecordedUnitResourceAdjust, bDontApplyToUnits, bUpdateCheatValue)
     local sFunctionRef = 'SetBuildAndResourceCheatModifiers'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -1508,7 +1653,7 @@ function SetBuildAndResourceCheatModifiers(aiBrain, iBuildModifier, iResourceMod
     if not Buffs[sCheatIncome] then
         BuffBlueprint {
             Name = sCheatIncome,
-            DisplayName = sCheatBuildRate,
+            DisplayName = sCheatIncome,
             BuffType = 'INCOMECHEAT',
             Stacks = 'ALWAYS',
             Duration = -1,
@@ -1557,13 +1702,15 @@ function SetBuildAndResourceCheatModifiers(aiBrain, iBuildModifier, iResourceMod
     if not(aiBrain.CheatEnabled) and not(iResourceModifier == 1 and iBuildModifier == 1) then aiBrain.CheatEnabled = true end --redundnacy
     aiBrain[M28Economy.refiBrainResourceMultiplier] = iResourceModifier
     aiBrain[M28Economy.refiBrainBuildRateMultiplier] = iBuildModifier
-    if aiBrain.CheatEnabled and aiBrain.M28Team then
-        M28Team.tTeamData[aiBrain.M28Team][M28Team.refiHighestBrainResourceMultiplier] = iResourceModifier
-        M28Team.tTeamData[aiBrain.M28Team][M28Team.refiHighestBrainBuildMultiplier] = iBuildModifier
+    if aiBrain.CheatEnabled and aiBrain.M28Team and M28Team.tTeamData[aiBrain.M28Team] then
+        local tTeamEntry = M28Team.tTeamData[aiBrain.M28Team]
+        tTeamEntry[M28Team.refiHighestBrainResourceMultiplier] = math.max((tTeamEntry[M28Team.refiHighestBrainResourceMultiplier] or 1), iResourceModifier)
+        tTeamEntry[M28Team.refiHighestBrainBuildMultiplier] = math.max((tTeamEntry[M28Team.refiHighestBrainBuildMultiplier] or 1), iBuildModifier)
     end
 end
 
 
+-- @intent Campaign workaround for UEF Mission 3 (E03): invokes CampaignScript.ErisKilled() if M4P1 is still active when the Aeon CDR dies.
 function M28ErisKilled()
 
     if(not ScenarioInfo.OpEnded) and ScenarioInfo.M4P1.Active then
@@ -1588,6 +1735,9 @@ function M28ErisKilled()
     end
 end
 
+-- @intent Campaign workaround for Cybran Mission 6: waits 15s total, sends a chat announcement, marks M3P2 complete, and triggers ScenarioFramework.EndOperation if not already ended.
+-- @verify L2
+-- @param aiBrain : Brain
 function DelayedCybranFireBlackSun(aiBrain)
     local sFunctionRef = 'DelayedCybranFireBlackSun'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -1609,6 +1759,7 @@ function DelayedCybranFireBlackSun(aiBrain)
     end
 end
 
+-- @intent Campaign backup monitor for Aeon Mission 1: polls ScenarioInfo.M7_FauxUEFCommanderUnit every 20s and cleanly completes M7P4 (using method call :ManualResult(true)) and ends the operation after its death.
 function M1AeonEndMissionBackupMonitor()
     --Every 20s checks if have killed enemy ACU then waits another 20s before ending game (as default is far too long)
     --Call via fork thread
@@ -1629,8 +1780,8 @@ function M1AeonEndMissionBackupMonitor()
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will wait another 15s to see if scenario ends') end
             WaitSeconds(15)
         end --Wait another 15s to give the main mission a chance to end properly
-        if ScenarioInfo.M7P4.ManualResult then
-            ScenarioInfo.M7P4.ManualResult(true)
+        if ScenarioInfo.M7P4 and ScenarioInfo.M7P4.ManualResult then
+            ScenarioInfo.M7P4:ManualResult(true)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will end operation safely, and then wait 10s and end operation') end
             local ScenarioFramework = import('/lua/ScenarioFramework.lua')
             local OpStrings   = import('/maps/scca_coop_a01.v0016/SCCA_Coop_A01_Strings.lua')
@@ -1648,6 +1799,9 @@ function M1AeonEndMissionBackupMonitor()
     end
 end
 
+-- @intent Handles mission-specific campaign triggers and objectives (e.g., UEF/Aeon/Cybran/FA gates, pacifist M3_Base zones, Czar priority tracking, Aeon/UEF M5 shields/SMD, team-change refreshes, civilian city reclaim protection, and UEF M1 AirFactory upgrade lock).
+-- @verify L2
+-- @param iOptionalWaitInSeconds : Scalar?
 function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, ActionImage, Target, IsLoading, loadedTag, iOptionalWaitInSeconds)
     --NOTE: All of input variables are optional as sometimes we just call this due to a playable area size change
     local sFunctionRef = 'ConsiderSpecialCampaignObjectives'
@@ -1656,7 +1810,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
     if iOptionalWaitInSeconds then
         WaitSeconds(iOptionalWaitInSeconds)
     end
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Near start of code at time '..GetGameTimeSeconds()..' after iOptionalWaitInSeconds='..(iOptionalWaitInSeconds or 'nil')..'; Is M3P3 active='..tostring(ScenarioInfo.M3P3.Active or false)..'; Is commander gate area empty='..tostring(Scenario.Areas['CDR_Gate_Area'] == nil)..'; CDR_Gate_Area='..repru(Scenario.Areas['CDR_Gate_Area'])..'; ScenarioInfo.M1P3.Active='..tostring(ScenarioInfo.M1P3.Active or false)..'; Is combined table empty='..tostring(M28Utilities.IsTableEmpty(ScenarioInfo.M1_TempleCombinedTable))..'; M1P2 active='..tostring(ScenarioInfo.M1P2.Active)..'; M1P1 active='..tostring(ScenarioInfo.M1P1.Active)) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Near start of code at time '..GetGameTimeSeconds()..' after iOptionalWaitInSeconds='..(iOptionalWaitInSeconds or 'nil')..'; Is M3P3 active='..tostring((ScenarioInfo.M3P3 and ScenarioInfo.M3P3.Active) or false)..'; Is commander gate area empty='..tostring(not(Scenario and Scenario.Areas and Scenario.Areas['CDR_Gate_Area']))..'; ScenarioInfo.M1P3.Active='..tostring((ScenarioInfo.M1P3 and ScenarioInfo.M1P3.Active) or false)..'; Is combined table empty='..tostring(M28Utilities.IsTableEmpty(ScenarioInfo.M1_TempleCombinedTable))..'; M1P2 active='..tostring((ScenarioInfo.M1P2 and ScenarioInfo.M1P2.Active) or false)..'; M1P1 active='..tostring((ScenarioInfo.M1P1 and ScenarioInfo.M1P1.Active) or false)) end
 
     local aiBrain
     for iBrain, oBrain in tAllActiveM28Brains do
@@ -1668,7 +1822,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
         for iBrain, oBrain in ArmyBrains do
             if oBrain.Human then oFirstPlayer = oBrain break end
         end
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oFirstPlayer nickname='..(oFirstPlayer.Nickname or 'nil')) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oFirstPlayer nickname='..((oFirstPlayer and oFirstPlayer.Nickname) or 'nil')) end
         if oFirstPlayer then
             local oNonHostileBrain
             local oHostileBrain
@@ -1684,7 +1838,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                     oHostileBrain = oBrain
                 end
             end
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished searching for backup brain, aiBrain='..(aiBrain.Nickname or 'nil')..'; oNonHostileBrain='..(oNonHostileBrain.Nickname or 'nil')) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished searching for backup brain, aiBrain='..((aiBrain and aiBrain.Nickname) or 'nil')..'; oNonHostileBrain='..((oNonHostileBrain and oNonHostileBrain.Nickname) or 'nil')) end
             if not(aiBrain) then aiBrain = oNonHostileBrain or oHostileBrain end
         end
     end
@@ -1692,17 +1846,17 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
         local iTeam = aiBrain.M28Team
         --UEF Mission 3 - create a special death trigger for Aeon ACU due to flaw with preceding objective
         if bDebugMessages == true then
-            LOG(sFunctionRef..': Further logs, ScenarioInfo.M3BaseDamageWarnings='..(ScenarioInfo.M3BaseDamageWarnings or 'nil')..'; ScenarioInfo.MainFrameIsAlive='..tostring(ScenarioInfo.MainFrameIsAlive or false)..'; ScenarioInfo.EMPFired='..tostring(ScenarioInfo.EMPFired or false)..'; ScenarioInfo.M3_Base is empty='..tostring(M28Utilities.IsTableEmpty(ScenarioInfo.M3_Base))..'; bPacifistModeActive='..tostring(bPacifistModeActive)..'; ScenarioInfo.MissionNumber='..(ScenarioInfo.MissionNumber or 'nil')..'; iTeam='..iTeam..'; C M6: ScenarioInfo.ControlCenter is nil='..tostring(ScenarioInfo.ControlCenter == nil)..'; ScenarioInfo.Czar is nil='..tostring(ScenarioInfo.Czar == nil)..'; Is table of czars empty='..tostring(M28Utilities.IsTableEmpty(ScenarioInfo.Czar))..'; Is M3P1 active='..tostring(ScenarioInfo.M3P1.Active)..'; Is M3P2 active='..tostring(ScenarioInfo.M3P2.Active)..'; Is there a valid black sun unit='..tostring(M28UnitInfo.IsUnitValid(ScenarioInfo.BlackSunWeapon))..'; UEF M5: Is ScenarioInfo.M1P2.Active='..tostring(ScenarioInfo.M1P2.Active or false)..'; Is research facility 1 nil='..tostring(ScenarioInfo.ResearchFacility1 == nil)..'; Is research facility 2 nil='..tostring(ScenarioInfo.ResearchFacility2 == nil))
-            if M28UnitInfo.IsUnitValid(ScenarioInfo.BlackSunWeapon) then LOG(sFunctionRef..': Have a valid black sun unit, Target[1].UnitId='..(Target[1].UnitId or 'nil')..'; Black sun brain owner='..ScenarioInfo.BlackSunWeapon:GetAIBrain().Nickname..'; Faction index='..ScenarioInfo.BlackSunWeapon:GetAIBrain():GetFactionIndex()) end
-            LOG(sFunctionRef..': Sera M3 logs, Is M4P3 active='..tostring(ScenarioInfo.M4P3.Active)..'; Is target category urc1901='..tostring(Target.Requirements[1].Category == categories.urc1901)..'; Target.Area='..(Target.Requirements[1].Area or 'nil')..'; reprs of ScenarioInfo.M2P2='..reprs(ScenarioInfo.M2P2)..'; reprs of Target='..reprs(Target))
-            LOG(sFunctionRef..': Aeon M5 check, if ScenarioInfo.M2P1Obj.Active='..tostring(ScenarioInfo.M2P1Obj.Active or false)..'; ScenarioInfo.Ariel==nil='..tostring(ScenarioInfo.Ariel == nil)..'; Colonies is nil='..tostring(ScenarioInfo.Colonies == nil)..'; tbSpecialCodeForMission[21]='..tostring(tbSpecialCodeForMission[21] or false))
+            LOG(sFunctionRef..': Further logs, ScenarioInfo.M3BaseDamageWarnings='..(ScenarioInfo.M3BaseDamageWarnings or 'nil')..'; ScenarioInfo.MainFrameIsAlive='..tostring(ScenarioInfo.MainFrameIsAlive or false)..'; ScenarioInfo.EMPFired='..tostring(ScenarioInfo.EMPFired or false)..'; ScenarioInfo.M3_Base is empty='..tostring(M28Utilities.IsTableEmpty(ScenarioInfo.M3_Base))..'; bPacifistModeActive='..tostring(bPacifistModeActive)..'; ScenarioInfo.MissionNumber='..(ScenarioInfo.MissionNumber or 'nil')..'; iTeam='..iTeam..'; C M6: ScenarioInfo.ControlCenter is nil='..tostring(ScenarioInfo.ControlCenter == nil)..'; ScenarioInfo.Czar is nil='..tostring(ScenarioInfo.Czar == nil)..'; Is table of czars empty='..tostring(M28Utilities.IsTableEmpty(ScenarioInfo.Czar))..'; Is M3P1 active='..tostring((ScenarioInfo.M3P1 and ScenarioInfo.M3P1.Active) or false)..'; Is M3P2 active='..tostring((ScenarioInfo.M3P2 and ScenarioInfo.M3P2.Active) or false)..'; Is there a valid black sun unit='..tostring(M28UnitInfo.IsUnitValid(ScenarioInfo.BlackSunWeapon))..'; UEF M5: Is ScenarioInfo.M1P2.Active='..tostring((ScenarioInfo.M1P2 and ScenarioInfo.M1P2.Active) or false)..'; Is research facility 1 nil='..tostring(ScenarioInfo.ResearchFacility1 == nil)..'; Is research facility 2 nil='..tostring(ScenarioInfo.ResearchFacility2 == nil))
+            if M28UnitInfo.IsUnitValid(ScenarioInfo.BlackSunWeapon) then LOG(sFunctionRef..': Have a valid black sun unit, Target[1].UnitId='..((Target and Target[1] and Target[1].UnitId) or 'nil')..'; Black sun brain owner='..ScenarioInfo.BlackSunWeapon:GetAIBrain().Nickname..'; Faction index='..ScenarioInfo.BlackSunWeapon:GetAIBrain():GetFactionIndex()) end
+            LOG(sFunctionRef..': Sera M3 logs, Is M4P3 active='..tostring((ScenarioInfo.M4P3 and ScenarioInfo.M4P3.Active) or false)..'; Is target category urc1901='..tostring((Target and Target.Requirements and Target.Requirements[1] and Target.Requirements[1].Category == categories.urc1901) or false)..'; Target.Area='..((Target and Target.Requirements and Target.Requirements[1] and Target.Requirements[1].Area) or 'nil')..'; reprs of ScenarioInfo.M2P2='..reprs(ScenarioInfo.M2P2)..'; reprs of Target='..reprs(Target))
+            LOG(sFunctionRef..': Aeon M5 check, if ScenarioInfo.M2P1Obj.Active='..tostring((ScenarioInfo.M2P1Obj and ScenarioInfo.M2P1Obj.Active) or false)..'; ScenarioInfo.Ariel==nil='..tostring(ScenarioInfo.Ariel == nil)..'; Colonies is nil='..tostring(ScenarioInfo.Colonies == nil)..'; tbSpecialCodeForMission[21]='..tostring(tbSpecialCodeForMission[21] or false))
         end
-        if ScenarioInfo.M4P1 and M28Utilities.IsTableEmpty(Target.Units) and ScenarioInfo.M4P1.Active and M28UnitInfo.IsUnitValid(ScenarioInfo.AeonCDR) then
+        if ScenarioInfo.M4P1 and M28Utilities.IsTableEmpty(Target and Target.Units) and ScenarioInfo.M4P1.Active and M28UnitInfo.IsUnitValid(ScenarioInfo.AeonCDR) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Creating manual on death trigger') end
             local ScenarioFramework = import('/lua/ScenarioFramework.lua')
             ScenarioFramework.CreateUnitDeathTrigger(M28ErisKilled, ScenarioInfo.AeonCDR)
             --UEF Mission 5 - send ACU to gateway
-        elseif ScenarioInfo.M3P3.Active and Scenario.Areas['CDR_Gate_Area'] and ScenarioInfo.PlayerCDRs then
+        elseif ScenarioInfo.M3P3 and ScenarioInfo.M3P3.Active and Scenario and Scenario.Areas and Scenario.Areas['CDR_Gate_Area'] and ScenarioInfo.PlayerCDRs then
             --local rRect = import("/lua/sim/scenarioutilities.lua").AreaToRect('CDR_Gate_Area')
             local tRect = import("/lua/sim/scenarioutilities.lua").AreaToRect('CDR_Gate_Area')
             local rRect = {tRect['x0'], tRect['y0'], tRect['x1'], tRect['y1']}
@@ -1719,7 +1873,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                     end
                 end
             end
-        elseif ScenarioInfo.M1_TempleCombinedTable and (ScenarioInfo.M1P3.Active or ScenarioInfo.M1P2.Active) then
+        elseif ScenarioInfo.M1_TempleCombinedTable and ((ScenarioInfo.M1P3 and ScenarioInfo.M1P3.Active) or (ScenarioInfo.M1P2 and ScenarioInfo.M1P2.Active)) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will check if we have Seraphim temples that need manually destroying') end
             if M28Utilities.IsTableEmpty(   ScenarioInfo.M1_TempleCombinedTable) == false and M28Utilities.IsTableEmpty(tAllActiveM28Brains) == false then
 
@@ -1727,7 +1881,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                     --Add to table of units in the land zone (if it is in a land zone)
                     local iPlateau, iLandZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oUnit:GetPosition())
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iPlateau='..(iPlateau or 'nil')..'; iLandZone='..(iLandZone or 'nil')) end
-                    if (iLandZone or 0) > 0 then
+                    if (iLandZone or 0) > 0 and (iPlateau or 0) > 0 then
                         local tLZTeamData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone][M28Map.subrefLZTeamData][iTeam]
                         local bAddToTable = true
                         if not(tLZTeamData[M28Map.reftoGroundFireFriendlyTarget]) then tLZTeamData[M28Map.reftoGroundFireFriendlyTarget] = {}
@@ -1747,7 +1901,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                 end
             end
             --Cybran mission 2 - move to gate
-        elseif ScenarioInfo.M3P2.Active and ScenarioInfo.M3Gate and M28UnitInfo.IsUnitValid(ScenarioInfo.M3Gate) then
+        elseif ScenarioInfo.M3P2 and ScenarioInfo.M3P2.Active and ScenarioInfo.M3Gate and M28UnitInfo.IsUnitValid(ScenarioInfo.M3Gate) then
             for iBrain, oBrain in tAllActiveM28Brains do
                 if not(oBrain.CampaignAI) then
                     local tACUs = oBrain:GetListOfUnits(categories.COMMAND, false, true)
@@ -1760,7 +1914,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                 end
             end
             --Cybran mission 4 - play defensively and let human player try and capture the nodes
-        elseif ScenarioInfo.M3BaseDamageWarnings and ScenarioInfo.MainFrameIsAlive and not ScenarioInfo.EMPFired and (ScenarioInfo.M3_Base or Scenario.Areas['Aeon_Base_M3']) and not(bPacifistModeActive) then
+        elseif ScenarioInfo.M3BaseDamageWarnings and ScenarioInfo.MainFrameIsAlive and not ScenarioInfo.EMPFired and (ScenarioInfo.M3_Base or (Scenario and Scenario.Areas and Scenario.Areas['Aeon_Base_M3'])) and not(bPacifistModeActive) then
             --Reset base warnings to help M28 a bit since it can trigger the damage before this objective is even active
             if ScenarioInfo.M3BaseDamageWarnings > 0 then ScenarioInfo.M3BaseDamageWarnings = 0 end
             local tUnitsToConsider = ScenarioInfo.M3_Base
@@ -1775,9 +1929,9 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                 tiPacifistZonesByPlateau = {}
                 local tbHasPlateauAndZoneBeenRecorded = {}
                 local iCurPlateauOrZero, iCurLandOrWaterZone
-                for iUnit, oUnit in ScenarioInfo.M3_Base do
+                for iUnit, oUnit in tUnitsToConsider do
                     iCurPlateauOrZero, iCurLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oUnit:GetPosition())
-                    if iCurPlateauOrZero and iCurLandOrWaterZone and not(tbHasPlateauAndZoneBeenRecorded[iCurPlateauOrZero][iCurLandOrWaterZone]) then
+                    if iCurPlateauOrZero and iCurLandOrWaterZone and not(tbHasPlateauAndZoneBeenRecorded[iCurPlateauOrZero] and tbHasPlateauAndZoneBeenRecorded[iCurPlateauOrZero][iCurLandOrWaterZone]) then
                         if not(tiPacifistZonesByPlateau[iCurPlateauOrZero]) then tiPacifistZonesByPlateau[iCurPlateauOrZero] = {} end
                         table.insert(tiPacifistZonesByPlateau[iCurPlateauOrZero], iCurLandOrWaterZone)
                         if not(tbHasPlateauAndZoneBeenRecorded[iCurPlateauOrZero]) then tbHasPlateauAndZoneBeenRecorded[iCurPlateauOrZero] = {} end
@@ -1800,7 +1954,8 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                                         local iPlateauRef = tSubtable[M28Map.subrefWPlatAndLZNumber][1]
                                         local iAdjZoneRef = tSubtable[M28Map.subrefWPlatAndLZNumber][2]
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iAdjZoneRef='..iAdjZoneRef..'; iPlateauRef='..iPlateauRef) end
-                                        if not(tbHasPlateauAndZoneBeenRecorded[iPlateauRef][iAdjZoneRef]) then
+                                        if not(tbHasPlateauAndZoneBeenRecorded[iPlateauRef] and tbHasPlateauAndZoneBeenRecorded[iPlateauRef][iAdjZoneRef]) then
+                                            if not(tbHasPlateauAndZoneBeenRecorded[iPlateauRef]) then tbHasPlateauAndZoneBeenRecorded[iPlateauRef] = {} end
                                             tbHasPlateauAndZoneBeenRecorded[iPlateauRef][iAdjZoneRef] = true
                                             if not(tiAdjacentZonesByPlateau[iPlateauRef]) then tiAdjacentZonesByPlateau[iPlateauRef] = {} end
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding iAdjZoneRef='..iAdjZoneRef..'; to table') end
@@ -1812,7 +1967,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is table of adjacent water zones empty='..tostring(((tLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) == nil or next(tLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) == nil))) end
                                 if ((tLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tLZOrWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
                                     for _, iAdjZoneRef in tLZOrWZData[M28Map.subrefWZAdjacentWaterZones] do
-                                        if not(tbHasPlateauAndZoneBeenRecorded[0][iAdjZoneRef]) then
+                                        if not(tbHasPlateauAndZoneBeenRecorded[0] and tbHasPlateauAndZoneBeenRecorded[0][iAdjZoneRef]) then
                                             if not(tbHasPlateauAndZoneBeenRecorded[0]) then tbHasPlateauAndZoneBeenRecorded[0] = {} end
                                             tbHasPlateauAndZoneBeenRecorded[0][iAdjZoneRef] = true
                                             if not(tiAdjacentZonesByPlateau[0]) then tiAdjacentZonesByPlateau[0] = {} end
@@ -1828,7 +1983,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                                 if ((tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZOrWZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                                     for _, iAdjZoneRef in tLZOrWZData[M28Map.subrefLZAdjacentLandZones] do
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering iAdjZoneRef='..iAdjZoneRef..' in iPlateuOrZero='..iPlateauOrZero) end
-                                        if not(tbHasPlateauAndZoneBeenRecorded[iPlateauOrZero][iAdjZoneRef]) then
+                                        if not(tbHasPlateauAndZoneBeenRecorded[iPlateauOrZero] and tbHasPlateauAndZoneBeenRecorded[iPlateauOrZero][iAdjZoneRef]) then
                                             if not(tbHasPlateauAndZoneBeenRecorded[iPlateauOrZero]) then tbHasPlateauAndZoneBeenRecorded[iPlateauOrZero] = {} end
                                             tbHasPlateauAndZoneBeenRecorded[iPlateauOrZero][iAdjZoneRef] = true
                                             if not(tiAdjacentZonesByPlateau[iPlateauOrZero]) then tiAdjacentZonesByPlateau[iPlateauOrZero] = {} end
@@ -1842,7 +1997,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                                 if ((tLZOrWZData[M28Map.subrefAdjacentWaterZones]) ~= nil and next(tLZOrWZData[M28Map.subrefAdjacentWaterZones]) ~= nil) then
                                     for iEntry, tSubtable in tLZOrWZData[M28Map.subrefAdjacentWaterZones] do
                                         local iAdjZoneRef = tSubtable[M28Map.subrefAWZRef]
-                                        if not(tbHasPlateauAndZoneBeenRecorded[0][iAdjZoneRef]) then
+                                        if not(tbHasPlateauAndZoneBeenRecorded[0] and tbHasPlateauAndZoneBeenRecorded[0][iAdjZoneRef]) then
                                             if not(tbHasPlateauAndZoneBeenRecorded[0]) then tbHasPlateauAndZoneBeenRecorded[0] = {} end
                                             tbHasPlateauAndZoneBeenRecorded[0][iAdjZoneRef] = true
                                             if not(tiAdjacentZonesByPlateau[0]) then tiAdjacentZonesByPlateau[0] = {} end
@@ -1896,11 +2051,12 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                 end
             end
             --Cybran mission 6 - activate black sun (below is as a redundancy but doesnt actually trigger - are reliant on the oncapture event instead)
-        elseif ScenarioInfo.M3P2.Active and M28UnitInfo.IsUnitValid(ScenarioInfo.BlackSunWeapon) and ScenarioInfo.BlackSunWeapon:GetAIBrain().M28AI and ScenarioInfo.BlackSunWeapon:GetAIBrain():GetFactionIndex() == M28UnitInfo.refFactionCybran then
+        elseif ScenarioInfo.M3P2 and ScenarioInfo.M3P2.Active and M28UnitInfo.IsUnitValid(ScenarioInfo.BlackSunWeapon) and ScenarioInfo.BlackSunWeapon:GetAIBrain().M28AI and ScenarioInfo.BlackSunWeapon:GetAIBrain():GetFactionIndex() == M28UnitInfo.refFactionCybran then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to fire black sun to complete cybran campaign - will fire in a bit') end
             ForkThread(DelayedCybranFireBlackSun, ScenarioInfo.BlackSunWeapon:GetAIBrain())
             --Cybran mission 6 - kill Czar
-        elseif ScenarioInfo.ControlCenter and ScenarioInfo.Czar and M28Utilities.IsTableEmpty(ScenarioInfo.Czar) == false and ScenarioInfo.M1P1.Active then
+        elseif ScenarioInfo.ControlCenter and ScenarioInfo.Czar and M28Utilities.IsTableEmpty(ScenarioInfo.Czar) == false and ScenarioInfo.M1P1 and ScenarioInfo.M1P1.Active then
+            -- @intent Waits 15s and registers valid enemy air experimentals (Czars) from tUnits into the team's reftoEnemyExperimentalAirObjectives list without duplicates.
             local function DelayedRecordingOfCzar(tUnits)
                 WaitSeconds(15)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished waiting, time='..GetGameTimeSeconds()..' is table of units empty='..tostring(M28Utilities.IsTableEmpty(tUnits))) end
@@ -1935,7 +2091,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
             --Cybran M6 - fire black sun if it is owned by M28 and we are on the objective to fire it
         elseif ScenarioInfo.M7_FauxUEFCommanderUnit then
             ForkThread(M1AeonEndMissionBackupMonitor)
-        elseif ScenarioInfo.M1P1Obj.Active and Target.MarkArea and Target.Requirements and Target.Category == categories.uab4301 then --Aeon mission 5 - build UEF T3 shield
+        elseif ScenarioInfo.M1P1Obj and ScenarioInfo.M1P1Obj.Active and Target and Target.MarkArea and Target.Requirements and Target.Category == categories.uab4301 then --Aeon mission 5 - build UEF T3 shield
             M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti] = true
             M28Team.tTeamData[iTeam][M28Team.refiEnemyT3ArtiCount] = 1
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to build T3 shielding for Aeon M5') end
@@ -1986,7 +2142,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                 end
             end
             --Aeon Mission 5 - build SMD
-        elseif ScenarioInfo.M1P2Obj.Active and Target.MarkArea and Target.Category == categories.uab4302 and Target.Areas then
+        elseif ScenarioInfo.M1P2Obj and ScenarioInfo.M1P2Obj.Active and Target and Target.MarkArea and Target.Category == categories.uab4302 and Target.Areas then
             local ScenarioUtilities = import("/lua/sim/scenarioutilities.lua")
 
             for iArea, sArea in Target.Areas do
@@ -2006,7 +2162,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
             end
             --UEF M5 - build SMD and protect research facilities with heavy shields
         elseif (ScenarioInfo.ResearchFacility1 or ScenarioInfo.ResearchFacility2 or ScenarioInfo.ResearchFacility3) then
-            if ScenarioInfo.M1P2.Active then
+            if ScenarioInfo.M1P2 and ScenarioInfo.M1P2.Active then
                 local tResearchLocations = {}
                 if M28UnitInfo.IsUnitValid(ScenarioInfo.ResearchFacility1) then
                     table.insert(tResearchLocations, ScenarioInfo.ResearchFacility1:GetPosition())
@@ -2028,7 +2184,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                     end
                 end
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tResearchLocations='..reprs(tResearchLocations)) end
-            elseif ScenarioInfo.M1P1.Active then
+            elseif ScenarioInfo.M1P1 and ScenarioInfo.M1P1.Active then
                 --Make sure research centres are added to list of buildings to shield
                 local oUnit = ScenarioInfo.ResearchFacility1
                 if M28UnitInfo.IsUnitValid(oUnit) then M28Building.CheckIfUnitWantsFixedShield(oUnit, true, 1) end
@@ -2037,7 +2193,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                 oUnit = ScenarioInfo.ResearchFacility3
                 if M28UnitInfo.IsUnitValid(oUnit) then M28Building.CheckIfUnitWantsFixedShield(oUnit, true, 1) end
             end
-        elseif ScenarioInfo.M4P3.Active and Target.Requirements[1].Category == categories.urc1901 and Target.Requirements[1].Area then --Seraphim M3 - protect QAI mainframe (as objective currently has strange way of doing this where it tracks the area rather htan the unit)
+        elseif ScenarioInfo.M4P3 and ScenarioInfo.M4P3.Active and Target and Target.Requirements and Target.Requirements[1] and Target.Requirements[1].Category == categories.urc1901 and Target.Requirements[1].Area then --Seraphim M3 - protect QAI mainframe (as objective currently has strange way of doing this where it tracks the area rather htan the unit)
 
             local ScenarioUtilities = import("/lua/sim/scenarioutilities.lua")
             local tRect = ScenarioUtilities.AreaToRect(Target.Requirements[1].Area)
@@ -2066,19 +2222,19 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                 --]]
             --Dawn (FA Mission 2) - redundancy for case where first objective (kill attack) is done but second (destroy order base) doesnt trigger - commented out as in the particular case this function (i.e. considering special campaign objectives) only triggers when the attack wave is still alive, and doesnt trigger when the units die
             --Dawn - update enemy unit tables after brief delay
-        elseif ScenarioInfo.QAICommander and ScenarioInfo.M4P1.Active and not(tbSpecialCodeForMission[41]) then
+        elseif ScenarioInfo.QAICommander and ScenarioInfo.M4P1 and ScenarioInfo.M4P1.Active and not(tbSpecialCodeForMission[41]) then
             tbSpecialCodeForMission[41] = true
             --Have had a change in factions, update all unit tables
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ScenarioInfo.OrderAlly='..tostring(ScenarioInfo.OrderAlly or false)..'; Time='..GetGameTimeSeconds()) end
             ForkThread(UpdateAllRecordedUnitsFollowingTeamChange, 'OrderAlly')
             --FA M6 - Fletcher changing sides
-        elseif ScenarioInfo.M2P1.Active and ScenarioInfo.FletcherACU and not(tbSpecialCodeForMission[21]) then
+        elseif ScenarioInfo.M2P1 and ScenarioInfo.M2P1.Active and ScenarioInfo.FletcherACU and not(tbSpecialCodeForMission[21]) then
             tbSpecialCodeForMission[21] = true
             --Have had a change in factions, update all unit tables
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will update recorded units following fletcher changing sides, Time='..GetGameTimeSeconds()) end
             ForkThread(UpdateAllRecordedUnitsFollowingTeamChange)
             --SC Aeon M5 - UEF changing sides
-        elseif ScenarioInfo.M2P1Obj.Active and ScenarioInfo.Ariel and ScenarioInfo.Colonies and not(tbSpecialCodeForMission[21]) then
+        elseif ScenarioInfo.M2P1Obj and ScenarioInfo.M2P1Obj.Active and ScenarioInfo.Ariel and ScenarioInfo.Colonies and not(tbSpecialCodeForMission[21]) then
             tbSpecialCodeForMission[21] = true
             --Have had a change in factions, update all unit tables
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will update recorded units following uef alliance changes so arti is detected, changing sides, Time='..GetGameTimeSeconds()) end
@@ -2105,7 +2261,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                 end
             end
             --Fort clarke assault - dont control seraphim bombers in the short period after cutscene ends and the main game starts if we have M28 taking control of allies
-        elseif ScenarioInfo.Seraphim and ScenarioInfo.CoopCDR and ScenarioInfo.UnitNames[ScenarioInfo.Seraphim]['NIS_Bomber_1'] and (ScenarioInfo.Options.CampAI == 2 or ScenarioInfo.Options.CampAI == 4) then
+        elseif ScenarioInfo.Seraphim and ScenarioInfo.CoopCDR and ScenarioInfo.UnitNames and ScenarioInfo.UnitNames[ScenarioInfo.Seraphim] and ScenarioInfo.UnitNames[ScenarioInfo.Seraphim]['NIS_Bomber_1'] and (tonumber(ScenarioInfo.Options.CampAI) == 2 or tonumber(ScenarioInfo.Options.CampAI) == 4) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will disable orders for the experimental bombers') end
             for iBomber = 1, 3 do
                 local oUnit = ScenarioInfo.UnitNames[ScenarioInfo.Seraphim]['NIS_Bomber_'..iBomber]
@@ -2116,8 +2272,8 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
             end
             --FA M3 (Saving rihanne) - dont adjust orders of engineers building exp bombers for a while
         elseif ScenarioInfo.ExperimentalEngineers and M28Utilities.IsTableEmpty(ScenarioInfo.ExperimentalEngineers) == false then
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ScenarioInfo.M1P1.Active='..tostring(ScenarioInfo.M1P1.Active or false)..'; ScenarioInfo.M2P1.Active='..tostring(ScenarioInfo.M2P1.Active or false)..'; M3P1='..tostring(ScenarioInfo.M3P1.Active or false)..'; Time='..GetGameTimeSeconds()) end
-            if ScenarioInfo.M2P1.Active or ScenarioInfo.M1P1.Active then
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ScenarioInfo.M1P1.Active='..tostring((ScenarioInfo.M1P1 and ScenarioInfo.M1P1.Active) or false)..'; ScenarioInfo.M2P1.Active='..tostring((ScenarioInfo.M2P1 and ScenarioInfo.M2P1.Active) or false)..'; M3P1='..tostring((ScenarioInfo.M3P1 and ScenarioInfo.M3P1.Active) or false)..'; Time='..GetGameTimeSeconds()) end
+            if (ScenarioInfo.M2P1 and ScenarioInfo.M2P1.Active) or (ScenarioInfo.M1P1 and ScenarioInfo.M1P1.Active) then
                 for iEngi, oEngi in ScenarioInfo.ExperimentalEngineers do
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering tracking engineer oEngi='..oEngi.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEngi)..'; oEngi[M28UnitInfo.refbSpecialMicroActive]='..tostring(oEngi[M28UnitInfo.refbSpecialMicroActive] or false)) end
                     oEngi[M28UnitInfo.refbCampaignNeverPause] = true
@@ -2127,7 +2283,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
                         if not(oEngi[M28UnitInfo.refbSpecialMicroActive]) then
                             M28Micro.TrackTemporaryUnitMicro(oEngi, 180, nil, false)
                         end
-                        if ScenarioInfo.M2P1.Active then
+                        if ScenarioInfo.M2P1 and ScenarioInfo.M2P1.Active then
                             M28Engineer.TrackEngineerAction(oEngi, M28Engineer.refActionBuildExperimental, true, 1, nil, nil, false)
                         end
                     end
@@ -2141,7 +2297,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
             end
         end
         --UEF M1 - Air fac upgrading breaks the mission
-        if ScenarioInfo.AirFactory.UnitId and not(ScenarioInfo.AirFactory[M28UnitInfo.refbObjectiveUnit]) and ScenarioInfo.AirFactory:GetBlueprint().General.UpgradesTo and ScenarioInfo.AirFactory:GetAIBrain().M28AI then
+        if ScenarioInfo.AirFactory and ScenarioInfo.AirFactory.UnitId and not(ScenarioInfo.AirFactory[M28UnitInfo.refbObjectiveUnit]) and ScenarioInfo.AirFactory:GetBlueprint().General.UpgradesTo and ScenarioInfo.AirFactory:GetAIBrain().M28AI then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Flagging not to upgrade unit '..ScenarioInfo.AirFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(ScenarioInfo.AirFactory)..' as it may be an objective unit') end
             ScenarioInfo.AirFactory[M28UnitInfo.refbObjectiveUnit] = true
         end
@@ -2150,6 +2306,7 @@ function ConsiderSpecialCampaignObjectives(Type, Complete, Title, Description, A
     end
 end
 
+-- @intent Reconciles M28AI brain ownership, team memberships, core-base overrides, and all land/water zone allied/enemy/neutral unit lists after a campaign alliance switch, with a bounded 6000-tick poll on optional ScenarioInfo key or predicate.
 function UpdateAllRecordedUnitsFollowingTeamChange(tbOptionalVariableToBeTrue)
     --E.g. for Dawn M2 where order switches from enemy to ally of player team - clears all land and water zone details of enemy and allied units, and then re-records all the units
     local sFunctionRef = 'UpdateAllRecordedUnitsFollowingTeamChange'
@@ -2200,7 +2357,7 @@ function UpdateAllRecordedUnitsFollowingTeamChange(tbOptionalVariableToBeTrue)
             oBrain['M28BrainSetupRun'] = nil
             DecideWhetherToApplyM28ToCampaignAI(oBrain, nil, true)
             --Make sure we are added to player team if we are an ally
-            if IsAlly(oFirstHuman:GetArmyIndex(), oBrain:GetArmyIndex()) then
+            if oFirstHuman and IsAlly(oFirstHuman:GetArmyIndex(), oBrain:GetArmyIndex()) then
                 local iTeam = oFirstHuman.M28Team
                 oBrain.M28Team = iTeam
                 if not(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyHumanAndAIBrains]) then
@@ -2216,7 +2373,7 @@ function UpdateAllRecordedUnitsFollowingTeamChange(tbOptionalVariableToBeTrue)
                 oBrain.M28LandSubteam = nil
                 ForkThread(M28Team.CheckForBrainsWithoutLandSubteam, iTeam, nil, true)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finsihed reocrding brain '..oBrain.Nickname..' as a new teammate for team '..iTeam) end
-            elseif IsEnemy(oFirstHuman:GetArmyIndex(), oBrain:GetArmyIndex()) then
+            elseif oFirstHuman and IsEnemy(oFirstHuman:GetArmyIndex(), oBrain:GetArmyIndex()) then
                 local iTeam = oFirstHuman.M28Team
                 if (M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or 0) > 0 then
                     table.insert(M28Team.tTeamData[iTeam][M28Team.subreftoEnemyBrains], oBrain)
@@ -2238,14 +2395,14 @@ function UpdateAllRecordedUnitsFollowingTeamChange(tbOptionalVariableToBeTrue)
                 local iCurPlateau, iCurZone
                 for iFactory, oFactory in tFriendlyFactories do
                     iCurPlateau, iCurZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oFactory:GetPosition())
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oFactory='..oFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFactory)..' in P'..iCurPlateau..'Z'..iCurZone) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oFactory='..oFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFactory)..' in P'..(iCurPlateau or 'nil')..'Z'..(iCurZone or 'nil')) end
                     if iCurPlateau and iCurZone and iCurPlateau > 0 then
+                        if not(tiFactoriesByPlateauAndZone[iCurPlateau]) then tiFactoriesByPlateauAndZone[iCurPlateau] = {} end
                         if not(tiFactoriesByPlateauAndZone[iCurPlateau][iCurZone]) then
-                            if not(tiFactoriesByPlateauAndZone[iCurPlateau]) then tiFactoriesByPlateauAndZone[iCurPlateau] = {} end
                             tiFactoriesByPlateauAndZone[iCurPlateau][iCurZone] = 0
                         end
+                        tiFactoriesByPlateauAndZone[iCurPlateau][iCurZone] = tiFactoriesByPlateauAndZone[iCurPlateau][iCurZone] + M28UnitInfo.GetUnitTechLevel(oFactory)
                     end
-                    tiFactoriesByPlateauAndZone[iCurPlateau][iCurZone] = tiFactoriesByPlateauAndZone[iCurPlateau][iCurZone] + M28UnitInfo.GetUnitTechLevel(oFactory)
                 end
                 local iHighestPlateau, iHighestZone
                 local iHighestCount = 0
@@ -2279,6 +2436,10 @@ function UpdateAllRecordedUnitsFollowingTeamChange(tbOptionalVariableToBeTrue)
     --Give time for any brain changes to take effect
     WaitTicks(2)
 
+    -- @intent Reclassifies allied and enemy units stored in tLZOrWZTeamData against iTeam's current alliance state, replacing zone unit arrays when any unit's allegiance changed.
+    -- @verify L2
+    -- @param tLZOrWZTeamData : Table
+    -- @param iTeam : Int
     local function UpdateStatusOfFriendlyAndEnemyUnits(tLZOrWZTeamData, iTeam)
         local iTeamBrainIndex = M28Team.GetFirstActiveM28Brain(iTeam):GetArmyIndex()
         local toFriendlyUnits = {}
@@ -2362,7 +2523,9 @@ function UpdateAllRecordedUnitsFollowingTeamChange(tbOptionalVariableToBeTrue)
                             --Rerecord if this is now an enemy
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' is now an enemy to team '..iTeam..'; oM28Brain='..oM28Brain.Nickname..'; Unit brain owner='..oUnit:GetAIBrain().Nickname..'; Is enemy='..tostring(IsEnemy(oUnit:GetAIBrain():GetArmyIndex(), iM28Index))) end
                             if IsEnemy(oUnit:GetAIBrain():GetArmyIndex(), iM28Index) then
-                                oUnit[M28UnitInfo.reftbConsideredForAssignmentByTeam][iTeam] = nil
+                                if oUnit[M28UnitInfo.reftbConsideredForAssignmentByTeam] then
+                                    oUnit[M28UnitInfo.reftbConsideredForAssignmentByTeam][iTeam] = nil
+                                end
                                 M28Team.AssignUnitToLandZoneOrPond(oM28Brain, oUnit)
                                 table.insert(tiUnitsToRemove, iUnit)
                             end
@@ -2383,12 +2546,18 @@ function UpdateAllRecordedUnitsFollowingTeamChange(tbOptionalVariableToBeTrue)
 end
 
 
+-- @intent Waits 1 second and clears aiBrain.M28AI if both M27AI and M28AI flags were set on the same brain.
+-- @verify L2
+-- @param aiBrain : Brain
 function DelayedM27M28BrainCheck(aiBrain)
     WaitSeconds(1)
     --LOG('Delayed brain check, brain nickname='..aiBrain.Nickname..'; .M27AI='..tostring(aiBrain.M27AI or false)..'; .M28AI='..tostring(aiBrain.M28AI or false))
     if aiBrain.M27AI and aiBrain.M28AI then aiBrain.M28AI = false end
 end
 
+-- @intent Evaluates M28Conditions.ApplyM28ToOtherAI (after optional 1s wait) to attach M28AI, AIx, and Easy flags to eligible campaign brains and fork M28Events.OnCreateBrain.
+-- @verify L2
+-- @param aiBrain : Brain
 function DecideWhetherToApplyM28ToCampaignAI(aiBrain, planName, bDontWait)
     --Wait a second so hopefully isenemy is more accurate
     if not(bDontWait) then WaitSeconds(1) end --also need to update references to iTimeOfLatestBrainToCheckForM28Logic if changing this
@@ -2397,10 +2566,10 @@ function DecideWhetherToApplyM28ToCampaignAI(aiBrain, planName, bDontWait)
         aiBrain.M28AI = true
         M28Utilities.bM28AIInGame = true
         --LOG('M28 in game 4')
-        if ScenarioInfo.Options.CmApplyAIx == 1 then
+        if tonumber(ScenarioInfo.Options.CmApplyAIx) == 1 then
             aiBrain.CheatEnabled = true
         end
-        if ScenarioInfo.Options.CmM28CampPers == 1 then
+        if tonumber(ScenarioInfo.Options.CmM28CampPers) == 1 then
             aiBrain.M28Easy = true
         end
         LOG('Setting AI to use M28, aiBrain.Nickname='..(aiBrain.Nickname or 'nil')..'; aiBrain[M28BrainSetupRun] before being cleared='..tostring(aiBrain['M28BrainSetupRun'] or false)..'; ScenarioInfo.Options.CmApplyAIx='..(ScenarioInfo.Options.CmApplyAIx or 'nil')..'; Brain flagged as cheat enabled='..tostring(aiBrain.CheatEnabled or false)..'; aiBrain.M28Easy='..tostring(aiBrain.M28Easy or false))
@@ -2409,6 +2578,9 @@ function DecideWhetherToApplyM28ToCampaignAI(aiBrain, planName, bDontWait)
 end
 
 
+-- @intent Reassigns tUnits out of campaign platoon oPlatoon into oPlatoonToAddTo (defaulting to ArmyPool), optionally clearing orders and returning units to base.
+-- @verify L2
+-- @param tUnits : Table
 function RemoveUnitsFromPlatoon(oPlatoon, tUnits, bReturnToBase, oPlatoonToAddTo)
     --Intended to remove a particular unit from a platoon e.g. to avoid campaign AI overriding M28 AI
     --if bReturnToBase is true then units will be told to move to aiBrain's base
@@ -2483,6 +2655,7 @@ function RemoveUnitsFromPlatoon(oPlatoon, tUnits, bReturnToBase, oPlatoonToAddTo
     end
 end
 
+-- @intent Runs once after map/team initialization (~5-10s) to invoke M28Events.OnCreate on pre-spawned completed scenario units that missed initial OnCreate hooks.
 function DelayedCheckOfUnitsAtStartOfGame()
     --Sometimes e.g. in a campaign, the map has units pre-created meaning they dont trigger 'oncreate' logic - do a 1-off check at the start of the game for such units
     if not(bCheckForPrecreatedUnitsActive) then
@@ -2509,6 +2682,9 @@ function DelayedCheckOfUnitsAtStartOfGame()
 
 end
 
+-- @intent When iTeam owns at least 4 non-experimental SMLs, finds completed SMLs that bypassed OnConstructed and schedules DelayedUnpauseOfUnits to ensure they are unpaused.
+-- @verify L2
+-- @param iTeam : Int
 function ConsiderUnpausingAllCreatedNukes(iTeam)
     local sFunctionRef = 'ConsiderUnpausingAllCreatedNukes'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -2541,6 +2717,11 @@ function ConsiderUnpausingAllCreatedNukes(iTeam)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have a nuke created with 100% completion but no onconstructed logic run, so will consider unpausing every nuke we have, iTeam='..iTeam..'; have got iExistingSML='..iExistingSML..'; have unpaused every SML we own if we have lots now') end
 end
 
+-- @intent Waits iDelayInSeconds, unpauses energy usage and enables shields on valid units in tUnits, and queues a 20s follow-up check for mobile land shields.
+-- @verify L2
+-- @param tUnits : Table
+-- @param iDelayInSeconds : Scalar
+-- @requires iDelayInSeconds >= 0
 function DelayedUnpauseOfUnits(tUnits, iDelayInSeconds)
     WaitSeconds(iDelayInSeconds)
     local sFunctionRef = 'DelayedUnpauseOfUnits'
@@ -2563,6 +2744,11 @@ function DelayedUnpauseOfUnits(tUnits, iDelayInSeconds)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code at time='..GetGameTimeSeconds()) end
 end
 
+-- @intent Waits iDelayInSeconds and re-enables/unpauses any mobile land shields in tUnits that still have 0 current shield health despite positive max shield.
+-- @verify L2
+-- @param tUnits : Table
+-- @param iDelayInSeconds : Scalar
+-- @requires iDelayInSeconds >= 0
 function SecondDelayedUnpauseCheckForMobileShields(tUnits, iDelayInSeconds)
     local sFunctionRef = 'SecondDelayedUnpauseCheckForMobileShields'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -2582,6 +2768,9 @@ function SecondDelayedUnpauseCheckForMobileShields(tUnits, iDelayInSeconds)
     end
 end
 
+-- @intent Evaluates map size, land pathability, mex distribution (checking start-zone share only when >= 80% of map mexes lie on the start plateau), and faction matchups to set team T1-spam focus and combat land-scout thresholds.
+-- @verify L2
+-- @param aiBrain : Brain
 function DecideOnGeneralMapStrategy(aiBrain)
     --Decide if we want to consider ignoring T2 mex upgrading and going all in on T1 spam, along with certain other factors such as combat land scouts
     local sFunctionRef = 'DecideOnGeneralMapStrategy'
@@ -2617,18 +2806,18 @@ function DecideOnGeneralMapStrategy(aiBrain)
                             iMexesInStartZones = iMexesInStartZones + (M28Map.tAllPlateaus[iStartPlateau][M28Map.subrefPlateauLandZones][iZone][M28Map.subrefLZOrWZMexCount] or 0)
                         end
                     end
-                end
-                local iMexPercentThreshold = 0.45
-                if iMexesOnMap > 80 or M28Team.iPlayersAtGameStart >= 10 then
-                    if iMexesOnMap > 130 then iMexPercentThreshold = 0.3
-                    else iMexPercentThreshold = 0.375
+                    local iMexPercentThreshold = 0.45
+                    if iMexesOnMap > 80 or M28Team.iPlayersAtGameStart >= 10 then
+                        if iMexesOnMap > 130 then iMexPercentThreshold = 0.3
+                        else iMexPercentThreshold = 0.375
+                        end
                     end
-                end
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMexesInStartZones='..iMexesInStartZones..'; iMexesOnMap='..iMexesOnMap..'; iMexPercentThreshold='..iMexPercentThreshold..'; M28Team.iPlayersAtGameStart='..M28Team.iPlayersAtGameStart) end
-                if iMexesInStartZones < iMexPercentThreshold * iMexesOnMap then
-                    M28Team.tTeamData[aiBrain.M28Team][M28Team.refbFocusOnT1Spam] = true
-                    ForkThread(M28Team.MonitorLeavingT1SpamMode, aiBrain.M28Team)
-                    if true then LOG(sFunctionRef..': Want to avoid getting T2 mex upgrade') end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMexesInStartZones='..iMexesInStartZones..'; iMexesOnMap='..iMexesOnMap..'; iMexPercentThreshold='..iMexPercentThreshold..'; M28Team.iPlayersAtGameStart='..M28Team.iPlayersAtGameStart) end
+                    if iMexesInStartZones < iMexPercentThreshold * iMexesOnMap then
+                        M28Team.tTeamData[aiBrain.M28Team][M28Team.refbFocusOnT1Spam] = true
+                        ForkThread(M28Team.MonitorLeavingT1SpamMode, aiBrain.M28Team)
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to avoid getting T2 mex upgrade') end
+                    end
                 end
             end
         end
@@ -2672,6 +2861,7 @@ function DecideOnGeneralMapStrategy(aiBrain)
 
 end
 
+-- @intent Policy P6-A3: dynamically scales land/air/navy AI cycle intervals (capped at 40 ticks) when total army unit cost exceeds the slowdown threshold (raised in QUIET to max(3500, floor(totalUnitCap * 0.45))) and sends a chat notice on escalation.
 function ConsiderSlowdownForHighUnitCount()
     local sFunctionRef = 'ConsiderSlowdownForHighUnitCount'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -2681,15 +2871,26 @@ function ConsiderSlowdownForHighUnitCount()
     local iTotalArmyUnitCost = 0
     local oFirstM28Brain
 
-    if refiRoughTotalUnitsInGame >= 1500 then --in case the rough number isnt accurate
+    local iRoughCheckMin = M28Utilities.bQuietModActive and 3000 or 1500
+    if refiRoughTotalUnitsInGame >= iRoughCheckMin then --in case the rough number isnt accurate
+        local iTotalUnitCap = 0
         for iBrain, oBrain in ArmyBrains do
             if not(oBrain.M28IsDefeated) then
-                iTotalArmyUnitCost = iTotalArmyUnitCost + GetArmyUnitCostTotal(oBrain:GetArmyIndex())
+                local iArmyIdx = oBrain:GetArmyIndex()
+                iTotalArmyUnitCost = iTotalArmyUnitCost + GetArmyUnitCostTotal(iArmyIdx)
+                if GetArmyUnitCap then iTotalUnitCap = iTotalUnitCap + (GetArmyUnitCap(iArmyIdx) or 0) end
                 if oBrain.M28AI then oFirstM28Brain = oBrain end
             end
         end
-        if iTotalArmyUnitCost > 1750 then
-            iDesiredTicks = math.ceil(math.max(11, iConfiguredTicks, 11 + (iTotalArmyUnitCost - 1500) / 200))
+        --P6-A3: Scale QUIET slowdown threshold off total lobby unit cap (starting >= 3500 in QUIET)
+        local iSlowdownThreshold = 1750
+        local iSlowdownBase = 1500
+        if M28Utilities.bQuietModActive then
+            iSlowdownThreshold = math.max(3500, math.floor(iTotalUnitCap * 0.45))
+            iSlowdownBase = iSlowdownThreshold - 250
+        end
+        if iTotalArmyUnitCost > iSlowdownThreshold then
+            iDesiredTicks = math.ceil(math.max(11, iConfiguredTicks, 11 + (iTotalArmyUnitCost - iSlowdownBase) / 200))
         end
     end
 
@@ -2704,6 +2905,7 @@ function ConsiderSlowdownForHighUnitCount()
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iTotalArmyUnitCost='..iTotalArmyUnitCost..'; iConfiguredTicks='..iConfiguredTicks..'; M28Land.iTicksPerLandCycle='..M28Land.iTicksPerLandCycle..'; iOrigTicksPerLandCycle='..iOrigTicksPerLandCycle..'; M28Air.iExtraTicksToWaitBetweenAirCycles='..M28Air.iExtraTicksToWaitBetweenAirCycles) end
 end
 
+-- @intent Singleton global loop while M28AI is in game: initializes cycle tick intervals, triggers ConsiderSlowdownForHighUnitCount every 30s, and refreshes land/water zone intel confidence for all active M28 teams every 5s.
 function GlobalOverseer()
     --Called once at initial setup if we have an M28 in the game; can be used for tracking things on a global basis (instead of per brain or team)
     local sFunctionRef = 'GlobalOverseer'
@@ -2746,6 +2948,7 @@ end
 
 
 
+-- @intent Diagnostic tick-logging loop used during infinite-loop investigations; logs game time each tick and optionally installs M28Profiler.OutputRecentFunctionCalls call hook after the configured timestamp.
 function DebugCheckProfiling(bJustShowTickCount)
     M28Utilities.ErrorHandler('Debug check profiling is enabled')
     local sFunctionRef = 'DebugCheckProfiling'
@@ -2768,6 +2971,7 @@ function DebugCheckProfiling(bJustShowTickCount)
     end
 end
 
+-- @intent Under Steam, checks after 1s whether any M28AI brain was selected and sends a helpful setup hint message if none are active.
 function ConsiderSteamMessageIfNoM28()
     if M28Utilities.bSteamActive then
         WaitSeconds(1)
@@ -2783,12 +2987,13 @@ function ConsiderSteamMessageIfNoM28()
     end
 end
 
+-- @intent Enables Combined Army mode (parsing M28CombinedArmy via tonumber so neither 2 nor 4 activates it) and calls M28BrainCreated on human brains so M28AI can manage toggled human units.
 function SetM28ActiveFlag()
     --Global flag referenced by other orders
     local sFunctionRef = 'SetM28ActiveFlag'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ScenarioInfo.Options.M28CombinedArmy='..(ScenarioInfo.Options.M28CombinedArmy or 'nil')..'; Time='..GetGameTimeSeconds()) end
-    if not(M28Orders.bDontConsiderCombinedArmy == false) and not(tonumber(ScenarioInfo.Options.M28CombinedArmy or 2) == 2) and not(ScenarioInfo.Options.M28CombinedArmy == 4) then
+    if not(M28Orders.bDontConsiderCombinedArmy == false) and not(tonumber(ScenarioInfo.Options.M28CombinedArmy or 2) == 2) and not(tonumber(ScenarioInfo.Options.M28CombinedArmy or 2) == 4) then
         M28Orders.bDontConsiderCombinedArmy = false
         M28UnitInfo.bDontConsiderCombinedArmy = false
         --Go through every human brain and treat it as an M28AI brain
@@ -2802,6 +3007,7 @@ function SetM28ActiveFlag()
     end
 end
 
+-- @intent Returns the first non-defeated M28AI brain (falling back to any non-defeated brain in ArmyBrains), or logs an ErrorHandler warning if none remain.
 function GetFirstActiveBrain()
     for iBrain, oBrain in tAllActiveM28Brains do
         if oBrain.IsDefeated and not(oBrain:IsDefeated()) then
@@ -2816,6 +3022,9 @@ function GetFirstActiveBrain()
     M28Utilities.ErrorHandler('Dont appear to have any active brains')
 end
 
+-- @intent Monitors a defeated brain's former start zone (when >= 4 mexes and mod distance <= 0.3) every 10s while teammates survive, toggling subrefbCoreBaseOverride on once reclaimed/upgraded safely or off if threatened without a T2+ HQ.
+-- @verify L2
+-- @param aiBrain : Brain
 function ReviewTreatingOldBaseAsCoreBase(aiBrain)
     --Claled when aibrain is defeated - if have teammates then will consider treating its old base as a core base once enemy threats dealt with and we have sufficient tech/mexes in the zone, but will also consider turning the flag off
     local sFunctionRef = 'ReviewTreatingOldBaseAsCoreBase'
@@ -2863,6 +3072,7 @@ function ReviewTreatingOldBaseAsCoreBase(aiBrain)
 
 end
 
+-- @intent Waits 0.5s after game start and triggers SimPing.OnArmyChange() so AI pings initialize reliably in both FAF and LOUD/QUIET.
 function DelayedArmyChangeForPings()
     --Orig commit just did this for LOUD: https://github.com/maudlin27/M28AI/commit/db56187766479a769779b6c4567e66646cc2be66
     --However, FAF has similar issue that is fixed with just this; decided to leave in LOUD as duplicate for redundancy/incase LOUD doesnt call same event on starting

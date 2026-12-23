@@ -21,16 +21,21 @@ local tCoverageOmniTeams = {}
 local bCoverageMonitorRunning = false
 local bCoverageDirty = false
 
+-- @intent Returns the active intel radius (>= 0) of sensor type sIntel on completed, unattached, intel-enabled unit oUnit, or 0 otherwise.
+-- @verify L2
+-- @ensures result >= 0
 function GetOperationalIntelRadius(oUnit, sIntel)
     if not(M28UnitInfo.IsUnitValid(oUnit)) or oUnit:GetFractionComplete() < 1 or oUnit:IsUnitState('Attached')
             or not(oUnit:IsIntelEnabled(sIntel)) then return 0 end
     return math.max(0, oUnit:GetIntelRadius(sIntel) or 0)
 end
 
+-- @intent Returns the greater of active radar coverage and under-construction planned radar coverage for tZoneTeamData.
 function GetPlannedRadarCoverage(tZoneTeamData)
     return math.max(tZoneTeamData[M28Map.refiRadarCoverage] or 0, tZoneTeamData[refiPlannedRadarCoverage] or 0)
 end
 
+-- @intent Stamps refiTimeLastHadVisual and invalidates cached zone intel confidence if completed, unattached oUnit has operational Vision (or WaterVision when submerged) reaching tZone's midpoint; returns true if refreshed.
 function RecordZoneVisualFromUnit(oUnit, tZone, tZoneTeamData)
     if not(M28UnitInfo.IsUnitValid(oUnit)) or oUnit:GetFractionComplete()<1 or oUnit:IsUnitState('Attached') then return false end
     local sLayer = oUnit:GetCurrentLayer()
@@ -44,6 +49,7 @@ function RecordZoneVisualFromUnit(oUnit, tZone, tZoneTeamData)
     return false
 end
 
+-- @intent Returns fog-of-war-safe (tPosition, iConfidence, iAge) for enemy oUnit: fresh (tPos, 1, 0) if currently seen or stamped this tick, decaying confidence in [0, 1] for mobile memory up to iMaxAge (default 60s), full confidence 1 for remembered structures, or (nil, 0, iAge) if unknown/expired.
 function GetKnownThreatPosition(aiBrain, oUnit, iMaxAge)
     if not(aiBrain) or not(oUnit) or oUnit.Dead or oUnit.UnitId == nil or oUnit.GetAIBrain == nil then return nil, 0, 0 end
     local iNow = GetGameTimeSeconds()
@@ -88,9 +94,11 @@ function GetKnownThreatPosition(aiBrain, oUnit, iMaxAge)
     return tPosition, iConfidence, iAge
 end
 
+-- @intent Returns a per-tick cached, deterministically EntityId-sorted array of valid known enemy ground-AA units for aiBrain's team, pruning dead or non-enemy entries.
 function GetKnownGroundAA(aiBrain)
     -- Strike route checks run per aircraft; the known list is fixed within a tick.
-    local tTeam = M28Team.tTeamData[aiBrain.M28Team]
+    local tTeam = aiBrain and M28Team.tTeamData[aiBrain.M28Team]
+    if not(tTeam) then return {} end
     local tCache = tTeam.M28KnownGroundAACache
     if tCache and tCache.time == GetGameTimeSeconds() then return tCache.units end
     local tKnown = tTeam[M28Team.reftoKnownGroundAA] or {}
@@ -102,11 +110,12 @@ function GetKnownGroundAA(aiBrain)
             table.insert(tResult, oUnit)
         end
     end
-    table.sort(tResult, function(a,b) return a.EntityId < b.EntityId end)
+    table.sort(tResult, function(a, b) return tostring(a.EntityId or '') < tostring(b.EntityId or '') end)
     tTeam.M28KnownGroundAACache = {time = GetGameTimeSeconds(), units = tResult}
     return tResult
 end
 
+-- @intent Returns true iff non-core, safe, low-omni zone tZoneTeamData should request a forward radar based on allied mobile combat presence (>= 300) or own-side expansion/mex holdings.
 function WantsForwardRadar(tZoneTeamData)
     if tZoneTeamData[M28Map.subrefLZbCoreBase]
             or tZoneTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]
@@ -128,6 +137,7 @@ function WantsForwardRadar(tZoneTeamData)
     return false
 end
 
+-- @intent Compares previous and current operational sensor snapshots for an intel source unit, returning true iff team, army, XZ position, or any active/planned sensor radius changed.
 local function IntelSourceStateChanged(tOld, tNew)
     if not(tOld) then return true end
     return tOld.team ~= tNew.team
@@ -141,6 +151,7 @@ local function IntelSourceStateChanged(tOld, tNew)
         or tOld.plannedSonar ~= tNew.plannedSonar
 end
 
+-- @intent Recomputes per-zone radar, omni, sonar, and planned-sensor coverage across all land and water zones for active M28 teams whenever any tracked intel source moved, changed state, died, or bForce is true.
 function RefreshOperationalIntelCoverage(bForce)
     if not(M28Map.bMapLandSetupComplete) or not(M28Map.bWaterZoneInitialCreation) then return end
     local bChanged = bForce or bCoverageDirty
@@ -154,7 +165,7 @@ function RefreshOperationalIntelCoverage(bForce)
             bChanged = true
         end
     end
-    table.sort(tSources, function(a,b) return a.EntityId < b.EntityId end)
+    table.sort(tSources, function(a, b) return tostring(a.EntityId or '') < tostring(b.EntityId or '') end)
     local tOmniSources = {}
     local tSourcesByTeam = {}
     for _, oUnit in tSources do
@@ -189,6 +200,7 @@ function RefreshOperationalIntelCoverage(bForce)
     table.sort(tTeams)
     bCoverageDirty = false
     local MathSqrt = math.sqrt
+    -- @intent Updates omni, radar, planned-radar (and on water zones sonar/planned-sonar) coverage fields on a single zone tZone for all active M28 teams and invalidates cached zone confidence.
     local function RefreshZone(tZone, sTeamData, bWater)
         local tMidpoint = tZone[M28Map.subrefMidpoint]
         local iMidX, iMidZ = tMidpoint[1], tMidpoint[3]
@@ -257,6 +269,7 @@ function RefreshOperationalIntelCoverage(bForce)
     end
 end
 
+-- @intent Background loop refreshing operational intel coverage every 21 ticks while at least one tracked intel source remains registered.
 local function MonitorOperationalIntelCoverage()
     while true do
         RefreshOperationalIntelCoverage(false)
@@ -266,6 +279,7 @@ local function MonitorOperationalIntelCoverage()
     bCoverageMonitorRunning = false
 end
 
+-- @intent Registers valid sensor unit oUnit in tIntelSources, marks coverage dirty, and starts MonitorOperationalIntelCoverage if not already running.
 function RegisterIntelSource(oUnit)
     if M28UnitInfo.IsUnitValid(oUnit) then tIntelSources[oUnit] = true end
     bCoverageDirty = true
@@ -275,9 +289,12 @@ function RegisterIntelSource(oUnit)
     end
 end
 
+-- @intent Removes oUnit from tIntelSources/tIntelSourceStates and forces an immediate RefreshOperationalIntelCoverage(true) only if oUnit was actually tracked.
 function InvalidateIntelSource(oUnit)
+    local bWasTracked = tIntelSources[oUnit] ~= nil or tIntelSourceStates[oUnit] ~= nil
     tIntelSources[oUnit] = nil
     tIntelSourceStates[oUnit] = nil
+    if not(bWasTracked) then return end
     bCoverageDirty = true
     RefreshOperationalIntelCoverage(true)
 end
@@ -325,6 +342,7 @@ refiThreatTypeAir = 2
 refiThreatTypeNaval = 3
 refiThreatTypeExperimental = 4
 refiThreatTypeNavalSubmersible = 5
+refiThreatTypeStatic = 6
 
 -- Mobility-based decay factors (faster decay for more mobile threats)
 iMobilityDecayFactorStatic = 0.5      -- Structures decay intel slowly
@@ -355,6 +373,11 @@ refiTimeLastIntelSurprise = 'IntSurpTm'
 ---Calculate the visual confidence score based on time since last visual
 ---@param iTimeSinceVisual number Seconds since zone was last visually scouted
 ---@return number Visual confidence score (0-100)
+-- @intent Computes visual intel confidence in [0, 100] from iTimeSinceVisual: 100 within iVisualFullConfidenceTime (30s), 0 at/beyond iVisualZeroConfidenceTime (300s), and linear decay in between.
+-- @verify L2
+-- @param iTimeSinceVisual : Scalar
+-- @ensures result >= 0
+-- @ensures result <= 100
 function GetVisualConfidenceScore(iTimeSinceVisual)
     if iTimeSinceVisual <= iVisualFullConfidenceTime then
         return 100
@@ -372,11 +395,17 @@ end
 ---@param tLZOrWZTeamData table Zone team data containing intel tracking values
 ---@param iTeam number Team index
 ---@return number Intel confidence score (0-100)
+-- @intent Converts sensor edge distance iCoverage (ogrid units) into a bounded coverage confidence score in [0, 100] via clamp(0, 100, (iCoverage or 0) * 2).
+-- @verify L2
+-- @param iCoverage : Scalar?
+-- @ensures result >= 0
+-- @ensures result <= 100
 function GetCoverageConfidence(iCoverage)
     -- Coverage is the distance from a zone midpoint to a sensor's edge.
     return math.max(0, math.min(100, (iCoverage or 0) * 2))
 end
 
+-- @intent Policy P18-A4: computes overall zone intel confidence in [0, 100] combining visual recency (40%), max(radar, sonar) sensor score (30%), and omni score (30%), floored by omni score.
 function CalculateIntelConfidence(tLZOrWZTeamData, iTeam)
     local sFunctionRef = 'CalculateIntelConfidence'
 
@@ -388,12 +417,15 @@ function CalculateIntelConfidence(tLZOrWZTeamData, iTeam)
     local iVisualScore = GetVisualConfidenceScore(iTimeSinceVisual)
     
     -- Convert operational coverage distances to bounded confidence scores.
+    -- On water zones, sonar shares the 30% sensor slot alongside radar (P18-A4).
     local iRadarScore = GetCoverageConfidence(tLZOrWZTeamData[M28Map.refiRadarCoverage])
+    local iSonarScore = GetCoverageConfidence(tLZOrWZTeamData[M28Map.refiSonarCoverage])
+    local iSensorScore = math.max(iRadarScore, iSonarScore)
     local iOmniScore = GetCoverageConfidence(tLZOrWZTeamData[M28Map.refiOmniCoverage])
     
     -- Calculate weighted confidence
     local iConfidence = (iVisualScore * iVisualWeight) + 
-                        (iRadarScore * iRadarWeight) + 
+                        (iSensorScore * iRadarWeight) + 
                         (iOmniScore * iOmniWeight)
     
     -- Clamp to 0-100 range
@@ -405,6 +437,10 @@ end
 ---Get the intel confidence level category (HIGH, MEDIUM, LOW)
 ---@param iConfidence number Intel confidence score (0-100)
 ---@return number Intel level (refiIntelHigh, refiIntelMedium, or refiIntelLow)
+-- @intent Classifies numeric intel confidence into discrete enum refiIntelHigh (1, >=70), refiIntelMedium (2, >=40), or refiIntelLow (3, <40).
+-- @verify L2
+-- @param iConfidence : Scalar
+-- @ensures result == refiIntelHigh or result == refiIntelMedium or result == refiIntelLow
 function GetIntelConfidenceLevel(iConfidence)
     if iConfidence >= iHighConfidenceThreshold then
         return refiIntelHigh
@@ -433,6 +469,7 @@ end
 
 ---Refresh intel confidence for all land zones for a team
 ---@param iTeam number Team index
+-- @intent Recomputes and caches refiIntelConfidence and refiTimeLastIntelUpdate across all land zones for iTeam.
 function RefreshAllLandZoneIntelConfidence(iTeam)
     local sFunctionRef = 'RefreshAllLandZoneIntelConfidence'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
@@ -461,6 +498,7 @@ end
 
 ---Refresh intel confidence for all water zones for a team
 ---@param iTeam number Team index
+-- @intent Recomputes and caches refiIntelConfidence and refiTimeLastIntelUpdate across all water zones for iTeam.
 function RefreshAllWaterZoneIntelConfidence(iTeam)
     local sFunctionRef = 'RefreshAllWaterZoneIntelConfidence'
 
@@ -486,12 +524,13 @@ end
 ---@param iTeam number Team index
 ---@param iMaxAge number Maximum age in seconds before recalculating
 ---@return number Intel confidence score (0-100)
+-- @intent Returns cached zone intel confidence for tLZOrWZTeamData, recalculating and re-stamping whenever uninitialized, invalidated (nil timestamp), or older than iMaxAge (default 1s).
 function GetZoneIntelConfidence(tLZOrWZTeamData, iTeam, iMaxAge)
     local iCurrentTime = GetGameTimeSeconds()
-    local iLastUpdate = tLZOrWZTeamData[refiTimeLastIntelUpdate] or 0
+    local iLastUpdate = tLZOrWZTeamData[refiTimeLastIntelUpdate]
 
-    if iCurrentTime - iLastUpdate > (iMaxAge or 1) then
-        -- Recalculate if stale
+    if not(iLastUpdate) or iCurrentTime - iLastUpdate > (iMaxAge or 1) then
+        -- Recalculate if uninitialized, invalidated, or stale
         local iConfidence = CalculateIntelConfidence(tLZOrWZTeamData, iTeam)
         tLZOrWZTeamData[refiIntelConfidence] = iConfidence
         tLZOrWZTeamData[refiTimeLastIntelUpdate] = iCurrentTime
@@ -509,6 +548,7 @@ end
 ---@param iTeam number Team index
 ---@param iMaxZones number Maximum number of zones to return
 ---@return table Array of {iPlateau, iLandZone, iUrgency} for zones needing scouts
+-- @intent Finds up to iMaxZones (default 5) deduplicated low-intel land zones adjacent to friendly combat armies (>100 threat), deterministically sorted by descending urgency.
 function GetZonesNeedingArmyScouting(iTeam, iMaxZones)
     local sFunctionRef = 'GetZonesNeedingArmyScouting'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
@@ -529,7 +569,8 @@ function GetZonesNeedingArmyScouting(iTeam, iMaxZones)
         end
     end
 
-    -- Check adjacent zones of army positions for low intel
+    -- Check adjacent zones of army positions for low intel (deduplicated across neighboring armies)
+    local tbCheckedAdjZones = {}
     for sZoneKey, tZoneRef in tiZonesWithArmies do
         local iPlateau = tZoneRef[1]
         local iLandZone = tZoneRef[2]
@@ -538,24 +579,28 @@ function GetZonesNeedingArmyScouting(iTeam, iMaxZones)
         -- Check adjacent zones
         if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
             for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
-                local tAdjLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ]
-                local tAdjLZTeamData = tAdjLZData[M28Map.subrefLZTeamData][iTeam]
+                local sAdjKey = iPlateau..'-'..iAdjLZ
+                if not(tbCheckedAdjZones[sAdjKey]) then
+                    tbCheckedAdjZones[sAdjKey] = true
+                    local tAdjLZData = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ]
+                    local tAdjLZTeamData = tAdjLZData and tAdjLZData[M28Map.subrefLZTeamData] and tAdjLZData[M28Map.subrefLZTeamData][iTeam]
 
-                if tAdjLZTeamData then
-                    local iConfidence = GetZoneIntelConfidence(tAdjLZTeamData, iTeam, 2)
+                    if tAdjLZTeamData then
+                        local iConfidence = GetZoneIntelConfidence(tAdjLZTeamData, iTeam, 2)
 
-                    -- Priority boost for zones adjacent to armies with low intel
-                    if iConfidence < iMediumConfidenceThreshold then
-                        local iUrgency = (iMediumConfidenceThreshold - iConfidence) + iArmyProximityScoutBoost
+                        -- Priority boost for zones adjacent to armies with low intel
+                        if iConfidence < iMediumConfidenceThreshold then
+                            local iUrgency = (iMediumConfidenceThreshold - iConfidence) + iArmyProximityScoutBoost
 
-                        -- Extra urgency if enemy was previously seen here
-                        if (tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) > 0 then
-                            iUrgency = iUrgency + 30
-                        end
+                            -- Extra urgency if enemy was previously seen here
+                            if (tAdjLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) > 0 then
+                                iUrgency = iUrgency + 30
+                            end
 
-                        table.insert(tUrgentZones, {iPlateau, iAdjLZ, iUrgency})
-                        if bDebugMessages == true then
-                            LOG(sFunctionRef..': Zone P'..iPlateau..'Z'..iAdjLZ..' needs scouting, urgency='..iUrgency)
+                            table.insert(tUrgentZones, {iPlateau, iAdjLZ, iUrgency})
+                            if bDebugMessages == true then
+                                LOG(sFunctionRef..': Zone P'..iPlateau..'Z'..iAdjLZ..' needs scouting, urgency='..iUrgency)
+                            end
                         end
                     end
                 end
@@ -606,14 +651,17 @@ end
 ---@param iTeam number Team index
 ---@param iUrgency number Urgency level (higher = more urgent)
 ---@param bUseExistingScoutsOnly boolean Optional; route scouts without requesting additional production
+-- @intent Inserts or refreshes a priority air-scouting request for (iPlateau, iLandOrWaterZone) on iTeam, keeping the maximum urgency and clearing bUseExistingScoutsOnly if any caller allows new scout production.
 function RequestPriorityScoutingForZone(iPlateau, iLandOrWaterZone, iTeam, iUrgency, bUseExistingScoutsOnly)
     iUrgency = iUrgency or 50
     local sFunctionRef = 'RequestPriorityScoutingForZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
 
     -- Store in team data for air scouts to pick up
-    if not(M28Team.tTeamData[iTeam][M28Team.reftPriorityScoutZones]) then
-        M28Team.tTeamData[iTeam][M28Team.reftPriorityScoutZones] = {}
+    local tTeam = M28Team.tTeamData[iTeam]
+    if not(tTeam) then return end
+    if not(tTeam[M28Team.reftPriorityScoutZones]) then
+        tTeam[M28Team.reftPriorityScoutZones] = {}
     end
 
     local tZoneRequest = {
@@ -626,7 +674,7 @@ function RequestPriorityScoutingForZone(iPlateau, iLandOrWaterZone, iTeam, iUrge
 
     -- Check if already in list
     local bAlreadyRequested = false
-    for iEntry, tExisting in M28Team.tTeamData[iTeam][M28Team.reftPriorityScoutZones] do
+    for iEntry, tExisting in tTeam[M28Team.reftPriorityScoutZones] do
         if tExisting.iPlateau == iPlateau and tExisting.iZone == iLandOrWaterZone then
             tExisting.iUrgency = math.max(iUrgency, tExisting.iUrgency)
             tExisting.iTimeRequested = GetGameTimeSeconds()
@@ -637,7 +685,7 @@ function RequestPriorityScoutingForZone(iPlateau, iLandOrWaterZone, iTeam, iUrge
     end
 
     if not(bAlreadyRequested) then
-        table.insert(M28Team.tTeamData[iTeam][M28Team.reftPriorityScoutZones], tZoneRequest)
+        table.insert(tTeam[M28Team.reftPriorityScoutZones], tZoneRequest)
         if bDebugMessages == true then
             LOG(sFunctionRef..': Added priority scout request for P'..iPlateau..'Z'..iLandOrWaterZone..' with urgency='..iUrgency)
         end
@@ -648,26 +696,36 @@ end
 ---Get and clear priority scout zone requests for air scout assignment
 ---@param iTeam number Team index
 ---@return table Array of zone requests sorted by urgency
+-- @intent Prunes stale (>=30s) or recently visually scouted (<=10s) priority scout requests for iTeam with nil-safe zone lookup, stores the cleaned list back, and returns it sorted by descending urgency.
 function GetPriorityScoutZoneRequests(iTeam)
     local sFunctionRef = 'GetPriorityScoutZoneRequests'
 
-    local tRequests = M28Team.tTeamData[iTeam][M28Team.reftPriorityScoutZones] or {}
+    local tTeam = M28Team.tTeamData[iTeam]
+    if not(tTeam) then return {} end
+    local tRequests = tTeam[M28Team.reftPriorityScoutZones] or {}
     local iCurrentTime = GetGameTimeSeconds()
 
     -- Remove stale requests (older than 30 seconds)
     local tValidRequests = {}
     for iEntry, tRequest in tRequests do
         local tZoneData, tZoneTeamData
-        if tRequest.iPlateau > 0 then
-            tZoneData = M28Map.tAllPlateaus[tRequest.iPlateau][M28Map.subrefPlateauLandZones][tRequest.iZone]
-            tZoneTeamData = tZoneData[M28Map.subrefLZTeamData][iTeam]
+        if tRequest.iPlateau and tRequest.iPlateau > 0 then
+            local tPlateau = M28Map.tAllPlateaus and M28Map.tAllPlateaus[tRequest.iPlateau]
+            local tLandZones = tPlateau and tPlateau[M28Map.subrefPlateauLandZones]
+            tZoneData = tLandZones and tLandZones[tRequest.iZone]
+            tZoneTeamData = tZoneData and tZoneData[M28Map.subrefLZTeamData] and tZoneData[M28Map.subrefLZTeamData][iTeam]
         else
-            tZoneData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[tRequest.iZone]][M28Map.subrefPondWaterZones][tRequest.iZone]
-            tZoneTeamData = tZoneData[M28Map.subrefWZTeamData][iTeam]
+            local iPond = M28Map.tiPondByWaterZone and M28Map.tiPondByWaterZone[tRequest.iZone]
+            local tPond = iPond and M28Map.tPondDetails and M28Map.tPondDetails[iPond]
+            local tWaterZones = tPond and tPond[M28Map.subrefPondWaterZones]
+            tZoneData = tWaterZones and tWaterZones[tRequest.iZone]
+            tZoneTeamData = tZoneData and tZoneData[M28Map.subrefWZTeamData] and tZoneData[M28Map.subrefWZTeamData][iTeam]
         end
-        local iLastVisual = tZoneTeamData[M28Map.refiTimeLastHadVisual] or -100
-        if iCurrentTime - tRequest.iTimeRequested < 30 and iCurrentTime - iLastVisual > 10 then
-            table.insert(tValidRequests, tRequest)
+        if tZoneTeamData then
+            local iLastVisual = tZoneTeamData[M28Map.refiTimeLastHadVisual] or -100
+            if iCurrentTime - tRequest.iTimeRequested < 30 and iCurrentTime - iLastVisual > 10 then
+                table.insert(tValidRequests, tRequest)
+            end
         end
     end
 
@@ -679,7 +737,7 @@ function GetPriorityScoutZoneRequests(iTeam)
     end)
 
     -- Store cleaned list back
-    M28Team.tTeamData[iTeam][M28Team.reftPriorityScoutZones] = tValidRequests
+    tTeam[M28Team.reftPriorityScoutZones] = tValidRequests
 
     return tValidRequests
 end
@@ -691,13 +749,19 @@ end
 ---Get decay factor based on threat type (mobile threats require more frequent scouting)
 ---@param iThreatType number Threat type (refiThreatTypeLand, refiThreatTypeAir, etc.)
 ---@return number Decay factor multiplier
+-- @intent Returns the threat-mobility visual decay multiplier in [0.5, 1.5] for iThreatType (1.5 air, 1.0 land/naval/sub/default, 0.8 experimental, 0.5 static).
+-- @verify L2
+-- @param iThreatType : Int
+-- @ensures result == iMobilityDecayFactorFast or result == iMobilityDecayFactorSlow or result == iMobilityDecayFactorExperimental or result == iMobilityDecayFactorStatic or result == 1.0
 function GetMobilityDecayFactor(iThreatType)
     if iThreatType == refiThreatTypeAir then
         return iMobilityDecayFactorFast
-    elseif iThreatType == refiThreatTypeNaval then
+    elseif iThreatType == refiThreatTypeNaval or iThreatType == refiThreatTypeNavalSubmersible then
         return iMobilityDecayFactorSlow
     elseif iThreatType == refiThreatTypeExperimental then
         return iMobilityDecayFactorExperimental
+    elseif iThreatType == refiThreatTypeStatic then
+        return iMobilityDecayFactorStatic
     elseif iThreatType == refiThreatTypeLand then
         return iMobilityDecayFactorSlow
     else
@@ -709,6 +773,7 @@ end
 ---@param iTimeSinceVisual number Seconds since zone was last visually scouted
 ---@param iThreatType number Threat type for mobility adjustment
 ---@return number Visual confidence score adjusted for mobility (0-100)
+-- @intent Computes visual intel confidence after scaling iTimeSinceVisual by GetMobilityDecayFactor(iThreatType).
 function GetMobilityAdjustedVisualConfidence(iTimeSinceVisual, iThreatType)
     local iDecayFactor = GetMobilityDecayFactor(iThreatType)
     local iAdjustedTime = iTimeSinceVisual * iDecayFactor
@@ -723,6 +788,7 @@ end
 ---@param tLZOrWZTeamData table Zone team data
 ---@param iThreatType number Threat type constant (e.g., refiThreatTypeLand)
 ---@param iThreatValue number Current known threat value
+-- @intent Records iThreatValue (default 0) into the threat-type-specific field of tLZOrWZTeamData and stamps refiTimeLastThreatUpdate.
 function UpdateThreatTypeTracking(tLZOrWZTeamData, iThreatType, iThreatValue)
     local iCurrentTime = GetGameTimeSeconds()
 
@@ -753,6 +819,7 @@ end
 ---@param iTeam number Team index
 ---@param iThreatType number Threat type to check
 ---@return number Intel confidence adjusted for that threat type's mobility
+-- @intent Policy P18-A4: computes threat-type-specific zone intel confidence using mobility-adjusted visual recency, sonar exclusively for refiThreatTypeNavalSubmersible (radar for surface/air), and omni floor.
 function GetThreatTypeIntelConfidence(tLZOrWZTeamData, iTeam, iThreatType)
     local iCurrentTime = GetGameTimeSeconds()
     local iTimeLastVisual = tLZOrWZTeamData[M28Map.refiTimeLastHadVisual]
@@ -761,12 +828,17 @@ function GetThreatTypeIntelConfidence(tLZOrWZTeamData, iTeam, iThreatType)
     -- Get mobility-adjusted visual score
     local iVisualScore = GetMobilityAdjustedVisualConfidence(iTimeSinceVisual, iThreatType)
 
-    -- Radar and omni remain the same
-    local iRadarScore = GetCoverageConfidence(tLZOrWZTeamData[M28Map.refiRadarCoverage])
+    -- Submersibles require sonar (or omni/visual); surface/air threats use radar (P18-A4).
+    local iSensorScore
+    if iThreatType == refiThreatTypeNavalSubmersible then
+        iSensorScore = GetCoverageConfidence(tLZOrWZTeamData[M28Map.refiSonarCoverage])
+    else
+        iSensorScore = GetCoverageConfidence(tLZOrWZTeamData[M28Map.refiRadarCoverage])
+    end
     local iOmniScore = GetCoverageConfidence(tLZOrWZTeamData[M28Map.refiOmniCoverage])
 
     local iConfidence = (iVisualScore * iVisualWeight) +
-                        (iRadarScore * iRadarWeight) +
+                        (iSensorScore * iRadarWeight) +
                         (iOmniScore * iOmniWeight)
 
     return math.max(iOmniScore, math.min(100, iConfidence))
@@ -782,6 +854,7 @@ end
 ---@param iActualThreat number Actual threat just discovered
 ---@param iPreviousKnownThreat number What we thought the threat was
 ---@return boolean True if this constitutes an intel surprise
+-- @intent Flags refbIntelSurpriseDetected when newly observed threat jumps by >= 500 despite >= 60 zone intel confidence, clearing expired surprise flags after iSurpriseRecencySeconds (10s); returns true iff a surprise triggered.
 function DetectIntelSurprise(tLZOrWZTeamData, iTeam, iActualThreat, iPreviousKnownThreat)
     local sFunctionRef = 'DetectIntelSurprise'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
@@ -816,6 +889,7 @@ end
 ---Check if zone recently had an intel surprise
 ---@param tLZOrWZTeamData table Zone team data
 ---@return boolean True if zone had recent intel surprise
+-- @intent Returns true iff tLZOrWZTeamData recorded an intel surprise within the last iSurpriseRecencySeconds (10s).
 function HadRecentIntelSurprise(tLZOrWZTeamData)
     return tLZOrWZTeamData[refbIntelSurpriseDetected] == true
         and GetGameTimeSeconds() - (tLZOrWZTeamData[refiTimeLastIntelSurprise] or -100) <= iSurpriseRecencySeconds
@@ -843,6 +917,7 @@ iBattleConcludedRecencySeconds = 30       -- How long battle concluded status la
 ---Update peak enemy threat tracking for a zone
 ---@param tLZOrWZTeamData table Zone team data
 ---@param iCurrentEnemyThreat number Current enemy combat threat in zone
+-- @intent Maintains decaying peak enemy combat threat (10% decay per minute after 60s without a new peak) on tLZOrWZTeamData.
 function UpdatePeakThreatTracking(tLZOrWZTeamData, iCurrentEnemyThreat)
     local iCurrentTime = GetGameTimeSeconds()
     local iPeakThreat = tLZOrWZTeamData[refiPeakEnemyThreat] or 0
@@ -864,19 +939,22 @@ end
 ---@param tLZOrWZTeamData table Zone team data
 ---@param iCurrentEnemyThreat number Current enemy combat threat in zone
 ---@return boolean True if battle has concluded (enemy threat dropped significantly)
+-- @intent Policies P18-A2 & P18-A4: detects battle conclusion when sensor/visual-covered (including sonar >= 50 on water) enemy threat drops to <= 25% of a >= 500 peak, stamping refiTimeBattleConcluded once and immediately resetting refiPeakEnemyThreat to iCurrentEnemyThreat; returns true on transition.
 function DetectBattleConcluded(tLZOrWZTeamData, iCurrentEnemyThreat)
     local sFunctionRef = 'DetectBattleConcluded'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
 
     local iCurrentTime = GetGameTimeSeconds()
+
+    -- Update peak tracking (applying decay before comparing)
+    UpdatePeakThreatTracking(tLZOrWZTeamData, iCurrentEnemyThreat)
     local iPeakThreat = tLZOrWZTeamData[refiPeakEnemyThreat] or 0
 
-    -- Update peak tracking
-    UpdatePeakThreatTracking(tLZOrWZTeamData, iCurrentEnemyThreat)
-
     -- Losing contacts is not evidence that the opposing army was destroyed.
+    -- Water zones also count sonar coverage >= 50 (P18-A4).
     local iLastVisual = tLZOrWZTeamData[M28Map.refiTimeLastHadVisual] or -100
     local bCovered = (tLZOrWZTeamData[M28Map.refiRadarCoverage] or 0) >= 50
+        or (tLZOrWZTeamData[M28Map.refiSonarCoverage] or 0) >= 50
         or (tLZOrWZTeamData[M28Map.refiOmniCoverage] or 0) >= 50
         or iCurrentTime - iLastVisual <= 5
     if not(bCovered) then
@@ -886,9 +964,11 @@ function DetectBattleConcluded(tLZOrWZTeamData, iCurrentEnemyThreat)
     if iPeakThreat > 0 and iPeakThreat >= iBattleConcludedMinPeakThreat then
         local iThreatRatio = iCurrentEnemyThreat / iPeakThreat
         if iThreatRatio <= iBattleConcludedThreatDropPercent then
-            -- Battle concluded - enemy threat dropped to 25% or less of peak
+            -- Battle concluded - stamp once and reset peak immediately (P18-A2)
             tLZOrWZTeamData[refbBattleConcluded] = true
             tLZOrWZTeamData[refiTimeBattleConcluded] = iCurrentTime
+            tLZOrWZTeamData[refiPeakEnemyThreat] = iCurrentEnemyThreat
+            tLZOrWZTeamData[refiTimePeakThreat] = iCurrentTime
 
             if bDebugMessages == true then
                 LOG(sFunctionRef..': BATTLE CONCLUDED! Peak threat='..iPeakThreat..
@@ -898,8 +978,11 @@ function DetectBattleConcluded(tLZOrWZTeamData, iCurrentEnemyThreat)
         end
     end
 
-    -- Clear battle concluded flag if threat has risen again
-    if iCurrentEnemyThreat > iPeakThreat * 0.5 then
+    -- Clear battle concluded flag once recency expires or a substantial new threat rises
+    local iTimeConcluded = tLZOrWZTeamData[refiTimeBattleConcluded] or -100
+    if iCurrentTime - iTimeConcluded > iBattleConcludedRecencySeconds
+            or iCurrentEnemyThreat >= iBattleConcludedMinPeakThreat * 0.5
+            or (iPeakThreat >= iBattleConcludedMinPeakThreat and iCurrentEnemyThreat > iPeakThreat * 0.5) then
         tLZOrWZTeamData[refbBattleConcluded] = false
     end
 
@@ -909,6 +992,7 @@ end
 ---Check if zone recently had a battle conclude
 ---@param tLZOrWZTeamData table Zone team data
 ---@return boolean True if battle concluded recently
+-- @intent Returns true iff refbBattleConcluded is set on tLZOrWZTeamData and within iBattleConcludedRecencySeconds (30s) of refiTimeBattleConcluded.
 function HasRecentBattleConcluded(tLZOrWZTeamData)
     local iCurrentTime = GetGameTimeSeconds()
     local iTimeConcluded = tLZOrWZTeamData[refiTimeBattleConcluded] or 0
@@ -934,6 +1018,7 @@ end
 ---@param iTeam number Team index
 ---@param iMaxZones number Maximum number of zones to return
 ---@return table Array of {iPond, iWaterZone, iUrgency} for zones needing scouts
+-- @intent Finds up to iMaxZones (default 5) deduplicated low-intel water zones adjacent to friendly naval forces (>50 combat threat), deterministically sorted by descending urgency.
 function GetWaterZonesNeedingNavyScouting(iTeam, iMaxZones)
     local sFunctionRef = 'GetWaterZonesNeedingNavyScouting'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
@@ -953,7 +1038,8 @@ function GetWaterZonesNeedingNavyScouting(iTeam, iMaxZones)
         end
     end
 
-    -- Check adjacent water zones for low intel
+    -- Check adjacent water zones for low intel (deduplicated across neighboring naval zones)
+    local tbCheckedAdjWZ = {}
     for sZoneKey, tZoneRef in tiZonesWithNavy do
         local iPond = tZoneRef[1]
         local iWaterZone = tZoneRef[2]
@@ -962,24 +1048,28 @@ function GetWaterZonesNeedingNavyScouting(iTeam, iMaxZones)
         -- Check adjacent water zones
         if tWZData and ((tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
             for _, iAdjWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
-                local tAdjWZData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWZ]
-                if tAdjWZData then
-                    local tAdjWZTeamData = tAdjWZData[M28Map.subrefWZTeamData][iTeam]
+                local sAdjKey = iPond..'-'..iAdjWZ
+                if not(tbCheckedAdjWZ[sAdjKey]) then
+                    tbCheckedAdjWZ[sAdjKey] = true
+                    local tAdjWZData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWZ]
+                    if tAdjWZData then
+                        local tAdjWZTeamData = tAdjWZData[M28Map.subrefWZTeamData] and tAdjWZData[M28Map.subrefWZTeamData][iTeam]
 
-                    if tAdjWZTeamData then
-                        local iConfidence = GetZoneIntelConfidence(tAdjWZTeamData, iTeam, 2)
+                        if tAdjWZTeamData then
+                            local iConfidence = GetZoneIntelConfidence(tAdjWZTeamData, iTeam, 2)
 
-                        if iConfidence < iMediumConfidenceThreshold then
-                            local iUrgency = (iMediumConfidenceThreshold - iConfidence) + iArmyProximityScoutBoost
+                            if iConfidence < iMediumConfidenceThreshold then
+                                local iUrgency = (iMediumConfidenceThreshold - iConfidence) + iArmyProximityScoutBoost
 
-                            -- Extra urgency if enemy was previously seen here
-                            if (tAdjWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) > 0 then
-                                iUrgency = iUrgency + 30
-                            end
+                                -- Extra urgency if enemy was previously seen here
+                                if (tAdjWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) > 0 then
+                                    iUrgency = iUrgency + 30
+                                end
 
-                            table.insert(tUrgentZones, {iPond, iAdjWZ, iUrgency})
-                            if bDebugMessages == true then
-                                LOG(sFunctionRef..': Water zone Pond'..iPond..'WZ'..iAdjWZ..' needs scouting, urgency='..iUrgency)
+                                table.insert(tUrgentZones, {iPond, iAdjWZ, iUrgency})
+                                if bDebugMessages == true then
+                                    LOG(sFunctionRef..': Water zone Pond'..iPond..'WZ'..iAdjWZ..' needs scouting, urgency='..iUrgency)
+                                end
                             end
                         end
                     end
@@ -1009,6 +1099,7 @@ end
 ---@param iWaterZone number Water zone number
 ---@param iTeam number Team index
 ---@param iUrgency number Urgency level
+-- @intent Convenience wrapper forwarding a water-zone priority scout request to RequestPriorityScoutingForZone with plateau 0.
 function RequestPriorityNavalScouting(iPond, iWaterZone, iTeam, iUrgency)
     -- Use plateau 0 to indicate water zone in the priority scout system
     RequestPriorityScoutingForZone(0, iWaterZone, iTeam, iUrgency)
@@ -1031,6 +1122,7 @@ iPriorityZoneScoutWeight = 2        -- Priority zones count as this many regular
 ---@return number Count of priority scout zones
 ---@return number Count of low intel land zones
 ---@return number Count of low intel water zones
+-- @intent Tallies active priority scout requests (excluding existing-scouts-only) and low-intel contested land/water zones for iTeam; returns (iWeightedTotal, iPriorityZoneCount, iLowIntelLandZones, iLowIntelWaterZones), all >= 0.
 function GetZonesNeedingScoutingCount(iTeam)
     local sFunctionRef = 'GetZonesNeedingScoutingCount'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
@@ -1098,6 +1190,10 @@ end
 ---@param iTeam number Team index
 ---@param iGameEnderCount number Number of game enders (nukes, etc) that need extra scouting
 ---@return number Desired number of air scouts
+-- @intent Computes desired air scout count for iTeam from weighted zones needing scouting plus iGameEnderCount, clamped to [iMinAirScouts (2), iMaxAirScouts (12)].
+-- @verify L2
+-- @ensures result >= iMinAirScouts
+-- @ensures iMinAirScouts <= iMaxAirScouts => result <= iMaxAirScouts
 function GetDesiredAirScoutCount(iTeam, iGameEnderCount)
     local sFunctionRef = 'GetDesiredAirScoutCount'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelIntel, sFunctionRef)
@@ -1129,6 +1225,7 @@ end
 ---Get a summary of intel confidence across all zones for debugging
 ---@param iTeam number Team index
 ---@return string Summary string for logging
+-- @intent Builds a multi-line debug summary of HIGH/MEDIUM/LOW intel land/water zone counts and priority scout request count for iTeam.
 function GetIntelConfidenceSummary(iTeam)
     local sFunctionRef = 'GetIntelConfidenceSummary'
     local sOutput = 'Intel Confidence Summary for Team '..iTeam..':\n'
@@ -1203,6 +1300,7 @@ end
 ---@param iZone number Zone number
 ---@param iTeam number Team index
 ---@param bIsWaterZone boolean True if water zone
+-- @intent Logs detailed intel confidence, last visual age, radar/sonar/omni percentages and ogrid values, and surprise state for a specific land or water zone.
 function LogZoneIntelDetails(iPlateau, iZone, iTeam, bIsWaterZone)
     local sFunctionRef = 'LogZoneIntelDetails'
 
@@ -1223,7 +1321,11 @@ function LogZoneIntelDetails(iPlateau, iZone, iTeam, bIsWaterZone)
         local iCurrentTime = GetGameTimeSeconds()
         local iTimeLastVisual = tZoneTeamData[M28Map.refiTimeLastHadVisual] or 0
         local iRadar = tZoneTeamData[M28Map.refiRadarCoverage] or 0
+        local iSonar = tZoneTeamData[M28Map.refiSonarCoverage] or 0
         local iOmni = tZoneTeamData[M28Map.refiOmniCoverage] or 0
+        local iRadarPct = math.floor(GetCoverageConfidence(iRadar))
+        local iSonarPct = math.floor(GetCoverageConfidence(iSonar))
+        local iOmniPct = math.floor(GetCoverageConfidence(iOmni))
         local iConfidence = GetZoneIntelConfidence(tZoneTeamData, iTeam, 1)
         local iLevel = GetIntelConfidenceLevel(iConfidence)
         local sLevel = (iLevel == refiIntelHigh and 'HIGH') or (iLevel == refiIntelMedium and 'MEDIUM') or 'LOW'
@@ -1231,7 +1333,9 @@ function LogZoneIntelDetails(iPlateau, iZone, iTeam, bIsWaterZone)
         LOG(sFunctionRef..': '..(bIsWaterZone and 'Pond' or 'P')..iPlateau..'Z'..iZone..
             ' | Confidence='..math.floor(iConfidence)..' ('..sLevel..')' ..
             ' | LastVisual='..(iCurrentTime - iTimeLastVisual)..'s ago' ..
-            ' | Radar='..iRadar..'% | Omni='..iOmni..'%' ..
+            ' | Radar='..iRadarPct..'% ('..math.floor(iRadar)..'og)' ..
+            (bIsWaterZone and (' | Sonar='..iSonarPct..'% ('..math.floor(iSonar)..'og)') or '') ..
+            ' | Omni='..iOmniPct..'% ('..math.floor(iOmni)..'og)' ..
             ' | Surprise='..(HadRecentIntelSurprise(tZoneTeamData) and 'YES' or 'no'))
     else
         LOG(sFunctionRef..': Zone '..(bIsWaterZone and 'Pond' or 'P')..iPlateau..'Z'..iZone..' not found')
@@ -1240,6 +1344,7 @@ end
 
 ---Log comprehensive intel state for all zones of a team (debugging)
 ---@param iTeam number Team index
+-- @intent Dumps a full diagnostic intel report for iTeam (summary, all low-intel land/water zones, and active priority scout requests) to the log.
 function LogFullIntelState(iTeam)
     local sFunctionRef = 'LogFullIntelState'
     LOG('========================================')

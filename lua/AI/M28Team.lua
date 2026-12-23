@@ -24,6 +24,7 @@ local M28Navy = import('/mods/M28AI/lua/AI/M28Navy.lua')
 local M28ACU = import('/mods/M28AI/lua/AI/M28ACU.lua')
 
 _m28Cat = false
+-- @intent Lazily build and return the cached category-expression table for M28Team once M28UnitInfo reference categories are ready, storing it in module global _m28Cat once finalized; returns nil if global categories is unavailable.
 function _m28InitCat()
     if not(categories) then return nil end
     local t = {
@@ -468,6 +469,10 @@ tEnemyBigThreatCategories = { [reftEnemyLandExperimentals] = M28UnitInfo.refCate
 
 
 
+-- @intent Allocate a new land subteam entry on (iPlateau, iIsland) for tM28BrainsInSubteam, initialize its threat totals, blueprint blacklist, and per-type/faction/tech factory count matrix, bind each brain's M28LandSubteam, and fork M28Land.LandSubteamOverseer.
+-- @verify L2
+-- @param iPlateau : Int?
+-- @param iIsland : Int?
 function CreateNewLandSubteam(iPlateau, iIsland, tM28BrainsInSubteam)
     local sFunctionRef = 'CreateNewLandSubteam'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -510,6 +515,7 @@ end
 
 
 
+-- @intent Create a new air subteam seeded by aiBrain, greedily group unassigned allied M28 brains whose start positions fall within distance/angle thresholds toward the primary enemy base, and synchronously invoke M28Air.AirSubteamInitialisation.
 function CreateNewAirSubteam(aiBrain)
     local sFunctionRef = 'CreateNewAirSubteam'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -573,10 +579,16 @@ function CreateNewAirSubteam(aiBrain)
     M28Air.AirSubteamInitialisation(aiBrain.M28Team, aiBrain.M28AirSubteam) --Dont fork thread
 end
 
+-- @intent Return truthy if sUpgradeBlueprint is non-nil and matches a T2+ HQ factory category (refCategoryAllHQFactories - TECH1), or falsy/nil otherwise.
+-- @verify L2
+-- @param sUpgradeBlueprint : String?
 function IsFactoryHQUpgradeBlueprint(sUpgradeBlueprint)
     return sUpgradeBlueprint and EntityCategoryContains((_m28Cat and _m28Cat[1] or _m28InitCat and _m28InitCat()[1] or (M28UnitInfo.refCategoryAllHQFactories - categories.TECH1)), sUpgradeBlueprint)
 end
 
+-- @intent Map a T2+ HQ upgrade blueprint ID to its brain ownership key (refoLand/Air/NavalHQUpgradeOwner) and HQ category constant, or return (nil, nil) if unrecognized.
+-- @verify L2
+-- @param sUpgradeBlueprint : String?
 local function GetHQUpgradeOwnerRefAndCategory(sUpgradeBlueprint)
     if EntityCategoryContains((_m28Cat and _m28Cat[2] or _m28InitCat and _m28InitCat()[2] or (M28UnitInfo.refCategoryLandHQ - categories.TECH1)), sUpgradeBlueprint) then
         return refoLandHQUpgradeOwner, M28UnitInfo.refCategoryLandHQ
@@ -588,6 +600,7 @@ local function GetHQUpgradeOwnerRefAndCategory(sUpgradeBlueprint)
     return nil, nil
 end
 
+-- @intent Return true iff oFactory is a valid factory owned by aiBrain that currently holds a pending HQ upgrade blueprint, a queued HQ upgrade order, or is in Upgrading/BeingUpgraded state.
 local function IsFactoryHQUpgradeOwnerActive(aiBrain, oFactory)
     if not(M28UnitInfo.IsUnitValid(oFactory)) or oFactory:GetAIBrain() ~= aiBrain then
         return false
@@ -605,6 +618,9 @@ local function IsFactoryHQUpgradeOwnerActive(aiBrain, oFactory)
     return oFactory:IsUnitState('Upgrading') or oFactory:IsUnitState('BeingUpgraded')
 end
 
+-- @intent Return true iff aiBrain already owns at least one completed HQ of iHQCategory at or above the tech level of sUpgradeBlueprint (T2+ for a T2 target, T3 for a T3 target).
+-- @verify L2
+-- @param sUpgradeBlueprint : String
 local function DoesBrainAlreadyHaveHQForTarget(aiBrain, iHQCategory, sUpgradeBlueprint)
     local iTargetTech = M28UnitInfo.GetBlueprintTechLevel(sUpgradeBlueprint)
     local iCompletedHQCategory = iHQCategory * categories.TECH3
@@ -614,6 +630,10 @@ local function DoesBrainAlreadyHaveHQForTarget(aiBrain, iHQCategory, sUpgradeBlu
     return aiBrain:GetCurrentUnits(iCompletedHQCategory) > 0
 end
 
+-- @intent Arbitrate per-brain single-owner claims for T2/T3 HQ upgrades on a factory layer: allow non-HQ upgrades immediately, reject duplicate completed HQs, active rival owners, or unready air-catchup claims, and record aiBrain[sOwnerRef] = oFactory on success; returns boolean claimed.
+-- @verify L2
+-- @param sUpgradeBlueprint : String?
+-- @param sReasonRef : String?
 function TryClaimFactoryHQUpgrade(aiBrain, oFactory, sUpgradeBlueprint, sReasonRef)
     if not(IsFactoryHQUpgradeBlueprint(sUpgradeBlueprint)) then
         return true
@@ -648,6 +668,9 @@ function TryClaimFactoryHQUpgrade(aiBrain, oFactory, sUpgradeBlueprint, sReasonR
     return true
 end
 
+-- @intent Clear whichever per-brain HQ upgrade owner slot (Land, Air, or Naval) currently points to oFactory and return true if a claim was released or false if oFactory held none.
+-- @verify L2
+-- @param sReasonRef : String?
 function ReleaseFactoryHQUpgrade(aiBrain, oFactory, sReasonRef)
     local sOwnerRef
     if aiBrain[refoLandHQUpgradeOwner] == oFactory then
@@ -668,6 +691,11 @@ function ReleaseFactoryHQUpgrade(aiBrain, oFactory, sReasonRef)
     return true
 end
 
+-- @intent Add or remove oUnitDoingUpgrade across team-level upgrade lists (HQs, Mexes, ACUs, Other) and its zone's subreftoActiveUpgrades/subrefiActiveMexUpgrades; records per-cycle resource drain on start, releases HQ ownership and stamps refiTimeLastHQUpgradeCompleted on non-cancelled completion, clears assisting Upgrade engineers, and fires campaign OnKilled objective callbacks when applicable.
+-- @verify L2
+-- @param bUnitDeadOrCompletedUpgrade : Bool?
+-- @param sUnitUpgradingRef : String?
+-- @param bUpgradeCancelled : Bool?
 function UpdateUpgradeTrackingOfUnit(oUnitDoingUpgrade, bUnitDeadOrCompletedUpgrade, sUnitUpgradingRef, bUpgradeCancelled)
     --bUnitDeadOrCompletedUpgrade is true if  a structure has just died or completed building a structure, in which case the unit might not have been upgrading but want to check
     --bUpgradeCancelled uses the same removal path without recording HQ completion or firing campaign completion callbacks
@@ -855,6 +883,7 @@ function UpdateUpgradeTrackingOfUnit(oUnitDoingUpgrade, bUnitDeadOrCompletedUpgr
     end
 end
 
+-- @intent Instantiate and initialize a new tTeamData entry for aiBrain's alliance (respecting campaign enemy-set splits and QAI/Order exemptions), populate friendly/enemy brain lists, per-brain AIx cheat multipliers, ratings, air/land subteams, mixed human+M28 shared-army flags, and fork TeamInitialisation, TeamDeathChecker, and CheckForBrainsWithoutLandSubteam.
 function CreateNewTeam(aiBrain)
     --See also TeamInitialisation which sets up team variables for zones
     local sFunctionRef = 'CreateNewTeam'
@@ -1023,17 +1052,19 @@ function CreateNewTeam(aiBrain)
                         if oBrain.M28AI then
                             table.insert(tTeamData[iTotalTeamCount][subreftoFriendlyActiveM28Brains], oBrain)
                             tTeamData[iTotalTeamCount][subrefiActiveM28BrainCount] = tTeamData[iTotalTeamCount][subrefiActiveM28BrainCount] + 1
+                            bHaveM28BrainInTeam = true
                         end
                         if oBrain.CheatEnabled then
-                            tTeamData[iTotalTeamCount][refiHighestBrainResourceMultiplier] = math.max(tTeamData[iTotalTeamCount][refiHighestBrainResourceMultiplier], tonumber(ScenarioInfo.Options.CheatMult or 1.5))
-                            tTeamData[iTotalTeamCount][refiHighestBrainBuildMultiplier] = math.max(tTeamData[iTotalTeamCount][refiHighestBrainBuildMultiplier], tonumber(ScenarioInfo.Options.BuildMult or 1.5))
-                            oBrain[M28Economy.refiBrainResourceMultiplier] = (oBrain.CheatValue or tonumber(ScenarioInfo.Options.CheatMult or 1.5))
-                            oBrain[M28Economy.refiBrainBuildRateMultiplier] = (oBrain.CheatValue or tonumber(ScenarioInfo.Options.BuildMult or 1.5))
+                            local iResMult = (oBrain.CheatValue and oBrain.CheatValue > 0 and oBrain.CheatValue) or tonumber(ScenarioInfo.Options.CheatMult) or 1.5
+                            local iBuildMult = tonumber(ScenarioInfo.Options.BuildMult) or iResMult
+                            tTeamData[iTotalTeamCount][refiHighestBrainResourceMultiplier] = math.max(tTeamData[iTotalTeamCount][refiHighestBrainResourceMultiplier], iResMult)
+                            tTeamData[iTotalTeamCount][refiHighestBrainBuildMultiplier] = math.max(tTeamData[iTotalTeamCount][refiHighestBrainBuildMultiplier], iBuildMult)
+                            oBrain[M28Economy.refiBrainResourceMultiplier] = iResMult
+                            oBrain[M28Economy.refiBrainBuildRateMultiplier] = iBuildMult
                         else
                             oBrain[M28Economy.refiBrainResourceMultiplier] = 1
                             oBrain[M28Economy.refiBrainBuildRateMultiplier] = 1
                         end
-                        bHaveM28BrainInTeam = true
                         --Check if we have omni vision for the team
                         if M28Conditions.DoesBrainHaveOmniVision(oBrain) then
                             tTeamData[iTotalTeamCount][subrefbTeamHasOmniVision] = true
@@ -1056,7 +1087,7 @@ function CreateNewTeam(aiBrain)
                                 end
                             end
                         end
-                        LOG(sFunctionRef..': Recorded non-civilian brain '..oBrain.Nickname..' with chat personality '..(oBrain[import('/mods/M28AI/lua/AI/M28Chat.lua').refiAssignedPersonality] or 'nil')..' and index '..oBrain:GetArmyIndex()..' for team '..iTotalTeamCount..sAIxref..'; Land team='..(oBrain.M28LandSubteam or 'nil')..'; Air subteam='..(oBrain.M28AirSubteam or 'nil')..'; M28Easy='..tostring(oBrain.M28Easy or false)..'; M28AI='..tostring(oBrain.M28AI or false)..'; Unit prioritisation='..(ScenarioInfo.Options.M28PrioritiseBPs or 'nil')..'; rating (FAF only)='..(ScenarioInfo.Options.Ratings[aiBrain.Nickname] or 'nil')..'; oBrain.Rating='..(oBrain.Rating or 'nil')) --Dont know the land and air subteams yet
+                        LOG(sFunctionRef..': Recorded non-civilian brain '..oBrain.Nickname..' with chat personality '..(oBrain[import('/mods/M28AI/lua/AI/M28Chat.lua').refiAssignedPersonality] or 'nil')..' and index '..oBrain:GetArmyIndex()..' for team '..iTotalTeamCount..sAIxref..'; Land team='..(oBrain.M28LandSubteam or 'nil')..'; Air subteam='..(oBrain.M28AirSubteam or 'nil')..'; M28Easy='..tostring(oBrain.M28Easy or false)..'; M28AI='..tostring(oBrain.M28AI or false)..'; Unit prioritisation='..(ScenarioInfo.Options.M28PrioritiseBPs or 'nil')..'; rating (FAF only)='..((ScenarioInfo.Options.Ratings and ScenarioInfo.Options.Ratings[aiBrain.Nickname]) or 'nil')..'; oBrain.Rating='..(oBrain.Rating or 'nil')) --Dont know the land and air subteams yet
                     end
                 end
             end
@@ -1135,7 +1166,8 @@ function CreateNewTeam(aiBrain)
     ForkThread(CheckForBrainsWithoutLandSubteam, iTotalTeamCount, tbBrainsWithLandSubteam)
 
     --Record if we have a mix of human and AI on team with shared armies
-    if not(M28UnitInfo.bDontConsiderCombinedArmy) or (not(tonumber(ScenarioInfo.Options.M28CombinedArmy or 2) == 2) and not(ScenarioInfo.Options.M28CombinedArmy == 4)) then
+    local iCombinedArmySetting = tonumber(ScenarioInfo.Options.M28CombinedArmy or 2) or 2
+    if not(M28Orders.bDontConsiderCombinedArmy) or (not(iCombinedArmySetting == 2) and not(iCombinedArmySetting == 4)) then
         if M28Utilities.IsTableEmpty(tTeamData[iTotalTeamCount][subreftoFriendlyActiveM28Brains]) == false then
             local iHumanCount = 0
             local iPureAICount = 0
@@ -1162,6 +1194,10 @@ function CreateNewTeam(aiBrain)
 
 end
 
+-- @intent Wait until initial water-zone setup completes and assign a fallback land subteam (based on closest friendly Land/Air HQ or nearest non-water zone, defaulting to plateau 1 / island 1) to any active M28 brain on iTeam still lacking M28LandSubteam.
+-- @verify L2
+-- @param iTeam : Int
+-- @param bDontWait : Bool?
 function CheckForBrainsWithoutLandSubteam(iTeam, tbBrainsWithLandSubteam, bDontWait)
     local sFunctionRef = 'CheckForBrainsWithoutLandSubteam'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -1223,6 +1259,7 @@ function CheckForBrainsWithoutLandSubteam(iTeam, tbBrainsWithLandSubteam, bDontW
     end
 end
 
+-- @intent One-shot initialization sweep over ArmyBrains that counts non-civilian players into iPlayersAtGameStart and calls CreateNewTeam for every non-civilian brain without an assigned M28Team.
 function RecordAllPlayers()
 
     --Call via ForkThread from initialisation, so 1 tick after the first brain will have been created
@@ -1249,6 +1286,11 @@ end
     M28Utilities.ErrorHandler('To add code')
 end--]]
 
+-- @intent Prepend {iPlateau, iLandZone} onto oUnit's 8-entry recent-zone history ring and flag oUnit[refbUnitStuckAlternating] = true if at least 8 transitions span <= 3 unique zones and >= 30s have elapsed since the unit's last retreat.
+-- @verify L2
+-- @param iPlateau : Int
+-- @param iLandZone : Int
+-- @requires iPlateau >= 0 and iLandZone >= 0
 function UpdateUnitPreviousZones(oUnit, iPlateau, iLandZone)
     local sFunctionRef = 'UpdateUnitPreviousZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -1289,6 +1331,12 @@ function UpdateUnitPreviousZones(oUnit, iPlateau, iLandZone)
     end
 end
 
+-- @intent Register oUnit into land zone (iPlateau, iLandZone) for aiBrain's team (skipping duplicate assignments, recovering mismatched plateau/zone pairs, and handling campaign ally/enemy resolution); inserts into enemy air/ground lists (triggering T2 arti firebase checks) or allied unit/combat lists, updates stuck-alternating history, and registers allied TMD, falling back to water zone if plateau is 0.
+-- @verify L2
+-- @param iPlateau : Int
+-- @param iLandZone : Int
+-- @param bIsEnemyAirUnit : Bool?
+-- @requires iPlateau >= 0
 function AddUnitToLandZoneForBrain(aiBrain, oUnit, iPlateau, iLandZone, bIsEnemyAirUnit)
     --If unit already has a land zone assigned then remove this
     local sFunctionRef = 'AddUnitToLandZoneForBrain'
@@ -1417,6 +1465,11 @@ end
 
 --Use below if want to track where aiBrain (which should be an M28 brain) has assigned a unit every second - e.g. useful for naval units if trying to figure out what zone an enemy unit is in at a particular time point
 
+-- @intent Wait for water-zone initialization if needed and register oUnit into iWaterZone for aiBrain's team; tracks enemy subs and enemy/allied lists, preserves refiCurrentWZAssignmentValue across adjacent water zones and resets it to 0 only when the assigned WZ is non-adjacent (P9-A1), clears unstuck pond mass counters, updates previous-zone history, and registers allied TMD.
+-- @verify L2
+-- @param iWaterZone : Int
+-- @param bIsEnemyAirUnit : Bool?
+-- @requires iWaterZone >= 1
 function AddUnitToWaterZoneForBrain(aiBrain, oUnit, iWaterZone, bIsEnemyAirUnit)
     --If unit already has a land zone assigned then remove this
     local sFunctionRef = 'AddUnitToWaterZoneForBrain'
@@ -1477,12 +1530,8 @@ function AddUnitToWaterZoneForBrain(aiBrain, oUnit, iWaterZone, bIsEnemyAirUnit)
                 oUnit:SetCustomName((oUnit.UnitId or oUnit:GetBlueprint().BlueprintId)..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'P0Z'..(iWaterZone or 0))
             end
         elseif IsAlly(aiBrain:GetArmyIndex(), oUnit:GetAIBrain():GetArmyIndex()) then
-            oUnit[M28Navy.refiCurrentWZAssignmentValue] = 0 --dont want to retain orders in case it was from an adjacent zone
             table.insert(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits], oUnit)
             if M28Config.M28ShowUnitNames then oUnit:SetCustomName(oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'New WZ'..iWaterZone) end
-
-
-
 
             if oUnit[M28Navy.refiCurrentWZAssignmentValue] then
                 local iLastOrderZone = oUnit[M28Navy.refiCurrentAssignmentWaterZone]
@@ -1507,7 +1556,10 @@ function AddUnitToWaterZoneForBrain(aiBrain, oUnit, iWaterZone, bIsEnemyAirUnit)
                 oUnit[M28UnitInfo.refbUnitInStuckPondMass] = false
                 local iPond = M28Map.tiPondByWaterZone[iWaterZone]
                 local iUnitTech = M28UnitInfo.GetUnitTechLevel(oUnit)
-                tTeamData[aiBrain.M28Team][refiStuckMassByPondByTech][iPond][iUnitTech] = math.max(0, (tTeamData[aiBrain.M28Team][refiStuckMassByPondByTech][iPond][iUnitTech] or 0) - (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)))
+                local tStuckByPond = tTeamData[aiBrain.M28Team][refiStuckMassByPondByTech]
+                if iPond and tStuckByPond and tStuckByPond[iPond] then
+                    tStuckByPond[iPond][iUnitTech] = math.max(0, (tStuckByPond[iPond][iUnitTech] or 0) - (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)))
+                end
             end
             UpdateUnitPreviousZones(oUnit, 0, iWaterZone)
 
@@ -1519,6 +1571,11 @@ function AddUnitToWaterZoneForBrain(aiBrain, oUnit, iWaterZone, bIsEnemyAirUnit)
     end
 end
 
+-- @intent Refresh an enemy/neutral unit's cached last-known position and contact timestamp for aiBrain's team at most once per game second when visible (or forced via bDontCheckIfCanSeeUnit), and on first contact update enemy tech tracking and register enemy GroundAA units into reftoKnownGroundAA.
+-- @verify L2
+-- @param oUnit : Unit?
+-- @param bDontCheckIfCanSeeUnit : Bool?
+-- @param bInWaterZone : Bool?
 function UpdateUnitLastKnownPosition(aiBrain, oUnit, bDontCheckIfCanSeeUnit, bInWaterZone)
     if not(oUnit) or oUnit.Dead or oUnit.UnitId == nil or oUnit.GetAIBrain == nil then return end
     local iTeam = aiBrain.M28Team
@@ -1565,6 +1622,7 @@ function UpdateUnitLastKnownPosition(aiBrain, oUnit, bDontCheckIfCanSeeUnit, bIn
     -- Friendly units in the same zone cannot reveal where an unseen enemy moved.
 end
 
+-- @intent Coroutine that waits (up to 120s game time) for initial team, land-zone, and water-zone setup to finish, then delegates oUnit to ConsiderAssigningUnitToZoneForBrain if still valid.
 function DelayedUnitAssignmentForTeamSetup(aiBrain, oUnit)
     while not(M28Map.bFirstM28TeamHasBeenInitialised) or not(M28Map.bMapLandSetupComplete) or not(M28Map.bWaterZoneInitialCreation) do
         WaitTicks(1)
@@ -1579,6 +1637,7 @@ function DelayedUnitAssignmentForTeamSetup(aiBrain, oUnit)
     end
 end
 
+-- @intent Entry point from intel/combat events for an active non-defeated M28 brain: defers assignment via DelayedUnitAssignmentForTeamSetup if teams are not ready, calls AssignUnitToLandZoneOrPond on first sighting for the team, or refreshes last-known position otherwise.
 function ConsiderAssigningUnitToZoneForBrain(aiBrain, oUnit)
     --Assumes called from an event that means we will have visibility of the unit (e.g. directly via intel, or indirectly via weapon firing)
     if aiBrain.M28AI and not(aiBrain.M28IsDefeated) then
@@ -1601,11 +1660,16 @@ function ConsiderAssigningUnitToZoneForBrain(aiBrain, oUnit)
     end
 end
 
+-- @intent Wait iDelayInTicks simulation ticks and re-invoke AssignUnitToLandZoneOrPond for oUnit with the provided position/reassignment flags.
+-- @verify L2
+-- @param iDelayInTicks : Int
+-- @requires iDelayInTicks >= 0
 function DelayedUnitPlateauAssignment(aiBrain, oUnit, iDelayInTicks, bAlreadyUpdatedPosition, bAlreadyTriedReassignment)
     WaitTicks(iDelayInTicks)
     AssignUnitToLandZoneOrPond(aiBrain, oUnit, bAlreadyUpdatedPosition, bAlreadyTriedReassignment)
 end
 
+-- @intent Compact dead/invalid entries out of the matching tEnemyBigThreatCategories list for every team that recorded oDeadUnit, flagging refbEnemySMDDiedSinceLastNukeCheck on SMD deaths and refreshing T3 arti/Novax counts when relevant.
 function RemoveUnitFromBigThreatTable(oDeadUnit)
     --Removes all dead units from each team's listings, assuming oDeadUnit is a big threat
     local sTableRef
@@ -1617,36 +1681,44 @@ function RemoveUnitFromBigThreatTable(oDeadUnit)
             break
         end
     end
+    if not(sTableRef) or not(oDeadUnit[M28UnitInfo.reftbInArmyIndexBigThreatTable]) then return end
+    local bRefreshArtiOrNovax = EntityCategoryContains((_m28Cat and _m28Cat[9] or _m28InitCat and _m28InitCat()[9] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti + M28UnitInfo.refCategorySatellite + M28UnitInfo.refCategoryNovaxCentre)), oDeadUnit.UnitId)
     for iTeam, bRecorded in oDeadUnit[M28UnitInfo.reftbInArmyIndexBigThreatTable] do
-        local iRevisedIndex = 1
-        local iTableSize = table.getn(tTeamData[iTeam][sTableRef])
+        if tTeamData[iTeam] and tTeamData[iTeam][sTableRef] then
+            local iRevisedIndex = 1
+            local iTableSize = table.getn(tTeamData[iTeam][sTableRef])
 
-        for iOrigIndex=1, iTableSize do
-            if tTeamData[iTeam][sTableRef][iOrigIndex] then
-                if M28UnitInfo.IsUnitValid(tTeamData[iTeam][sTableRef][iOrigIndex]) then --I.e. this should run the logic to decide whether we want to keep this entry of the table or remove it
-                    --We want to keep the entry; Move the original index to be the revised index number (so if e.g. a table of 1,2,3 removed 2, then this would've resulted in the revised index being 2 (i.e. it starts at 1, then icnreases by 1 for the first valid entry); this then means we change the table index for orig index 3 to be 2
-                    if (iOrigIndex ~= iRevisedIndex) then
-                        tTeamData[iTeam][sTableRef][iRevisedIndex] = tTeamData[iTeam][sTableRef][iOrigIndex];
+            for iOrigIndex=1, iTableSize do
+                if tTeamData[iTeam][sTableRef][iOrigIndex] then
+                    if M28UnitInfo.IsUnitValid(tTeamData[iTeam][sTableRef][iOrigIndex]) then --I.e. this should run the logic to decide whether we want to keep this entry of the table or remove it
+                        --We want to keep the entry; Move the original index to be the revised index number (so if e.g. a table of 1,2,3 removed 2, then this would've resulted in the revised index being 2 (i.e. it starts at 1, then icnreases by 1 for the first valid entry); this then means we change the table index for orig index 3 to be 2
+                        if (iOrigIndex ~= iRevisedIndex) then
+                            tTeamData[iTeam][sTableRef][iRevisedIndex] = tTeamData[iTeam][sTableRef][iOrigIndex];
+                            tTeamData[iTeam][sTableRef][iOrigIndex] = nil;
+                        end
+                        iRevisedIndex = iRevisedIndex + 1; --i.e. this will be the position of where the next value that we keep will be located
+                    else
+                        if bIsSMD then tTeamData[iTeam][refbEnemySMDDiedSinceLastNukeCheck] = true end --used to refresh nuke target zone logic
                         tTeamData[iTeam][sTableRef][iOrigIndex] = nil;
                     end
-                    iRevisedIndex = iRevisedIndex + 1; --i.e. this will be the position of where the next value that we keep will be located
-                else
-                    if bIsSMD then tTeamData[iTeam][refbEnemySMDDiedSinceLastNukeCheck] = true end --used to refresh nuke target zone logic
-                    tTeamData[iTeam][sTableRef][iOrigIndex] = nil;
-                end
-                if EntityCategoryContains((_m28Cat and _m28Cat[9] or _m28InitCat and _m28InitCat()[9] or (M28UnitInfo.refCategoryFixedT3Arti + M28UnitInfo.refCategoryExperimentalArti + M28UnitInfo.refCategorySatellite + M28UnitInfo.refCategoryNovaxCentre)), oDeadUnit.UnitId) then
-                    RefreshArtiAndNovaxCount(iTeam)
                 end
             end
-        end
-        if iRevisedIndex < iTableSize then
-            --table.setn(tTeamData[iTeam][sTableRef], iRevisedIndex - 1)
-            for iRemovalEntry = iTableSize, iRevisedIndex, -1 do
-                table.remove(tTeamData[iTeam][sTableRef], iRemovalEntry)
+            if iRevisedIndex <= iTableSize then
+                --table.setn(tTeamData[iTeam][sTableRef], iRevisedIndex - 1)
+                for iRemovalEntry = iTableSize, iRevisedIndex, -1 do
+                    table.remove(tTeamData[iTeam][sTableRef], iRemovalEntry)
+                end
+            end
+            if bRefreshArtiOrNovax then
+                RefreshArtiAndNovaxCount(iTeam)
             end
         end
     end
 end
+-- @intent Per-team background monitor polling every 1s while reftoLongRangeEnemyDFUnits or reftoLongRangeEnemyIndirectUnits is non-empty; prunes dead units, updates each >= 95%-complete threat's nearby land-zone threat lists within weapon range + 140 (minus 8 for structures) plus adjacent land zones, and clears the team table on exit.
+-- @verify L2
+-- @param iTeam : Int
+-- @param bDealingWithIndirectThreat : Bool?
 function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
     --Call via forkthread
     local sFunctionRef = 'LongRangeDFAndIFThreatMonitor'
@@ -1665,6 +1737,7 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
         sLZTeamDataLRUnitsTableRef = M28Map.subrefoNearbyEnemyLongRangeDFThreats
     end
     local tRecordedZonesByUnit = {}
+    -- @intent Remove oTrackedUnit (and any invalid entries) from every land zone's long-range threat list recorded in tRecordedZonesByUnit[oTrackedUnit] and clear its tracking entry.
     local function RemoveUnitFromRecordedZones(oTrackedUnit)
         local tZones = tRecordedZonesByUnit[oTrackedUnit]
         if tZones then
@@ -1681,6 +1754,7 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
             tRecordedZonesByUnit[oTrackedUnit] = nil
         end
     end
+    -- @intent Append oTrackedUnit to tAdjLZTeamData's long-range threat list and record tAdjLZTeamData in tRecordedZonesByUnit[oTrackedUnit] for clean later removal.
     local function RecordUnitInZone(oTrackedUnit, tAdjLZTeamData)
         table.insert(tAdjLZTeamData[sLZTeamDataLRUnitsTableRef], oTrackedUnit)
         if not(tRecordedZonesByUnit[oTrackedUnit]) then tRecordedZonesByUnit[oTrackedUnit] = {} end
@@ -1701,22 +1775,25 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
                 if oUnit:GetFractionComplete() >= 0.95 then
                     iPlateauOrZero, iLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oUnit:GetPosition())
                     --Has this changed from last time? if so need to refresh
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iPlateauOrZero='..(iPlateauOrZero or 'nil')..'; iLandOrWaterZone='..(iLandOrWaterZone or 'nil')..'; sreftiLastPlateauAndZone='..repru( oUnit[sreftiLastPlateauAndZone])) end
-                    if iPlateauOrZero == oUnit[sreftiLastPlateauAndZone][1] and iLandOrWaterZone == oUnit[sreftiLastPlateauAndZone][2] then
+                    local tLastPZ = oUnit[sreftiLastPlateauAndZone]
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iPlateauOrZero='..(iPlateauOrZero or 'nil')..'; iLandOrWaterZone='..(iLandOrWaterZone or 'nil')..'; sreftiLastPlateauAndZone='..repru(tLastPZ)) end
+                    if not(iPlateauOrZero) or not(iLandOrWaterZone) then
+                        --Do nothing - invalid zone lookup
+                    elseif tLastPZ and iPlateauOrZero == tLastPZ[1] and iLandOrWaterZone == tLastPZ[2] then
                         --Do nothing - no change
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No change in units zone from last time we ran so dont need to do anything further') end
                     else
                         --has changed - remove from previous entries if it had any
                         RemoveUnitFromRecordedZones(oUnit)
-                        if (oUnit[sreftiLastPlateauAndZone][2] or 0) > 0 then
+                        if tLastPZ and (tLastPZ[2] or 0) > 0 then
                             --Remove previous entries if was land zone
-                            if (oUnit[sreftiLastPlateauAndZone][1] or 0) > 0 then
-                                local tLZData = M28Map.tAllPlateaus[oUnit[sreftiLastPlateauAndZone][1]][M28Map.subrefPlateauLandZones][oUnit[sreftiLastPlateauAndZone][2]]
+                            if (tLastPZ[1] or 0) > 0 then
+                                local tLZData = M28Map.tAllPlateaus[tLastPZ[1]][M28Map.subrefPlateauLandZones][tLastPZ[2]]
                                 local iAdjLZ
                                 if M28Utilities.IsTableEmpty(tLZData[M28Map.subrefLZPathingToOtherLandZones]) == false then
                                     for iEntry, tSubtable in tLZData[M28Map.subrefLZPathingToOtherLandZones] do
                                         iAdjLZ = tSubtable[M28Map.subrefLZNumber]
-                                        local tAdjLZTeamData = M28Map.tAllPlateaus[oUnit[sreftiLastPlateauAndZone][1]][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
+                                        local tAdjLZTeamData = M28Map.tAllPlateaus[tLastPZ[1]][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
                                         if M28Utilities.IsTableEmpty(tAdjLZTeamData[sLZTeamDataLRUnitsTableRef]) == false then
                                             for iRecordedUnit, oRecordedUnit in tAdjLZTeamData[sLZTeamDataLRUnitsTableRef] do
                                                 if oUnit == oRecordedUnit then
@@ -1812,8 +1889,8 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Just added adjacent zone unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' to table of long range threats for zone '..iAdjacentLZ..' on iAdjacentPlateau='..iAdjacentPlateau..'; Dist to closest friendly base='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZTeamData[M28Map.reftClosestFriendlyBase], oUnit:GetPosition())) end
                                                     RecordUnitInZone(oUnit, tAdjLZTeamData)
                                                     if bDebugMessages == true then
-                                                        local tAdjLZData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iAdjacentLZ]
-                                                        LOG(sFunctionRef..': Just added adjacent zone unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' to table of long range threats for zone '..iAdjacentLZ..' on plateau '..iPlateauOrZero..'; Dist between midpoints='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZData[M28Map.subrefMidpoint], tAdjLZData[M28Map.subrefMidpoint])..'; Unit dist to adjLZData midpoint='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZData[M28Map.subrefMidpoint], oUnit:GetPosition())..'; Dist to closest friendly base='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZTeamData[M28Map.reftClosestFriendlyBase], oUnit:GetPosition()))
+                                                        local tAdjLZData = M28Map.tAllPlateaus[iAdjacentPlateau][M28Map.subrefPlateauLandZones][iAdjacentLZ]
+                                                        LOG(sFunctionRef..': Just added adjacent zone unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' to table of long range threats for zone '..iAdjacentLZ..' on plateau '..iAdjacentPlateau..'; Dist between midpoints='.. M28Utilities.GetDistanceBetweenPositions(tLZOrWZData[M28Map.subrefMidpoint], tAdjLZData[M28Map.subrefMidpoint])..'; Unit dist to adjLZData midpoint='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZData[M28Map.subrefMidpoint], oUnit:GetPosition())..'; Dist to closest friendly base='.. M28Utilities.GetDistanceBetweenPositions(tAdjLZTeamData[M28Map.reftClosestFriendlyBase], oUnit:GetPosition()))
                                                         for iRecorded, oRecorded in tAdjLZTeamData[sLZTeamDataLRUnitsTableRef] do
                                                             LOG('Cycling through all recorded units post insert, oRecorded='..oRecorded.UnitId..M28UnitInfo.GetUnitLifetimeCount(oRecorded)..'; Is unit valid='..tostring(M28UnitInfo.IsUnitValid(oRecorded)))
                                                             if M28UnitInfo.IsUnitValid(oRecorded) then LOG('Recorded unit brain='..oRecorded:GetAIBrain().Nickname) end
@@ -1876,6 +1953,11 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
     tTeamData[iTeam][sreftLREnemyUnitsTableRef] = nil
 end
 
+-- @intent Insert oUnit into iTeam's long-range DF or IF threat table (deduplicating when bCheckifAlreadyInTable is true), fork LongRangeDFAndIFThreatMonitor if inactive, and fork ConsiderTMLForLongRangeEnemyThreat for DF long-range threats.
+-- @verify L2
+-- @param iTeam : Int
+-- @param bCheckifAlreadyInTable : Bool?
+-- @param bDealingWithIndirectThreat : Bool?
 function AddUnitToLongRangeThreatTable(oUnit, iTeam, bCheckifAlreadyInTable, bDealingWithIndirectThreat)
     local sFunctionRef = 'AddUnitToLongRangeThreatTable'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -1914,6 +1996,9 @@ function AddUnitToLongRangeThreatTable(oUnit, iTeam, bCheckifAlreadyInTable, bDe
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code at time '..GetGameTimeSeconds()..'; oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Added to table of long range units and started a monitor if one wasnt already started. Unit DF range='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')) end
 end
 
+-- @intent Classify a newly spotted enemy unit into iTeam's matching tEnemyBigThreatCategories table, estimate SMD construction time or unpause allied SMDs against enemy nukes, register long-range big threats, enable refbDefendAgainstArti with fixed-shield refresh and Cybran ED1 upgrades, and refresh T3 arti/Novax counts.
+-- @verify L2
+-- @param iTeam : Int
 function AddUnitToBigThreatTable(iTeam, oUnit)
     local sFunctionRef = 'AddUnitToBigThreatTable'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -2029,6 +2114,10 @@ function AddUnitToBigThreatTable(iTeam, oUnit)
 end
 
 
+-- @intent Add or prune an enemy fixed T2 artillery unit across iTeam's reftoEnemyT2Arti table and every land/water zone within its combat range + 80.
+-- @verify L2
+-- @param iTeam : Int
+-- @param bUnitIsDead : Bool?
 function RecordEnemyT2ArtiAgainstNearbyZones(iTeam, oUnit, bUnitIsDead)
     local sFunctionRef = 'RecordEnemyT2ArtiAgainstNearbyZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -2082,6 +2171,9 @@ function RecordEnemyT2ArtiAgainstNearbyZones(iTeam, oUnit, bUnitIsDead)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iTeam='..iTeam..'; Time='..GetGameTimeSeconds()..'; Is tTeamData[iTeam][reftoEnemyT2Arti] empty='..M28Utilities.IsTableEmpty(tTeamData[iTeam][reftoEnemyT2Arti])) end
 end
 
+-- @intent Record an enemy land factory into subrefoNearbyEnemyLandFacs of its zone and up to two hops of adjacent land zones whenever the factory lies near a friendly base (mod distance <= 0.4 and straight-line distance <= 275).
+-- @verify L2
+-- @param iTeam : Int
 function RecordNearbyEnemyLandFactory(oUnit, iTeam)
     local sFunctionRef = 'RecordNearbyEnemyLandFactory'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -2130,6 +2222,12 @@ end
 
 ---@param aiBrain userdata
 ---@param oUnit userdata
+-- @intent Master per-team unit onboarding and spatial router: handles first-sighting intel/threat/TML/cloaked/hostile-civilian/non-M28-ally/reclaim/air-staging/Selen registrations, routes air units to M28Air plus zone tables, routes water/land/amphibious units to water or land zones, patches missing water-zone segments, retries attached or unzoned units, and forks HaveGroundUnitWithNoPlateau when no valid plateau exists.
+-- @verify L2
+-- @param oUnit : Unit?
+-- @param bAlreadyUpdatedPosition : Bool?
+-- @param bAlreadyTriedReassignment : Bool?
+-- @param bIgnoreIfAssignedAlready : Bool?
 function AssignUnitToLandZoneOrPond(aiBrain, oUnit, bAlreadyUpdatedPosition, bAlreadyTriedReassignment, bIgnoreIfAssignedAlready)
     --Assigns oUnit to relevant table for aiBrain; Should be called if we have a unit that hasn't been considered before (check by referencing oUnit[reftbConsideredForAssignmentByTeam][iTeam]) - will decide whether the unit should be assigned to a pond, a land zone, or air units, based partially on the unit category and partially on its current position
     local sFunctionRef = 'AssignUnitToLandZoneOrPond'
@@ -2180,7 +2278,7 @@ function AssignUnitToLandZoneOrPond(aiBrain, oUnit, bAlreadyUpdatedPosition, bAl
                                     local iUnitTechLevel = M28UnitInfo.GetUnitTechLevel(oUnit)
                                     if iUnitTechLevel <= 2 and M28UnitInfo.GetUnitLifetimeCount(oUnit) <= 4 then
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy doesnt have many sniperbots and theyre T2 or lower, so wont set flag yet') end
-                                    elseif not(tTeamData[aiBrain.M28Team][refbAssassinationOrSimilar]) and M28UnitInfo.GetUnitLifetimeCount(oUnit) <= math.min(8, 1 + (tTeamData[aiBrain.M28Team][subrefiActiveM28BrainCount] - 1) * 1.5) and not(tTeamData[aiBrain.M28Team][refbAssassinationOrSimilar]) and not(EntityCategoryContains(M28UnitInfo.refCategoryExperimentalLevel, oUnit.UnitId)) then
+                                    elseif not(tTeamData[aiBrain.M28Team][refbAssassinationOrSimilar]) and M28UnitInfo.GetUnitLifetimeCount(oUnit) <= math.min(8, 1 + (tTeamData[aiBrain.M28Team][subrefiActiveM28BrainCount] - 1) * 1.5) and not(EntityCategoryContains(M28UnitInfo.refCategoryExperimentalLevel, oUnit.UnitId)) then
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': enemy only has 1 sniperbot, since we have multiple ACUs will risk staying out a little bit longer') end
                                     else
                                         tTeamData[aiBrain.M28Team][refbDangerousForACUs] = true
@@ -2318,7 +2416,7 @@ function AssignUnitToLandZoneOrPond(aiBrain, oUnit, bAlreadyUpdatedPosition, bAl
                                     M28Events.CloakedUnitIdentified(oUnit)
                                 else
                                     local oBP = oUnit:GetBlueprint()
-                                    if oBP.Enhancements and oBP.EnhancementPresetAssigned.Enhancements then
+                                    if oBP and oBP.Enhancements and oBP.EnhancementPresetAssigned and oBP.EnhancementPresetAssigned.Enhancements then
                                         for iCurUpgrade, sCurUpgrade in oBP.EnhancementPresetAssigned.Enhancements do
                                             if sCurUpgrade == 'CloakingGenerator' then
                                                 M28Events.CloakedUnitIdentified(oUnit)
@@ -2764,6 +2862,9 @@ function AssignUnitToLandZoneOrPond(aiBrain, oUnit, bAlreadyUpdatedPosition, bAl
     end
 end
 
+-- @intent Monitor an off-plateau ground unit every 1s until it enters a valid land or water zone, nudging idle M28-owned units with short random pathable move orders, then clear its tracking flag and reassign it via AssignUnitToLandZoneOrPond.
+-- @verify L2
+-- @param oUnit : Unit?
 function HaveGroundUnitWithNoPlateau(oTrackingBrain, oUnit)
     --Give new orders to the unit if it is an M28 unit; aiBrain should be on the same team and is the brain that we will be updating the plateau and LZ tracking for
     local sFunctionRef = 'HaveGroundUnitWithNoPlateau'
@@ -2800,7 +2901,7 @@ function HaveGroundUnitWithNoPlateau(oTrackingBrain, oUnit)
                 end
             end
             --iPlateau, iLandZone = M28Map.GetPlateauAndLandZoneReferenceFromPosition(oUnit:GetPosition(), true, oUnit)
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' postiion='..repru(oUnit:GetPosition())..'; Plateau label='..NavUtils.GetTerrainLabel(M28Map.refPathingTypeHover, oUnit:GetPosition()) or 0) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' postiion='..repru(oUnit:GetPosition())..'; Plateau label='..(NavUtils.GetTerrainLabel(M28Map.refPathingTypeHover, oUnit:GetPosition()) or 0)) end
             --if iPlateau > 0 then break end
             if bConsiderMoving then
                 M28Orders.UpdateRecordedOrders(oUnit)
@@ -2831,6 +2932,9 @@ end
 
 
 
+-- @intent Rebuild iLandSubteam's subrefBlueprintBlacklist (currently prioritizing Aeon/Cybran/UEF land scouts over weaker faction land scouts once > 4 scouts per brain have been built, and blacklisting Seraphim Selen after 600s when alternatives exist).
+-- @verify L2
+-- @param iLandSubteam : Int?
 function UpdateFactionBlueprintBlacklist(iLandSubteam)
     --Considers any blueprint specific overrides (only supports the 4 core factions and not modded units since blueprint values are hardcoded)
     local sFunctionRef = 'UpdateFactionBlueprintBlacklist'
@@ -2872,6 +2976,9 @@ function UpdateFactionBlueprintBlacklist(iLandSubteam)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, blacklist for subteam '..iLandSubteam..' = '..repru(tLandSubteamData[iLandSubteam][subrefBlueprintBlacklist])) end
 end
 
+-- @intent Increment or decrement the core-island factory count matrix by (factory type, faction, tech level) when an HQ factory or Quantum Gateway is built or destroyed, and refresh UpdateFactionBlueprintBlacklist whenever the highest available tech changes.
+-- @verify L2
+-- @param bJustBuiltNotDied : Bool?
 function CheckForSubteamFactoryChange(oUnit, bJustBuiltNotDied)
     local sFunctionRef = 'CheckForSubteamFactoryChange'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -2889,7 +2996,7 @@ function CheckForSubteamFactoryChange(oUnit, bJustBuiltNotDied)
             --Do we have any higher tech than this?
             local bHaveHigherTech = false
             if iFactoryTechLevel < 3 then
-                for iHigherTech = iFactoryTechLevel + 1, 2 do
+                for iHigherTech = iFactoryTechLevel + 1, 3 do
                     if (tLandSubteamData[iSubteam][subrefFactoriesByTypeFactionAndTech][iFactoryType][iFactoryFaction][iHigherTech] or 0) > 0 then
                         bHaveHigherTech = true
                         break
@@ -2921,6 +3028,9 @@ function CheckForSubteamFactoryChange(oUnit, bJustBuiltNotDied)
     end
 end
 
+-- @intent Recompute iM28Team's lowest and highest friendly Land/Air/Naval/overall factory tech levels across all active M28 brains (clamped to [0, 3], overall >= 1) and timestamp first T2/T3 land factory acquisition.
+-- @verify L2
+-- @param iM28Team : Int
 function UpdateTeamHighestAndLowestFactories(iM28Team)
     --Called whenever an M28 brain gains or loses an HQ factory; for convenience will update all factory types (even thoguh marginally more efficient to only update the type in question)
     local sFunctionRef = 'UpdateTeamHighestAndLowestFactories'
@@ -2967,6 +3077,9 @@ function UpdateTeamHighestAndLowestFactories(iM28Team)
 
 end
 
+-- @intent Scan iTeam's subreftTeamUpgradingHQs for active upgrades owned by aiBrain matching iFactoryBeingUpgradedCategory, pruning stale 0-progress non-upgrading entries; returns boolean hasActive or integer count (>= 0) when bReturnNumberInstead is truthy.
+-- @verify L2
+-- @param bReturnNumberInstead : Bool?
 function DoesBrainHaveActiveHQUpgradesOfCategory(aiBrain, iFactoryBeingUpgradedCategory, bReturnNumberInstead)
     local sFunctionRef = 'DoesBrainHaveActiveHQUpgradesOfCategory'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -2983,7 +3096,10 @@ function DoesBrainHaveActiveHQUpgradesOfCategory(aiBrain, iFactoryBeingUpgradedC
             if EntityCategoryContains(iFactoryBeingUpgradedCategory, oUpgrading.UnitId) then
                 if M28UnitInfo.IsUnitValid(oUpgrading) and oUpgrading:GetAIBrain() == aiBrain then
                     --Check - is our last order not upgrading, and we have 0 work progress?
-                    if oUpgrading:GetWorkProgress() == 0 and not(oUpgrading:IsUnitState('Upgrading')) and not(oUpgrading[M28UnitInfo.refbPaused]) and not(oUpgrading[M28Orders.reftiLastOrders][1][M28Orders.subrefiOrderType] == M28Orders.refiOrderUpgrade) and not(oUpgrading[M28Orders.reftiLastOrders][2]) then
+                    local tLastOrders = oUpgrading[M28Orders.reftiLastOrders]
+                    local bFirstOrderIsUpgrade = tLastOrders and tLastOrders[1] and tLastOrders[1][M28Orders.subrefiOrderType] == M28Orders.refiOrderUpgrade
+                    local bHasSecondOrder = tLastOrders and tLastOrders[2] ~= nil
+                    if oUpgrading:GetWorkProgress() == 0 and not(oUpgrading:IsUnitState('Upgrading')) and not(oUpgrading[M28UnitInfo.refbPaused]) and not(bFirstOrderIsUpgrade) and not(bHasSecondOrder) then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oUpgrading unit '..oUpgrading.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUpgrading)..' owned by '..aiBrain.Nickname..' doesnt appear to actually be upgrading so will remove from table') end
                         if not(tiEntriesToRemove) then tiEntriesToRemove = {} end
                         table.insert(tiEntriesToRemove, iUpgrading)
@@ -3001,7 +3117,7 @@ function DoesBrainHaveActiveHQUpgradesOfCategory(aiBrain, iFactoryBeingUpgradedC
         end
         if tiEntriesToRemove then
             for iCurEntry = table.getn(tiEntriesToRemove), 1, -1 do
-                table.remove(tTeamData[aiBrain.M28Team][subreftTeamUpgradingHQs], iCurEntry)
+                table.remove(tTeamData[aiBrain.M28Team][subreftTeamUpgradingHQs], tiEntriesToRemove[iCurEntry])
             end
         end
         if bReturnNumberInstead then
@@ -3016,6 +3132,7 @@ end
 local iHQUpgradeIntentPlanningInterval = 5
 local iHQUpgradeIntentExpiry = 12
 
+-- @intent Map a Land, Air, or Naval factory/HQ category constant to its 7-tuple of brain HQ-intent property keys, current-tech ref, HQ category, and layer name ('Land'/'Air'/'Naval'), or return (nil, nil) for unsupported categories.
 local function GetHQUpgradeDesireRefs(iFactoryCategory)
     if iFactoryCategory == M28UnitInfo.refCategoryLandFactory or iFactoryCategory == M28UnitInfo.refCategoryLandHQ then
         return refiWantLandHQTech, refbWantPriorityLandHQ, refiLandHQIntentRefreshTime, refiPriorityLandHQIntentRefreshTime, M28Economy.refiOurHighestLandFactoryTech, M28UnitInfo.refCategoryLandHQ, 'Land'
@@ -3027,6 +3144,9 @@ local function GetHQUpgradeDesireRefs(iFactoryCategory)
     return nil, nil
 end
 
+-- @intent Clear aiBrain's wanted-tech, priority, and refresh-timestamp HQ upgrade intent fields for iFactoryCategory if set.
+-- @verify L2
+-- @param sReasonRef : String?
 local function ClearBrainHQUpgradeDesire(aiBrain, iFactoryCategory, sReasonRef)
     local sWantedTechRef, sPriorityRef, sIntentRefreshRef, sPriorityRefreshRef, _, _, sLayer = GetHQUpgradeDesireRefs(iFactoryCategory)
     local iTargetTech = aiBrain[sWantedTechRef]
@@ -3045,6 +3165,11 @@ local function ClearBrainHQUpgradeDesire(aiBrain, iFactoryCategory, sReasonRef)
 end
 
 
+-- @intent Record or refresh aiBrain's HQ upgrade intent for iFactoryCategory toward iTargetTech (requiring iTargetTech == iCurrentTech + 1 and an existing source HQ); clears intent when iTargetTech is nil, optionally marks priority, and returns true on update, false if ineligible, or nil on clear/invalid layer.
+-- @verify L2
+-- @param iTargetTech : Int?
+-- @param bPriority : Bool?
+-- @param sReasonRef : String?
 function SetBrainHQUpgradeDesire(aiBrain, iFactoryCategory, iTargetTech, bPriority, sReasonRef)
     local sWantedTechRef, sPriorityRef, sIntentRefreshRef, sPriorityRefreshRef, sCurrentTechRef, iHQCategory, sLayer = GetHQUpgradeDesireRefs(iFactoryCategory)
     if not(sWantedTechRef) or not(aiBrain) then
@@ -3082,6 +3207,9 @@ function SetBrainHQUpgradeDesire(aiBrain, iFactoryCategory, iTargetTech, bPriori
     return true
 end
 
+-- @intent Return (iTargetTechOrNil, bIsPriority) describing aiBrain's currently recorded HQ upgrade intent for iFactoryCategory, or (nil, false) if invalid.
+-- @verify L2
+-- @param aiBrain : Brain?
 function GetBrainHQUpgradeDesire(aiBrain, iFactoryCategory)
     local sWantedTechRef, sPriorityRef = GetHQUpgradeDesireRefs(iFactoryCategory)
     if not(sWantedTechRef) or not(aiBrain) then
@@ -3090,6 +3218,7 @@ function GetBrainHQUpgradeDesire(aiBrain, iFactoryCategory)
     return aiBrain[sWantedTechRef], aiBrain[sPriorityRef] or false
 end
 
+-- @intent Expire or clear aiBrain's HQ upgrade desire (or its priority flag) for iFactoryCategory once target tech is reached, source tech shifts, source HQ disappears, or iHQUpgradeIntentExpiry (12s) elapses without an active upgrade.
 local function MaintainBrainHQUpgradeDesire(aiBrain, iFactoryCategory)
     local sWantedTechRef, sPriorityRef, sIntentRefreshRef, sPriorityRefreshRef, sCurrentTechRef, iHQCategory, sLayer = GetHQUpgradeDesireRefs(iFactoryCategory)
     local iTargetTech = aiBrain[sWantedTechRef]
@@ -3117,6 +3246,9 @@ local function MaintainBrainHQUpgradeDesire(aiBrain, iFactoryCategory)
     end
 end
 
+-- @intent Run MaintainBrainHQUpgradeDesire across Land, Air, and Naval layers for every active M28 brain on iM28Team.
+-- @verify L2
+-- @param iM28Team : Int
 local function MaintainTeamHQUpgradeDesires(iM28Team)
     for _, oBrain in tTeamData[iM28Team][subreftoFriendlyActiveM28Brains] do
         MaintainBrainHQUpgradeDesire(oBrain, M28UnitInfo.refCategoryLandFactory)
@@ -3125,6 +3257,7 @@ local function MaintainTeamHQUpgradeDesires(iM28Team)
     end
 end
 
+-- @intent Return the static policy table (layer name, enemy-tech ref, brain-tech ref, HQ category, and source production category) for Land, Air, or Naval factory categories, or nil if unsupported.
 local function GetHQUpgradePolicy(iFactoryCategory)
     if iFactoryCategory == M28UnitInfo.refCategoryLandFactory or iFactoryCategory == M28UnitInfo.refCategoryLandHQ then
         return {
@@ -3154,6 +3287,11 @@ local function GetHQUpgradePolicy(iFactoryCategory)
     return nil
 end
 
+-- @intent Return the lowest non-zero friendly brain HQ tech level strictly below T3 (1 or 2) for iFactoryCategory on iM28Team, or 0 if unsupported or all brains are already at T3 / lack a factory of that layer.
+-- @verify L2
+-- @param iM28Team : Int
+-- @requires iM28Team >= 1
+-- @ensures result <= 2
 local function GetLowestFriendlyHQSourceTech(iM28Team, iFactoryCategory)
     local tPolicy = GetHQUpgradePolicy(iFactoryCategory)
     if not(tPolicy) then
@@ -3174,6 +3312,11 @@ local function GetLowestFriendlyHQSourceTech(iM28Team, iFactoryCategory)
 end
 
 
+-- @intent Determine whether iM28Team qualifies to bypass the HQ mass-storage buffer for (iFactoryCategory, iSourceTech) via enemy higher layer tech, mature source-tech production, mature next-tech mobile production, or constructed experimental; returns (sBypassReason, iSourceProd, iSourceThresh, iNextProd, iNextThresh).
+-- @verify L2
+-- @param iM28Team : Int
+-- @param iSourceTech : Int
+-- @requires iM28Team >= 1
 local function GetHQMassBufferBypass(iM28Team, iFactoryCategory, iSourceTech)
     local tCurTeamData = tTeamData[iM28Team]
     local iActiveBrainCount = math.max(1, tCurTeamData[subrefiActiveM28BrainCount] or 1)
@@ -3205,6 +3348,10 @@ local function GetHQMassBufferBypass(iM28Team, iFactoryCategory, iSourceTech)
     return sBypassReason, iSourceProductionCount, iSourceProductionThreshold, iNextTechMobileProductionCount, iNextTechMobileProductionThreshold
 end
 
+-- @intent Return the required gross mass per tick per active brain to admit a T1->T2 (in [4, 6]) or T2->T3 (in [5, 8]) HQ upgrade across Land, Air, and Naval layers given sMassBufferBypassReason, or nil for unsupported source tech.
+-- @verify L2
+-- @param iSourceTech : Int
+-- @param sMassBufferBypassReason : String?
 local function GetHQGrossMassPerBrain(iSourceTech, sMassBufferBypassReason, iFactoryCategory)
     local bProductionMaturity = sMassBufferBypassReason == 'MatureSourceTechProduction'
             or sMassBufferBypassReason == 'MatureNextTechProduction'
@@ -3230,9 +3377,8 @@ local function GetHQGrossMassPerBrain(iSourceTech, sMassBufferBypassReason, iFac
             elseif bUrgentBypass then iMassPerSecond = 40 end
             return iMassPerSecond * 0.1
         end
-        if bProductionMaturity then return 25 end
         if bUrgentBypass then return 4 end
-        return 30
+        return (bProductionMaturity and 50 or 60) * 0.1
     elseif iSourceTech == 2 then
         if iFactoryCategory == M28UnitInfo.refCategoryLandFactory then
             -- Land T3 requires 80 mass/sec, or 60 after sustained T2 production.
@@ -3249,11 +3395,21 @@ local function GetHQGrossMassPerBrain(iSourceTech, sMassBufferBypassReason, iFac
     return nil
 end
 
+-- @intent Return true iff iM28Team's average stored mass ratio is >= 0.7, signaling that banked mass can fund HQ transitions directly.
+-- @verify L2
+-- @param iM28Team : Int
+-- @requires iM28Team >= 1
 local function IsTeamMassOverflowing(iM28Team)
     -- Banked mass is being wasted; an HQ is a spending outlet that funds itself from storage.
     return (tTeamData[iM28Team][subrefiTeamAverageMassPercentStored] or 0) >= 0.7
 end
 
+-- @intent Evaluate shared gross/net/stored mass and energy thresholds for admitting an HQ upgrade from iSourceTech (1 or 2) on iM28Team; returns (bReady, sBlocker, iGrossMassReq, iNetMassReq, iStoredMassReq, iGrossEnergyReq, iStoredEnergyReq), rejecting unsupported source techs with (false, 'UnsupportedSourceTech').
+-- @verify L2
+-- @param iM28Team : Int
+-- @param iSourceTech : Int
+-- @param sMassBufferBypassReason : String?
+-- @requires iM28Team >= 1
 local function GetHQEconomyAdmission(iM28Team, iSourceTech, sMassBufferBypassReason, iFactoryCategory)
     local tCurTeamData = tTeamData[iM28Team]
     local iActiveBrainCount = math.max(1, tCurTeamData[subrefiActiveM28BrainCount] or 1)
@@ -3289,6 +3445,11 @@ local function GetHQEconomyAdmission(iM28Team, iSourceTech, sMassBufferBypassRea
     return sBlocker == 'Ready', sBlocker, iGrossMassRequired, iNetMassRequired, iStoredMassRequired, iGrossEnergyRequired, iStoredEnergyRequired
 end
 
+-- @intent Check whether oBrain satisfies the extractor-tier prerequisite for upgrading its HQ on iFactoryCategory (exempting Naval and funded T3-air tech-disparity catchup, requiring T2+/T3+ owned or core/team mex thresholds for Land and Air); returns (bPasses, iRelevantMexes, iRequiredMexes, sReqRef, sScope, iTotalMexes).
+-- @verify L2
+-- @param iM28Team : Int
+-- @param sFunctionRef : String?
+-- @param bDebugMessages : Bool?
 local function DoesBrainMeetHQMexGate(oBrain, iM28Team, iFactoryCategory, sFunctionRef, bDebugMessages)
     local tPolicy = GetHQUpgradePolicy(iFactoryCategory)
     if not(tPolicy) then
@@ -3382,6 +3543,11 @@ local function DoesBrainMeetHQMexGate(oBrain, iM28Team, iFactoryCategory, sFunct
     return iCoreBaseRelevantMexes >= iRequiredMexes, iCoreBaseRelevantMexes, iRequiredMexes, sMexRequirementRef, sMexGateScope, iTotalMexes
 end
 
+-- @intent Combine GetHQMassBufferBypass, GetHQEconomyAdmission, and DoesBrainMeetHQMexGate (with IsTeamMassOverflowing override for mex gate) to decide whether oBrain is admitted to plan or start an HQ upgrade on iFactoryCategory.
+-- @verify L2
+-- @param iM28Team : Int
+-- @param sFunctionRef : String?
+-- @param bDebugMessages : Bool?
 local function DoesBrainPassSharedHQAdmission(oBrain, iM28Team, iFactoryCategory, sFunctionRef, bDebugMessages, tDebugContext)
     local tPolicy = GetHQUpgradePolicy(iFactoryCategory)
     if not(tPolicy) then
@@ -3409,6 +3575,11 @@ local function DoesBrainPassSharedHQAdmission(oBrain, iM28Team, iFactoryCategory
     return true
 end
 
+-- @intent Return true iff the number of distinct non-defeated brains on iM28Team currently upgrading (or holding an active Air HQ owner claim on) iFactoryCategory is strictly below ceil(max(1, activeBrains) * 0.75).
+-- @verify L2
+-- @param iM28Team : Int
+-- @param sFunctionRef : String?
+-- @param bDebugMessages : Bool?
 local function DoesTeamHaveLayerHQUpgradeCapacity(iM28Team, iFactoryCategory, sFunctionRef, bDebugMessages, tDebugContext)
     local tPolicy = GetHQUpgradePolicy(iFactoryCategory)
     if not(tPolicy) then
@@ -3447,6 +3618,12 @@ local function DoesTeamHaveLayerHQUpgradeCapacity(iM28Team, iFactoryCategory, sF
     return bHasCapacity
 end
 
+-- @intent Verify whether completed Air HQ oFactory can immediately execute a T3-air tech-disparity catchup upgrade to sUpgradeBlueprint (checking disparity flag, build capability, next-rung tech, shared HQ admission, ownership/capacity slots, zone safety, engineer/snipe prerequisites, and upgrade funding).
+-- @verify L2
+-- @param oFactory : Unit?
+-- @param sUpgradeBlueprint : String?
+-- @ensures (oFactory == nil) => (result == false)
+-- @ensures (sUpgradeBlueprint == nil) => (result == false)
 function CanStartAirHQTechCatchup(oFactory, sUpgradeBlueprint)
     if not(M28UnitInfo.IsUnitValid(oFactory)) or oFactory:GetFractionComplete() < 1
             or not(EntityCategoryContains(M28UnitInfo.refCategoryAirHQ, oFactory.UnitId)) then return false end
@@ -3472,6 +3649,7 @@ function CanStartAirHQTechCatchup(oFactory, sUpgradeBlueprint)
 end
 
 
+-- @intent Map an HQ unit instance to its base factory layer category constant (Land, Air, or Naval), or return nil if oUnit is not a recognized HQ.
 local function GetFactoryCategoryForHQUnit(oUnit)
     if EntityCategoryContains(M28UnitInfo.refCategoryLandHQ, oUnit.UnitId) then
         return M28UnitInfo.refCategoryLandFactory
@@ -3484,6 +3662,14 @@ local function GetFactoryCategoryForHQUnit(oUnit)
 end
 
 
+-- @intent Gate a priority HQ upgrade through DoesBrainPassSharedHQAdmission, record planning intent (stopping early when bIntentOnly is true), verify layer concurrency capacity, promote priority intent, and attempt M28Economy.FindAndUpgradeUnitOfCategory; returns boolean admitted/started.
+-- @verify L2
+-- @param iM28Team : Int
+-- @param iMinUnits : Int?
+-- @param sReasonRef : String?
+-- @param sFunctionRef : String?
+-- @param bDebugMessages : Bool?
+-- @param bIntentOnly : Bool?
 local function TryStartPriorityHQUpgradeWithMexGate(oBrain, iM28Team, iFactoryCategory, iCategoryToUpgrade, iMinUnits, sReasonRef, sFunctionRef, bDebugMessages, tDebugContext, bIntentOnly)
     local tPolicy = GetHQUpgradePolicy(iFactoryCategory)
     if not(tPolicy) then
@@ -3516,6 +3702,10 @@ local function TryStartPriorityHQUpgradeWithMexGate(oBrain, iM28Team, iFactoryCa
     return bUpgradeStarted
 end
 
+-- @intent Evaluate team-wide priority Land HQ upgrades (triggered by broad enemy land-tech lead, shared economy readiness, or a nearby upgraded/upgrading enemy ACU), throttling concurrency under low mex share + base pressure/low mass, skipping pressured or non-land-pathable brains, and delegating to TryStartPriorityHQUpgradeWithMexGate.
+-- @verify L2
+-- @param iM28Team : Int
+-- @param bIntentOnly : Bool?
 function ConsiderPriorityLandFactoryUpgrades(iM28Team, bIntentOnly)
     local sFunctionRef = 'ConsiderPriorityLandFactoryUpgrades'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -3661,7 +3851,7 @@ function ConsiderPriorityLandFactoryUpgrades(iM28Team, bIntentOnly)
             for iBrain, oBrain in tTeamData[iM28Team][subreftoFriendlyActiveM28Brains] do
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oBrain '..oBrain.Nickname..'; oBrain[M28Map.refbCanPathToEnemyBaseWithLand]='..tostring(oBrain[M28Map.refbCanPathToEnemyBaseWithLand])..'; oBrain[M28Economy.refiOurHighestLandFactoryTech]='..oBrain[M28Economy.refiOurHighestLandFactoryTech]..'; tbBrainsWithActiveUpgradeByIndex='..tostring(tbBrainsWithActiveUpgradeByIndex[oBrain:GetArmyIndex()] or false)) end
                 local iBrainLandTech = oBrain[M28Economy.refiOurHighestLandFactoryTech]
-                if not(tbBrainsWithActiveUpgradeByIndex[oBrain:GetArmyIndex()]) and iBrainLandTech > 0 and iBrainLandTech < 3 and (not(oBrain[M28Overseer.refbPrioritiseLowTech]) or tTeamData[iM28Team][refiConstructedExperimentalCount] > 0 or iBrainLandTech < tTeamData[iM28Team][subrefiHighestEnemyGroundTech] - 1 or M28Utilities.IsTableEmpty(tTeamData[iM28Team][reftEnemyLandExperimentals])) and not(oBrain[M28Overseer.refbPrioritiseAir]) then
+                if not(tbBrainsWithActiveUpgradeByIndex[oBrain:GetArmyIndex()]) and iBrainLandTech > 0 and iBrainLandTech < 3 and (not(oBrain[M28Overseer.refbPrioritiseLowTech]) or tTeamData[iM28Team][refiConstructedExperimentalCount] > 0 or iBrainLandTech < tTeamData[iM28Team][subrefiHighestEnemyGroundTech] - 1 or M28Utilities.IsTableEmpty(tTeamData[iM28Team][reftEnemyLandExperimentals]) == false) and not(oBrain[M28Overseer.refbPrioritiseAir]) then
                     local tBrainBasePressure = tBasePressureByBrainIndex[oBrain:GetArmyIndex()]
                     if tBrainBasePressure then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Skipping priority land HQ for brain '..oBrain.Nickname..' because its base is under pressure; EnemyCombat='..tBrainBasePressure.EnemyCombat..'; AlliedCombat='..tBrainBasePressure.AlliedCombat) end
@@ -3687,11 +3877,15 @@ function ConsiderPriorityLandFactoryUpgrades(iM28Team, bIntentOnly)
 
 end
 
+-- @intent Evaluate priority Air HQ upgrades on iM28Team: immediately process T3-air tech-disparity catchup first, otherwise consider T2 air for torpedo/navy needs, enemy air-tech catchup, T3 air rush for naval deficit, or general high-eco air progression via TryStartPriorityHQUpgradeWithMexGate.
+-- @verify L2
+-- @param iM28Team : Int
+-- @param bIntentOnly : Bool?
 function ConsiderPriorityAirFactoryUpgrades(iM28Team, bIntentOnly)
     local sFunctionRef = 'ConsiderPriorityAirFactoryUpgrades'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
 
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tTeamData[iM28Team][subrefiHighestFriendlyAirFactoryTech]='..tTeamData[iM28Team][subrefiHighestFriendlyAirFactoryTech]..'; tTeamData[iM28Team][subrefiHighestFriendlyAirFactoryTech]='..tTeamData[iM28Team][subrefiHighestFriendlyAirFactoryTech]..'; tTeamData[iM28Team][subrefiHighestEnemyAirTech]='..tTeamData[iM28Team][subrefiHighestEnemyAirTech]) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tTeamData[iM28Team][subrefiHighestFriendlyAirFactoryTech]='..tTeamData[iM28Team][subrefiHighestFriendlyAirFactoryTech]..'; tTeamData[iM28Team][subrefiHighestEnemyAirTech]='..tTeamData[iM28Team][subrefiHighestEnemyAirTech]) end
 
     if M28Conditions.ShouldRushT3AirForTechDisparity(iM28Team) then
         -- Catch up each army through both HQ rungs before optional land/mex cycles.
@@ -3845,6 +4039,10 @@ function ConsiderPriorityAirFactoryUpgrades(iM28Team, bIntentOnly)
     end
 end
 
+-- @intent Evaluate priority Naval HQ upgrades on iM28Team for navy-prioritizing non-rush brains whose current-tech naval factories have accumulated >= 5 total builds, starting at most one naval HQ upgrade per call via TryStartPriorityHQUpgradeWithMexGate.
+-- @verify L2
+-- @param iM28Team : Int
+-- @param bIntentOnly : Bool?
 function ConsiderPriorityNavalFactoryUpgrades(iM28Team, bIntentOnly)
     local sFunctionRef = 'ConsiderPriorityNavalFactoryUpgrades'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -3877,6 +4075,9 @@ function ConsiderPriorityNavalFactoryUpgrades(iM28Team, bIntentOnly)
     end
 end
 
+-- @intent Drive priority mex upgrades on iM28Team by balancing active weighted mex upgrade count against economy-scaled and stagnation-boosted demand, minimum active mex floors, production-priority/rush caps, and QUIET tier order, upgrading either a safe team mex via GetSafeMexToUpgrade or a core-start mex per brain.
+-- @verify L2
+-- @param iM28Team : Int
 function ConsiderPriorityMexUpgrades(iM28Team)
     local sFunctionRef = 'ConsiderPriorityMexUpgrades'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -4122,6 +4323,10 @@ function ConsiderPriorityMexUpgrades(iM28Team)
     end
 end
 
+-- @intent Append every valid, completed, non-upgrading unit in tPotentialUnits to toUnitShortlist that passes engineer/snipe prerequisites, optional highest-tech factory minimum build count, and SafeToUpgradeUnit (unless bDontCheckIfSafe is true).
+-- @verify L2
+-- @param bDontCheckIfSafe : Bool?
+-- @param iOptionalHighestTechBuildCountRequirement : Int?
 function AddPotentialUnitsToShortlist(toUnitShortlist, tPotentialUnits, bDontCheckIfSafe, iOptionalHighestTechBuildCountRequirement)
     if M28Utilities.IsTableEmpty(tPotentialUnits) == false then
         for iUnit, oUnit in tPotentialUnits do
@@ -4152,6 +4357,11 @@ function AddPotentialUnitsToShortlist(toUnitShortlist, tPotentialUnits, bDontChe
     end
 end
 
+-- @intent Collect safe upgradeable mexes across active M28 brains respecting QUIET tier-gate and higher-tier priority overrides plus unclaimed-local-mex filtering; returns boolean existence if bReturnIfSafeInsteadOfUpgrading is true, else starts the best candidate and returns (bStarted, bHitStartCap).
+-- @verify L2
+-- @param iM28Team : Int
+-- @param bReturnIfSafeInsteadOfUpgrading : Bool?
+-- @param bDontUpgradeT2Plus : Bool?
 function GetSafeMexToUpgrade(iM28Team, bReturnIfSafeInsteadOfUpgrading, bDontUpgradeT2Plus)
     local sFunctionRef = 'GetSafeMexToUpgrade'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -4249,12 +4459,17 @@ function GetSafeMexToUpgrade(iM28Team, bReturnIfSafeInsteadOfUpgrading, bDontUpg
     return false, false
 end
 
+-- @intent Shortlist safe T1->T2 Air HQs, then (outside T1 spam) T2->T3 Air HQs and T1->T2 Naval HQs passing shared HQ admission and land-pressure air delay checks, setting planning intent and (unless bIntentOnly) upgrading the best candidate if layer capacity permits.
+-- @verify L2
+-- @param iM28Team : Int
+-- @param bIntentOnly : Bool?
 local function GetSafeAirOrNavalHQUpgrade(iM28Team, bIntentOnly)
     local sFunctionRef = 'GetSafeAirOrNavalHQUpgrade'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
 
     local toSafeUnitsToUpgrade = {}
     local tPotentialUnits
+    -- @intent Return true iff oBrain's start land zone triggers M28Conditions.ShouldDelayAirTechForLandPressure for iM28Team, or false if its start zone is not a land zone.
     local function BrainShouldDelayAirTech(oBrain)
         local iPlateau, iLandZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(M28Map.GetPlayerStartPosition(oBrain))
         if iPlateau and iPlateau > 0 and iLandZone then
@@ -4332,6 +4547,10 @@ local function GetSafeAirOrNavalHQUpgrade(iM28Team, bIntentOnly)
     end
 end
 
+-- @intent Every iHQUpgradeIntentPlanningInterval (5s), run intent-only passes of safe Air/Naval HQ selection and priority Land/Air/Naval HQ planners to keep per-brain HQ upgrade intents fresh without issuing upgrade orders.
+-- @verify L2
+-- @param iM28Team : Int
+-- @param bCanStartNormalUpgradeFlow : Bool?
 local function RefreshTeamHQUpgradePlanningIntents(iM28Team, bCanStartNormalUpgradeFlow)
     local iGameTime = GetGameTimeSeconds()
     if iGameTime - (tTeamData[iM28Team][subrefiLastHQIntentPlanningTime] or -iHQUpgradeIntentPlanningInterval) < iHQUpgradeIntentPlanningInterval then
@@ -4347,6 +4566,9 @@ local function RefreshTeamHQUpgradePlanningIntents(iM28Team, bCanStartNormalUpgr
     ConsiderPriorityNavalFactoryUpgrades(iM28Team, true)
 end
 
+-- @intent Overflow fallback upgrade selector when standard safe searches find nothing: shortlists T1 Air/Naval HQs passing shared admission and QUIET-ordered T1/T2 mexes, or lower-tech support factories when brains already hold T2/T3 tech, and upgrades the best candidate subject to layer HQ capacity.
+-- @verify L2
+-- @param iM28Team : Int
 function GetAnyMexOrFactoryToUpgrade(iM28Team)
     --Backup logic for finding an upgrade if we have failed to find one through previous searches for a mex or factory; requires the factory to have built something though
 
@@ -4420,6 +4642,9 @@ function GetAnyMexOrFactoryToUpgrade(iM28Team)
     end
 end
 
+-- @intent Return true iff iM28Team has sufficient gross/net/stored energy and 5-cycle minimum net mass (adjusted for brain tech/rush personalities, active mex drain, overflow, and small-map early-game factory priority) to start another non-priority upgrade; updates subrefbTooLittleEnergyForUpgrade as a side effect.
+-- @verify L2
+-- @param iM28Team : Int
 function HaveEcoToSupportUpgrades(iM28Team)
     --Returns true if we think we can support another upgrade (for normal non-priority logic), but is less likely to return true early game if we want more land factories
     local sFunctionRef = 'HaveEcoToSupportUpgrades'
@@ -4571,6 +4796,9 @@ function HaveEcoToSupportUpgrades(iM28Team)
 end
 
 
+-- @intent While HaveEcoToSupportUpgrades(iM28Team) holds (bounded to <= 50 overflow iterations and gated by naval/land production priority and T1-spam mode), alternate between safe mex upgrades, safe Air/Naval HQ upgrades, and GetAnyMexOrFactoryToUpgrade overflow fallback.
+-- @verify L2
+-- @param iM28Team : Int
 function ConsiderNormalUpgrades(iM28Team)
     --We should have already considered high priority upgrades before, now we want to consider upgrades if we have the eco to support upgrades generally
     local sFunctionRef = 'ConsiderNormalUpgrades'
@@ -4693,11 +4921,9 @@ function ConsiderNormalUpgrades(iM28Team)
                 --If failed to find a mex or HQ upgrade from above:
                 if tTeamData[iM28Team][subrefiMassUpgradesStartedThisCycle] == iMassUpgradesAtLoopStart then
                     --Only consider upgrading if have lots of mass
-                    bFailedEcoToTryAlternatives = true
                     if tTeamData[iM28Team][subrefiTeamAverageMassPercentStored] >= 0.5 and tTeamData[iM28Team][subrefiTeamMassStored] >= 700 and (tTeamData[iM28Team][subrefiTeamMassStored] >= 7000 or (tTeamData[iM28Team][subrefiTeamMassStored] >= 4000 and tTeamData[iM28Team][subrefiTeamNetMass] > -1) or tTeamData[iM28Team][subrefiTeamNetMass] > 0.5) then
                         if tTeamData[iM28Team][subrefiTeamAverageMassPercentStored] > 0.99 or tTeamData[iM28Team][subrefiTeamAverageEnergyPercentStored] > 0.99 or GetGameTimeSeconds() >= 600 or (iPlayersAtGameStart > 4 and M28Map.iMapSize >= 750) then
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will try and get any mex or HQ to upgrade as failed to find something to upgrade and have lots of mass, tTeamData[iM28Team][subrefiTeamNetMass]='..tTeamData[iM28Team][subrefiTeamNetMass]..'; mass stored='..tTeamData[iM28Team][subrefiTeamMassStored]) end
-                            bFailedEcoToTryAlternatives = false
                             GetAnyMexOrFactoryToUpgrade(iM28Team)
                         end
                     end
@@ -4726,10 +4952,14 @@ function ConsiderNormalUpgrades(iM28Team)
 
 end
 
+-- @intent Top-level per-cycle upgrade orchestrator for iM28Team: refreshes/maintains HQ intents, resets per-cycle upgrade drain counters, runs T3-air catchup and priority Land HQ checks unconditionally, then dispatches priority Air/Naval/Mex and normal upgrades according to general, early-mex, or minimum-active-mex energy gates.
+-- @verify L2
+-- @param iM28Team : Int
 function ConsiderGettingUpgrades(iM28Team)
     local sFunctionRef = 'ConsiderGettingUpgrades'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
 
+    -- @intent Return true iff game time >= 120s, team stored mass >= 200, and team average stored mass ratio >= 0.08.
     local function DoesTeamMeetEarlyMexUpgradeStartGate()
         return GetGameTimeSeconds() >= 120
             and (tTeamData[iM28Team][subrefiTeamMassStored] or 0) >= 200
@@ -4751,7 +4981,7 @@ function ConsiderGettingUpgrades(iM28Team)
         or M28Map.bIsLowMexMap
         or M28Overseer.bNoRushActive
     local bPassesGeneralUpgradeEnergyGate = tTeamData[iM28Team][subrefiTeamAverageEnergyPercentStored] >= 0.6
-        and (bEarlyMexUpgradeStart or GetGameTimeSeconds() >= 150 or (GetGameTimeSeconds() >= 60 and GetGameTimeSeconds() >= 150 / tTeamData[iM28Team][refiHighestBrainResourceMultiplier]) or (tTeamData[iM28Team][subrefiTeamGrossMass] >= 3 * tTeamData[iM28Team][subrefiActiveM28BrainCount] and tTeamData[iM28Team][subrefiTeamGrossEnergy] >= 50 * tTeamData[iM28Team][subrefiActiveM28BrainCount]) or (tTeamData[iM28Team][subrefiTeamMassStored] >= 700 and tTeamData[iM28Team][subrefiTeamAverageMassPercentStored] >= 0.9 and tTeamData[iM28Team][subrefiTeamNetEnergy] >= 3 and tTeamData[iM28Team][subrefiTeamAverageEnergyPercentStored] >= 0.95) or (M28Map.bIsLowMexMap and tTeamData[iM28Team][subrefiTeamAverageEnergyPercentStored] >= 0.5 and tTeamData[iM28Team][subrefiTeamAverageEnergyPercentStored] >= 0.99 or (tTeamData[iM28Team][subrefiTeamGrossEnergy] >= 6 * tTeamData[iM28Team][subrefiActiveM28BrainCount])))
+        and (bEarlyMexUpgradeStart or GetGameTimeSeconds() >= 150 or (GetGameTimeSeconds() >= 60 and GetGameTimeSeconds() >= 150 / tTeamData[iM28Team][refiHighestBrainResourceMultiplier]) or (tTeamData[iM28Team][subrefiTeamGrossMass] >= 3 * tTeamData[iM28Team][subrefiActiveM28BrainCount] and tTeamData[iM28Team][subrefiTeamGrossEnergy] >= 50 * tTeamData[iM28Team][subrefiActiveM28BrainCount]) or (tTeamData[iM28Team][subrefiTeamMassStored] >= 700 and tTeamData[iM28Team][subrefiTeamAverageMassPercentStored] >= 0.9 and tTeamData[iM28Team][subrefiTeamNetEnergy] >= 3 and tTeamData[iM28Team][subrefiTeamAverageEnergyPercentStored] >= 0.95) or (M28Map.bIsLowMexMap and tTeamData[iM28Team][subrefiTeamAverageMassPercentStored] >= 0.5 and (tTeamData[iM28Team][subrefiTeamAverageEnergyPercentStored] >= 0.99 or tTeamData[iM28Team][subrefiTeamGrossEnergy] >= 6 * tTeamData[iM28Team][subrefiActiveM28BrainCount])))
         and not(tTeamData[iM28Team][subrefbTeamIsStallingEnergy])
     local bPassesMexUpgradeEnergyGate = not(bCatastrophicEnergyCrash)
         and (bEarlyMexUpgradeStart
@@ -4822,6 +5052,9 @@ function ConsiderGettingUpgrades(iM28Team)
     end
 end
 
+-- @intent Aggregate gross/net/stored mass and energy across active M28 brains on iM28Team (averaging stored ratios over non-defeated brains with storage > 0 per P9-A2), detect stalls, maintain the 5-cycle net-mass window and 30s economy-growth/stagnation tracker scaled by active brains and resource multiplier (P9-A5), then invoke ConsiderGettingUpgrades, ManageEnergyStalls, and ManageMassOverflow.
+-- @verify L2
+-- @param iM28Team : Int
 function TeamEconomyRefresh(iM28Team)
     local sFunctionRef = 'TeamEconomyRefresh'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -4866,16 +5099,22 @@ function TeamEconomyRefresh(iM28Team)
                 tTeamData[iM28Team][subrefiTeamNetMass] = tTeamData[iM28Team][subrefiTeamNetMass] + (oBrain[M28Economy.refiNetMassBaseIncome] or 0)
 
 
-                if oBrain:GetEconomyStored('ENERGY') > 0 then
-                    iEnergyPercentTotal = iEnergyPercentTotal + oBrain:GetEconomyStoredRatio('ENERGY')
-                    tTeamData[iM28Team][subrefiTeamEnergyStored] = tTeamData[iM28Team][subrefiTeamEnergyStored] + oBrain:GetEconomyStored('ENERGY')
-                    iEnergyBrainCount = iEnergyBrainCount + 1
-                end
+                if not(oBrain:IsDefeated()) and not(oBrain.M28IsDefeated) then
+                    local iEnergyStored = oBrain:GetEconomyStored('ENERGY') or 0
+                    local iMaxEnergyStorage = M28Economy.GetEnergyStorageMaximum(oBrain) or 0
+                    if iMaxEnergyStorage > 0 or iEnergyStored > 0 then
+                        iEnergyPercentTotal = iEnergyPercentTotal + (oBrain:GetEconomyStoredRatio('ENERGY') or 0)
+                        tTeamData[iM28Team][subrefiTeamEnergyStored] = tTeamData[iM28Team][subrefiTeamEnergyStored] + iEnergyStored
+                        iEnergyBrainCount = iEnergyBrainCount + 1
+                    end
 
-                if oBrain:GetEconomyStored('MASS') > 0 then
-                    tTeamData[iM28Team][subrefiTeamMassStored] = tTeamData[iM28Team][subrefiTeamMassStored] + oBrain:GetEconomyStored('MASS')
-                    iMassPercentTotal = iMassPercentTotal + oBrain:GetEconomyStoredRatio('MASS')
-                    iMassBrainCount = iMassBrainCount + 1
+                    local iMassStored = oBrain:GetEconomyStored('MASS') or 0
+                    local iMaxMassStorage = M28Economy.GetMassStorageMaximum(oBrain) or 0
+                    if iMaxMassStorage > 0 or iMassStored > 0 then
+                        tTeamData[iM28Team][subrefiTeamMassStored] = tTeamData[iM28Team][subrefiTeamMassStored] + iMassStored
+                        iMassPercentTotal = iMassPercentTotal + (oBrain:GetEconomyStoredRatio('MASS') or 0)
+                        iMassBrainCount = iMassBrainCount + 1
+                    end
                 end
 
                 --tTeamData[iM28Team][subrefiTeamAverageEnergyPercentStored] = math.min(tTeamData[iM28Team][subrefiTeamAverageEnergyPercentStored], oBrain:GetEconomyStoredRatio('ENERGY'))
@@ -4933,8 +5172,8 @@ function TeamEconomyRefresh(iM28Team)
                     tTeamData[iM28Team][refiEcoGrowthRate] = iIncomeDiff / iTimeDiff --Mass/minute growth
                 end
 
-                --Determine if economy is stagnant
-                local iMinGrowthRate = 0.5 --Base minimum growth rate (mass income per minute)
+                --Determine if economy is stagnant (scale threshold by active brain count and resource multiplier)
+                local iMinGrowthRate = 0.5 --Base minimum growth rate per brain (mass income per minute)
                 if iCurTime >= 1800 then
                     iMinGrowthRate = 1.25
                 elseif iCurTime >= 1200 then
@@ -4942,6 +5181,8 @@ function TeamEconomyRefresh(iM28Team)
                 elseif iCurTime >= 900 then
                     iMinGrowthRate = 0.75
                 end
+                local iGrowthScale = math.max(1, tTeamData[iM28Team][subrefiActiveM28BrainCount] or 1) * math.max(1, tTeamData[iM28Team][refiHighestBrainResourceMultiplier] or 1)
+                iMinGrowthRate = iMinGrowthRate * iGrowthScale
                 if iCurTime >= 180 then --Only track stagnation after 3 minutes
                     if tTeamData[iM28Team][refiEcoGrowthRate] < iMinGrowthRate then
                         if not(tTeamData[iM28Team][refbEcoStagnant]) then
@@ -4997,6 +5238,9 @@ function TeamEconomyRefresh(iM28Team)
     end
 end
 
+-- @intent Set tTeamData[iTeam][refbEnemyHasUpgradedACU] = true if any valid enemy ACU is upgrading or upgraded and either game time >= 600s (10-min human inference assumption) or the ACU is currently visible via CanSeeUnit (P9-A3).
+-- @verify L2
+-- @param iTeam : Int
 function CheckEnemyACUStatus(iTeam)
     if not(tTeamData[iTeam][refbEnemyHasUpgradedACU]) then
         local aiBrain
@@ -5006,7 +5250,7 @@ function CheckEnemyACUStatus(iTeam)
         end
         if M28Utilities.IsTableEmpty(tTeamData[iTeam][reftEnemyACUs]) == false then
             for iACU, oACU in  tTeamData[iTeam][reftEnemyACUs] do
-                if M28UnitInfo.IsUnitValid(oACU) and (GetGameTimeSeconds() >= 600 or (aiBrain.GetArmyIndex and M28UnitInfo.CanSeeUnit(aiBrain, oACU))) then --after 10m of gametime a human would assume enemy will have gun anyway
+                if M28UnitInfo.IsUnitValid(oACU) and (GetGameTimeSeconds() >= 600 or (aiBrain and aiBrain.GetArmyIndex and M28UnitInfo.CanSeeUnit(aiBrain, oACU))) then --after 10m of gametime a human would assume enemy will have gun anyway
                     if oACU:IsUnitState('Upgrading') or (oACU[M28ACU.refiUpgradeCount] or 0) > 0 then
                         tTeamData[iTeam][refbEnemyHasUpgradedACU] = true
                     end
@@ -5017,6 +5261,10 @@ function CheckEnemyACUStatus(iTeam)
 end
 
 --Get highest upgrade count among all enemy ACUs
+-- @intent Return the maximum refiUpgradeCount (>= 0) across all currently valid enemy ACUs tracked for iTeam, or 0 if none exist.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function GetHighestEnemyACUUpgradeCount(iTeam)
     local iMaxUpgrades = 0
     if M28Utilities.IsTableEmpty(tTeamData[iTeam][reftEnemyACUs]) == false then
@@ -5032,6 +5280,9 @@ function GetHighestEnemyACUUpgradeCount(iTeam)
     return iMaxUpgrades
 end
 
+-- @intent Sweep iTeam's reftoUnitsWithDisabledWeapons, re-enabling weapons on valid units whose refiTimeLastDisabledWeapon is >= 2.01s old and pruning invalid units.
+-- @verify L2
+-- @param iTeam : Int
 function CheckForUnitsWithDisabledWeapons(iTeam)
     if M28Utilities.IsTableEmpty(tTeamData[iTeam][reftoUnitsWithDisabledWeapons]) == false then
         local iRecordedUnits = table.getn(tTeamData[iTeam][reftoUnitsWithDisabledWeapons])
@@ -5050,6 +5301,9 @@ function CheckForUnitsWithDisabledWeapons(iTeam)
     end
 end
 
+-- @intent Main 1-second (10-tick) team overseer loop for iM28Team that forks TeamEconomyRefresh, CheckEnemyACUStatus, CheckForUnitsWithDisabledWeapons, and RefreshRecentEnemyTeleportLocations while active M28 brains remain.
+-- @verify L2
+-- @param iM28Team : Int
 function TeamOverseer(iM28Team)
     while tTeamData[iM28Team][subrefiActiveM28BrainCount] > 0 do
         ForkThread(TeamEconomyRefresh, iM28Team)
@@ -5060,6 +5314,9 @@ function TeamOverseer(iM28Team)
     end
 end
 
+-- @intent Mark team initialization active, launch the team's Land/Team/Economy/Water/Snipe overseer threads, initialize per-team subrefLZTeamData tables across every land zone on every plateau, run initial TeamEconomyRefresh/base-distance/special-strategy/air init, record original M28 brain count, and evaluate SetIfLoseGameOnACUDeath.
+-- @verify L2
+-- @param iM28Team : Int
 function TeamInitialisation(iM28Team)
     --First check if we have any M28 brains in this team (otherwise dont do anything further)
     --NOTE: CreateNewTeam function includes various team setup variables
@@ -5164,6 +5421,9 @@ function TeamInitialisation(iM28Team)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code for team '..iM28Team..' at time='..GetGameTimeSeconds()) end
 end
 
+-- @intent Initialize iTeam's subrefWZTeamData subtable on tWZData with zeroed mex/threat/unit/intel/scout/shield/stealth defaults (5000 intel coverage if the team has AIx omni vision) and ensure the plateau MAA-demand bucket exists.
+-- @verify L2
+-- @param iTeam : Int
 function SetWaterZoneDefaultTeamValues(tWZData, iTeam)
     if not(tWZData[M28Map.subrefWZTeamData]) then tWZData[M28Map.subrefWZTeamData] = {} end
     if not(tWZData[M28Map.subrefWZTeamData][iTeam]) then tWZData[M28Map.subrefWZTeamData][iTeam] = {} end
@@ -5239,6 +5499,9 @@ function SetWaterZoneDefaultTeamValues(tWZData, iTeam)
     end
 end
 
+-- @intent Initialize per-team water-zone data across every pond and water zone via SetWaterZoneDefaultTeamValues and flag any water zone containing an underwater friendly M28 start position.
+-- @verify L2
+-- @param iTeam : Int
 function WaterZoneTeamInitialisation(iTeam)
     local sFunctionRef = 'WaterZoneTeamInitialisation'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -5274,6 +5537,9 @@ function WaterZoneTeamInitialisation(iTeam)
     end
 end
 
+-- @intent Advance iM28Team's highest spotted enemy Land/Air/Naval tech counters and per-enemy-brain ground tech from oUnit, and set faction/QUIET heavy-land/Percy/Brick detection flags.
+-- @verify L2
+-- @param iM28Team : Int
 function UpdateEnemyTechTracking(iM28Team, oUnit)
     local iUnitTechLevel = M28UnitInfo.GetUnitTechLevel(oUnit)
     if EntityCategoryContains(categories.LAND, oUnit.UnitId) then
@@ -5303,6 +5569,10 @@ function UpdateEnemyTechTracking(iM28Team, oUnit)
     end
 end
 
+-- @intent Return the total current unit count (>= 0) matching iCategory summed across all active M28 brains on iM28Team.
+-- @verify L2
+-- @param iM28Team : Int
+-- @requires iM28Team >= 1
 function GetCurrentUnitsOfCategory(iM28Team, iCategory)
     local iCurUnits = 0
     for iBrain, oBrain in tTeamData[iM28Team][subreftoFriendlyActiveM28Brains] do
@@ -5311,6 +5581,11 @@ function GetCurrentUnitsOfCategory(iM28Team, iCategory)
     return iCurUnits
 end
 
+-- @intent Transfer ownership of tUnits (filtering to oUnit.M28Active when Combined Army mode is active) to army index iArmyIndex via SimUtils.TransferUnitsOwnership and return the transferred unit list (or nil if none).
+-- @verify L2
+-- @param iArmyIndex : Int
+-- @param bCaptured : Bool?
+-- @requires iArmyIndex >= 1
 function TransferUnitsToPlayer(tUnits, iArmyIndex, bCaptured)
     if M28Orders.bDontConsiderCombinedArmy then
         return import('/lua/SimUtils.lua').TransferUnitsOwnership(tUnits, iArmyIndex, bCaptured)
@@ -5327,36 +5602,47 @@ function TransferUnitsToPlayer(tUnits, iArmyIndex, bCaptured)
     end
 end
 
+-- @intent Wait iSecondsToWait seconds and transfer tUnits to iReceivingBrainIndex with bCaptured = false via TransferUnitsToPlayer.
+-- @verify L2
+-- @param iReceivingBrainIndex : Int
+-- @param iSecondsToWait : Scalar
+-- @requires iReceivingBrainIndex >= 1 and iSecondsToWait >= 0
 function DelayedUnitTransferToPlayer(tUnits, iReceivingBrainIndex, iSecondsToWait)
     WaitSeconds(iSecondsToWait)
     TransferUnitsToPlayer(tUnits, iReceivingBrainIndex, false)
 end
 
+-- @intent Distribute aiBrain's stored mass and energy to living allied M28 brains (and non-M28 allies if M28Teammate == 1) up to each recipient's spare storage capacity until depleted.
 function GiveAllResourcesToAllies(aiBrain)
-    local iMassToGive = aiBrain:GetEconomyStored('MASS')
-    local iEnergyToGive = aiBrain:GetEconomyStored('ENERGY')
+    local iMassToGive = aiBrain:GetEconomyStored('MASS') or 0
+    local iEnergyToGive = aiBrain:GetEconomyStored('ENERGY') or 0
     local iSpareMassStorage
     local iSpareEnergyStorage
+    local bShareWithTeammates = tonumber(ScenarioInfo.Options.M28Teammate or 0) == 1
     for iBrain, oBrain in tTeamData[aiBrain.M28Team][subreftoFriendlyHumanAndAIBrains] do
-        if not(oBrain.M28IsDefeated) and (oBrain.M28AI or ScenarioInfo.Options.M28Teammate == 1) then
+        if oBrain ~= aiBrain and not(oBrain.M28IsDefeated) and not(oBrain:IsDefeated()) and (oBrain.M28AI or bShareWithTeammates) then
             iSpareMassStorage = 0
             iSpareEnergyStorage = 0
-            if iMassToGive > 0 and aiBrain:GetEconomyStoredRatio('MASS') < 1 then
-                iSpareMassStorage = M28Economy.GetMassStorageMaximum(aiBrain) * (1 -aiBrain:GetEconomyStoredRatio('MASS'))
+            if iMassToGive > 0 and (oBrain:GetEconomyStoredRatio('MASS') or 1) < 1 then
+                iSpareMassStorage = M28Economy.GetMassStorageMaximum(oBrain) * (1 - (oBrain:GetEconomyStoredRatio('MASS') or 1))
             end
-            if iEnergyToGive > 0 and aiBrain:GetEconomyStoredRatio('ENERGY') < 1 then
-                iSpareEnergyStorage = M28Economy.GetEnergyStorageMaximum(aiBrain) * (1 -aiBrain:GetEconomyStoredRatio('ENERGY'))
+            if iEnergyToGive > 0 and (oBrain:GetEconomyStoredRatio('ENERGY') or 1) < 1 then
+                iSpareEnergyStorage = M28Economy.GetEnergyStorageMaximum(oBrain) * (1 - (oBrain:GetEconomyStoredRatio('ENERGY') or 1))
             end
 
             if iSpareMassStorage + iSpareEnergyStorage > 0 then
-                M28Economy.GiveResourcesToPlayer(aiBrain, oBrain, math.min(iMassToGive, iSpareMassStorage), math.min(iEnergyToGive, iSpareEnergyStorage))
+                local iMassGiven = math.min(iMassToGive, iSpareMassStorage)
+                local iEnergyGiven = math.min(iEnergyToGive, iSpareEnergyStorage)
+                M28Economy.GiveResourcesToPlayer(aiBrain, oBrain, iMassGiven, iEnergyGiven)
+                iMassToGive = iMassToGive - iMassGiven
+                iEnergyToGive = iEnergyToGive - iEnergyGiven
             end
-
         end
-        if iMassToGive + iEnergyToGive < 0 then break end
+        if iMassToGive + iEnergyToGive <= 0 then break end
     end
 end
 
+-- @intent Remove oDefeatedBrain from team friendly/active/enemy lists, air and land subteams, and global M28Overseer brain registries, flag subrefbAllEnemiesDefeated when applicable, refresh primary enemy base locations for brains targeting the defeated brain, and recompute SetIfLoseGameOnACUDeath.
 function RefreshActiveBrainListForBrainDeath(oDefeatedBrain)
     local sFunctionRef = 'RefreshActiveBrainListForBrainDeath'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -5407,7 +5693,7 @@ function RefreshActiveBrainListForBrainDeath(oDefeatedBrain)
 
     --Remove from air subteam
     local iAirSubteam = oDefeatedBrain.M28AirSubteam
-    if M28Utilities.IsTableEmpty(tAirSubteamData[iAirSubteam][subreftoFriendlyM28Brains]) == false then
+    if iAirSubteam and tAirSubteamData[iAirSubteam] and M28Utilities.IsTableEmpty(tAirSubteamData[iAirSubteam][subreftoFriendlyM28Brains]) == false then
         for iBrain, oBrain in tAirSubteamData[iAirSubteam][subreftoFriendlyM28Brains] do
             if oBrain == oDefeatedBrain then
                 table.remove(tAirSubteamData[iAirSubteam][subreftoFriendlyM28Brains], iBrain)
@@ -5418,7 +5704,7 @@ function RefreshActiveBrainListForBrainDeath(oDefeatedBrain)
 
     --Remove from land subteam
     local iLandSubteam = oDefeatedBrain.M28LandSubteam
-    if M28Utilities.IsTableEmpty(tLandSubteamData[iLandSubteam][subreftoFriendlyM28Brains]) == false then
+    if iLandSubteam and tLandSubteamData[iLandSubteam] and M28Utilities.IsTableEmpty(tLandSubteamData[iLandSubteam][subreftoFriendlyM28Brains]) == false then
         for iBrain, oBrain in tLandSubteamData[iLandSubteam][subreftoFriendlyM28Brains] do
             if oBrain == oDefeatedBrain then
                 table.remove(tLandSubteamData[iLandSubteam][subreftoFriendlyM28Brains], iBrain)
@@ -5464,17 +5750,20 @@ function RefreshActiveBrainListForBrainDeath(oDefeatedBrain)
     --Update primary enemy base locations for M28 brain if their nearest brain is now defeated
     if M28Utilities.IsTableEmpty(M28Overseer.tAllActiveM28Brains) == false then
         for iBrain, oBrain in M28Overseer.tAllActiveM28Brains do
-            if oBrain[M28Overseer.refoNearestEnemyBrain].M28IsDefeated then
+            if oBrain[M28Overseer.refoNearestEnemyBrain] and oBrain[M28Overseer.refoNearestEnemyBrain].M28IsDefeated then
                 M28Map.UpdateNewPrimaryBaseLocation(oBrain)
             end
         end
     end
 
     --Set if down to last ACU
-    SetIfLoseGameOnACUDeath(oDefeatedBrain.M28Team)
+    if oDefeatedBrain.M28Team and tTeamData[oDefeatedBrain.M28Team] then
+        SetIfLoseGameOnACUDeath(oDefeatedBrain.M28Team)
+    end
 
 end
 
+-- @intent Singleton non-demoralization polling loop (1s interval) that detects newly defeated ArmyBrains while M28AI is in game and forks M28Events.OnPlayerDefeated for each.
 function TeamDeathChecker()
     WaitSeconds(1) --Make sure have given time for brains to be setup
     if not(bActiveTeamDeathChecker) and not(ScenarioInfo.Options.Victory == "demoralization") then
@@ -5492,6 +5781,7 @@ function TeamDeathChecker()
     end
 end
 
+-- @intent Wait 1 second and synchronously invoke M28Events.OnPlayerDefeated for any ArmyBrain reporting IsDefeated() without M28IsDefeated set.
 function DelayedPlayerDeathCheck()
     WaitSeconds(1)
     for iBrain, oBrain in ArmyBrains do
@@ -5501,6 +5791,7 @@ function DelayedPlayerDeathCheck()
     end
 end
 
+-- @intent When an M28 brain on a multi-brain team owns >= 2 energy-storage-class buildings and exceeds a teammate by >= 2, transfer oEnergyStorage to that teammate and fork TeamEconomyRefresh.
 function ConsiderGiftingStorageToTeammate(oEnergyStorage)
     --If have a teammate with less energy storage then will gift the energy storage to them
     local sFunctionRef = 'ConsiderGiftingStorageToTeammate'
@@ -5525,6 +5816,9 @@ function ConsiderGiftingStorageToTeammate(oEnergyStorage)
     end
 end
 
+-- @intent Return the first non-defeated active M28 brain on iTeam, or nil if none remain.
+-- @verify L2
+-- @param iTeam : Int
 function GetFirstActiveM28Brain(iTeam)
     if M28Utilities.IsTableEmpty(tTeamData[iTeam][subreftoFriendlyActiveM28Brains]) == false then
         for iBrain, oBrain in tTeamData[iTeam][subreftoFriendlyActiveM28Brains] do
@@ -5535,6 +5829,7 @@ function GetFirstActiveM28Brain(iTeam)
     end
 end
 
+-- @intent Find allied mass storages within 2.25 units of newly built mex oJustBuilt and transfer them to oOptionalBrainToGiftTo (or the mex's owner) for adjacency efficiency.
 function GiftAdjacentStorageToMexOwner(oJustBuilt, oOptionalBrainToGiftTo)
     local sFunctionRef = 'GiftAdjacentStorageToMexOwner'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -5567,6 +5862,9 @@ function GiftAdjacentStorageToMexOwner(oJustBuilt, oOptionalBrainToGiftTo)
     end
 end
 
+-- @intent Deduplicate and add enemy mobile TML unit oTML to iTeam's reftEnemyMobileTML list, clear its last-checked location, and fork MonitorEnemyMobileTMLThreats.
+-- @verify L2
+-- @param iTeam : Int
 function RecordMobileEnemyTMLForTeam(oTML, iTeam)
     local bAlreadyIncluded = false
     if not(tTeamData[iTeam][reftEnemyMobileTML]) then
@@ -5583,6 +5881,7 @@ function RecordMobileEnemyTMLForTeam(oTML, iTeam)
     end
 end
 
+-- @intent Wait for map land setup (up to 10s) and register mobile TML unit oTML with every distinct active enemy M28 team via RecordMobileEnemyTMLForTeam.
 function RecordMobileTMLThreatForAllEnemyTeams(oTML)
     --Intended for ACUs, SACUs, and potentially UEF/Sera cruisers and Aeon missile ship
     local sFunctionRef = 'RecordMobileTMLThreatForAllEnemyTeams'
@@ -5606,20 +5905,23 @@ function RecordMobileTMLThreatForAllEnemyTeams(oTML)
                         if GetGameTimeSeconds() >= 10 then break end
                     end
                     if not(bUnitIsValid) then bUnitIsValid = M28UnitInfo.IsUnitValid(oTML) end
-                    if bUnitIsValid then
+                    if bUnitIsValid and oBrain.M28Team then
                         tiTeamsToUpdate[oBrain.M28Team] = true
                     end
                 end
-                if M28Utilities.IsTableEmpty(tiTeamsToUpdate) == false and bUnitIsValid then
-                    for iTeam, bUpdate in tiTeamsToUpdate do
-                        RecordMobileEnemyTMLForTeam(oTML, iTeam)
-                    end
+            end
+            if M28Utilities.IsTableEmpty(tiTeamsToUpdate) == false and bUnitIsValid then
+                for iTeam, bUpdate in tiTeamsToUpdate do
+                    RecordMobileEnemyTMLForTeam(oTML, iTeam)
                 end
             end
         end
     end
 end
 
+-- @intent Singleton per-team monitor that adapts movement/cooldown thresholds to tracked mobile-TML table size and CPU performance mode, refreshing M28Building.RecordUnitsInRangeOfTMLAndAnyTMDProtection whenever an enemy mobile TML moves enough or times out.
+-- @verify L2
+-- @param iTeam : Int
 function MonitorEnemyMobileTMLThreats(iTeam)
     --Whenever an enemy mobile TML threat has moved by more than 15 from its last recorded postiion, update its targets
     local sFunctionRef = 'MonitorEnemyMobileTMLThreats'
@@ -5704,6 +6006,10 @@ function MonitorEnemyMobileTMLThreats(iTeam)
     end
 end
 
+-- @intent Throttled (default 5s) refresh of iTeam's reftoPotentialTeleSnipeTargets from visible >= 50%-complete enemy arti/experimental structures and (in demoralization) stationary land ACUs in zones below threat caps with <= 2000 nearby PD mass or a safe teleport offset.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iOptionalMaxTimeDelayInSeconds : Scalar?
 function RefreshPotentialTeleSnipeTargets(iTeam, iOptionalMaxTimeDelayInSeconds)
     --Refresh every 5s (or iOptionalMaxTimeDelayInSeconds if specified)
     local sFunctionRef = 'RefreshPotentialTeleSnipeTargets'
@@ -5716,6 +6022,10 @@ function RefreshPotentialTeleSnipeTargets(iTeam, iOptionalMaxTimeDelayInSeconds)
         --Target enemy gameenders, T3 arti, and ACUs (in assassination)
         local tEnemyUnitsToConsider = {}
         local aiBrain = GetFirstActiveM28Brain(iTeam)
+        -- @intent Helper inside RefreshPotentialTeleSnipeTargets that appends visible, >= 50%-complete valid units from tTeamData[iTeam][sRef] (requiring stationary non-underwater state when bMobileUnitChecks is true) to tEnemyUnitsToConsider.
+        -- @verify L2
+        -- @param sRef : String
+        -- @param bMobileUnitChecks : Bool?
         local function AddTableOfUnits(sRef, bMobileUnitChecks)
             if M28Utilities.IsTableEmpty(tTeamData[iTeam][sRef]) == false then
                 for iUnit, oUnit in tTeamData[iTeam][sRef] do
@@ -5762,36 +6072,36 @@ function RefreshPotentialTeleSnipeTargets(iTeam, iOptionalMaxTimeDelayInSeconds)
                                     end
                                 end
                             end
-                            local iNearbyPDThreat = 0
-                            if M28Utilities.IsTableEmpty(tPDInZone) == false then
-                                local tPDInRange = {}
-                                for iPD, oPD in tPDInZone do
-                                    if M28UnitInfo.IsUnitValid(oPD) then
-                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dist between PD and target unit='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oPD:GetPosition())..'; PD DF range='..oPD[M28UnitInfo.refiDFRange]) end
-                                        if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oPD:GetPosition()) <= 5 + (oPD[M28UnitInfo.refiDFRange] or 0) then
-                                            table.insert(tPDInRange, oPD)
-                                        end
+                        end
+                        local iNearbyPDThreat = 0
+                        if M28Utilities.IsTableEmpty(tPDInZone) == false then
+                            local tPDInRange = {}
+                            for iPD, oPD in tPDInZone do
+                                if M28UnitInfo.IsUnitValid(oPD) then
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dist between PD and target unit='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oPD:GetPosition())..'; PD DF range='..oPD[M28UnitInfo.refiDFRange]) end
+                                    if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oPD:GetPosition()) <= 5 + (oPD[M28UnitInfo.refiDFRange] or 0) then
+                                        table.insert(tPDInRange, oPD)
                                     end
-                                end
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is tPDInRange empty='..tostring(M28Utilities.IsTableEmpty(tPDInRange))) end
-                                if M28Utilities.IsTableEmpty(tPDInRange) == false then
-                                    iNearbyPDThreat = M28UnitInfo.GetMassCostOfUnits(tPDInRange)
                                 end
                             end
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iNearbyPDThreat='..iNearbyPDThreat) end
-                            if iNearbyPDThreat <= 2000 then
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding unit to table of potential tele snipe targets as not much PD threat') end
-                                table.insert(tTeamData[iTeam][reftoPotentialTeleSnipeTargets], oUnit)
-                            else
-                                --Still add if there is al ocation with low PD threat
-                                if not(oUnit[M28UnitInfo.refbTooMuchPDForSnipe]) then
-                                    if M28ACU.GetBestLocationForTeleSnipeTarget(nil, oUnit, iTeam, true) then
-                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We shoudl be able to teleport out of range of most of the PD so will still add as a telesnipe target') end
-                                        table.insert(tTeamData[iTeam][reftoPotentialTeleSnipeTargets], oUnit)
-                                    else
-                                        oUnit[M28UnitInfo.refbTooMuchPDForSnipe] = true
-                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unable to find al ocation that puts us out of range of the PD') end
-                                    end
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is tPDInRange empty='..tostring(M28Utilities.IsTableEmpty(tPDInRange))) end
+                            if M28Utilities.IsTableEmpty(tPDInRange) == false then
+                                iNearbyPDThreat = M28UnitInfo.GetMassCostOfUnits(tPDInRange)
+                            end
+                        end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iNearbyPDThreat='..iNearbyPDThreat) end
+                        if iNearbyPDThreat <= 2000 then
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding unit to table of potential tele snipe targets as not much PD threat') end
+                            table.insert(tTeamData[iTeam][reftoPotentialTeleSnipeTargets], oUnit)
+                        else
+                            --Still add if there is al ocation with low PD threat
+                            if not(oUnit[M28UnitInfo.refbTooMuchPDForSnipe]) then
+                                if M28ACU.GetBestLocationForTeleSnipeTarget(nil, oUnit, iTeam, true) then
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We shoudl be able to teleport out of range of most of the PD so will still add as a telesnipe target') end
+                                    table.insert(tTeamData[iTeam][reftoPotentialTeleSnipeTargets], oUnit)
+                                else
+                                    oUnit[M28UnitInfo.refbTooMuchPDForSnipe] = true
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unable to find al ocation that puts us out of range of the PD') end
                                 end
                             end
                         end
@@ -5807,6 +6117,9 @@ function RefreshPotentialTeleSnipeTargets(iTeam, iOptionalMaxTimeDelayInSeconds)
     end
 end
 
+-- @intent Singleton per-team 10s polling loop for campaign teams that sets refbDontHaveBuildingsOrACUInPlayableArea based on whether any active M28 brain owns a completed structure or ACU inside the playable area.
+-- @verify L2
+-- @param iTeam : Int
 function CheckIfCampaignTeamHasBuildings(iTeam)
     --Call via forkthread; will check if the aiBrain in question has any buildings (so can decide if should be very aggressive)
     local sFunctionRef = 'CheckIfCampaignAIHasBuildings'
@@ -5840,6 +6153,9 @@ function CheckIfCampaignTeamHasBuildings(iTeam)
     end
 end
 
+-- @intent Return (and refresh every 60s) the midpoint position of the playable-area land zone holding the highest enemy structure mass value for iTeam, or nil if none.
+-- @verify L2
+-- @param iTeam : Int
 function GetEnemyMainCampaignBase(iTeam)
     --Intended fro campaign maps wher the enemy main base location is unreliable - will periodically refresh this and get the zone with the highest enemy structure threat in the playable area; failing that will get the first enemy brain start position in the playable area
     if GetGameTimeSeconds() - (tTeamData[iTeam][refiLastUpdatedMainBase] or -100) >= 60 then
@@ -5869,6 +6185,7 @@ function GetEnemyMainCampaignBase(iTeam)
 
 end
 
+-- @intent Find and return the active allied M28 brain holding the highest completed same-layer, same-faction HQ tech strictly greater than oFactory's current owner (and >= oFactory's tech, tie-breaking by lowest army index), or nil if none qualifies.
 function GetSupportFactoryOwnerWithMatchingHQ(oFactory)
     if not(M28UnitInfo.IsUnitValid(oFactory)) or (oFactory.BeenDestroyed and oFactory:BeenDestroyed())
             or not(EntityCategoryContains((_m28Cat and _m28Cat[54] or _m28InitCat and _m28InitCat()[54] or (categories.SUPPORTFACTORY + M28UnitInfo.refCategoryLandFactory * categories.TECH1)), oFactory.UnitId)) then return nil end
@@ -5877,6 +6194,7 @@ function GetSupportFactoryOwnerWithMatchingHQ(oFactory)
     if EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oFactory.UnitId) then iLayer = M28UnitInfo.refCategoryAirFactory
     elseif EntityCategoryContains(M28UnitInfo.refCategoryNavalFactory, oFactory.UnitId) then iLayer = M28UnitInfo.refCategoryNavalFactory end
     local iHQCategory = iLayer * M28UnitInfo.refCategoryAllHQFactories * M28UnitInfo.ConvertFactionToCategory(M28UnitInfo.GetUnitFaction(oFactory))
+    -- @intent Helper inside GetSupportFactoryOwnerWithMatchingHQ returning the highest tech level (>= 1) among completed HQs of iHQCategory owned by oBrain.
     local function GetHQTech(oBrain)
         local iTech = 1
         for _, oHQ in oBrain:GetListOfUnits(iHQCategory, false, true) do
@@ -5898,6 +6216,10 @@ function GetSupportFactoryOwnerWithMatchingHQ(oFactory)
     return oBest
 end
 
+-- @intent Rate-limited (10s per factory) check that transfers a non-upgrading, non-HQ-claimed support/T1-land factory to a teammate returned by GetSupportFactoryOwnerWithMatchingHQ; returns (bTransferred, tTransferredOrNil).
+-- @verify L2
+-- @param oFactory : Unit?
+-- @ensures (oFactory == nil) => (result == false)
 function TryTransferSupportFactoryToMatchingHQ(oFactory)
     if not(M28UnitInfo.IsUnitValid(oFactory)) or (oFactory.BeenDestroyed and oFactory:BeenDestroyed())
             or not(EntityCategoryContains((_m28Cat and _m28Cat[54] or _m28InitCat and _m28InitCat()[54] or (categories.SUPPORTFACTORY + M28UnitInfo.refCategoryLandFactory * categories.TECH1)), oFactory.UnitId)) or oFactory:IsUnitState('Upgrading')
@@ -5911,6 +6233,9 @@ function TryTransferSupportFactoryToMatchingHQ(oFactory)
     return not(M28Utilities.IsTableEmpty(tTransferred)), tTransferred
 end
 
+-- @intent When an M28 brain loses an HQ and drops below the lost HQ's tech level, find the first active teammate owning a higher-tech same-layer, same-faction HQ and transfer matching stranded support factories to them.
+-- @verify L2
+-- @param sHQJustDiedOrSupportFacID : String
 function ConsiderGiftingSupportFactoriesToTeammateWithBetterHQ(aiBrain, sHQJustDiedOrSupportFacID)
     --Should call vai forkthread so happens after we have updated our highest tech level for the aiBrain
     local sFunctionRef = 'ConsiderGiftingSupportFactoriesToTeammateWithBetterHQ'
@@ -5952,10 +6277,10 @@ function ConsiderGiftingSupportFactoriesToTeammateWithBetterHQ(aiBrain, sHQJustD
                 if M28Utilities.IsTableEmpty(toSupportFactoriesToConsiderTransferring) == false then
                     local oTeammateToTransferTo
                     for iBrain, oBrain in tTeamData[iTeam][subreftoFriendlyActiveM28Brains] do
-                        --Xfer support factories to the first teammate with a better tech level
-                        if oBrain[sBrainFactoryTechVaraible] > math.max(1, iOurHighestTechLevelOfFactoryType) then
-                            --Check if we have HQ of the right faction
-                            local iUnitsOfCategory = oBrain:GetCurrentUnits(iFactionCategory * iTechCategory * M28UnitInfo.refCategoryAllHQFactories)
+                        --Xfer support factories to the first teammate with a better tech level and matching factory-type HQ
+                        if oBrain ~= aiBrain and not(oBrain.M28IsDefeated) and (oBrain[sBrainFactoryTechVaraible] or 0) > math.max(1, iOurHighestTechLevelOfFactoryType) then
+                            --Check if we have HQ of the right factory type and faction
+                            local iUnitsOfCategory = oBrain:GetCurrentUnits(iFactoryCategory * iFactionCategory * iTechCategory * M28UnitInfo.refCategoryAllHQFactories)
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iUnitsOfCategory for brain '..oBrain.Nickname..'='..iUnitsOfCategory) end
                             if iUnitsOfCategory > 0 then
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will transfer units to this brain') end
@@ -5978,23 +6303,37 @@ function ConsiderGiftingSupportFactoriesToTeammateWithBetterHQ(aiBrain, sHQJustD
     end
 end
 
+-- @intent Recompute iTeam's refiEnemyT3ArtiCount (fixed T3 arti = 1, experimental arti = 3) and refiEnemyNovaxCount (max of valid Novax centres and satellites across both structure and mobile satellite tables), and fork UpgradeShieldsCoveringSMD if enemy nukes are also present.
+-- @verify L2
+-- @param iTeam : Int
 function RefreshArtiAndNovaxCount(iTeam)
     tTeamData[iTeam][refiEnemyNovaxCount] = 0
     tTeamData[iTeam][refiEnemyT3ArtiCount] = 0
+    local iSatelliteCount = 0
+    local iCentreCount = 0
+    local iT3ArtiCount = 0
     if M28Utilities.IsTableEmpty(tTeamData[iTeam][reftEnemyArtiAndExpStructure]) == false then
-        local iSatelliteCount = 0
-        local iCentreCount = 0
-        local iT3ArtiCount = 0
         for iUnit, oUnit in tTeamData[iTeam][reftEnemyArtiAndExpStructure] do
-            if EntityCategoryContains(M28UnitInfo.refCategoryFixedT3Arti, oUnit.UnitId) then iT3ArtiCount = iT3ArtiCount + 1
-            elseif EntityCategoryContains(M28UnitInfo.refCategoryExperimentalArti, oUnit.UnitId) then iT3ArtiCount = iT3ArtiCount + 3
-            elseif EntityCategoryContains(M28UnitInfo.refCategoryNovaxCentre, oUnit.UnitId) then iCentreCount = iCentreCount + 1
-            elseif EntityCategoryContains(M28UnitInfo.refCategorySatellite, oUnit.UnitId) then iSatelliteCount = iSatelliteCount + 1
+            if M28UnitInfo.IsUnitValid(oUnit) then
+                if EntityCategoryContains(M28UnitInfo.refCategoryFixedT3Arti, oUnit.UnitId) then iT3ArtiCount = iT3ArtiCount + 1
+                elseif EntityCategoryContains(M28UnitInfo.refCategoryExperimentalArti, oUnit.UnitId) then iT3ArtiCount = iT3ArtiCount + 3
+                elseif EntityCategoryContains(M28UnitInfo.refCategoryNovaxCentre, oUnit.UnitId) then iCentreCount = iCentreCount + 1
+                elseif EntityCategoryContains(M28UnitInfo.refCategorySatellite, oUnit.UnitId) then iSatelliteCount = iSatelliteCount + 1
+                end
             end
         end
-        tTeamData[iTeam][refiEnemyNovaxCount] = math.max(iSatelliteCount, iCentreCount)
-        tTeamData[iTeam][refiEnemyT3ArtiCount] = iT3ArtiCount
     end
+    if M28Utilities.IsTableEmpty(tTeamData[iTeam][reftEnemyMobileSatellites]) == false then
+        local iMobileSatelliteCount = 0
+        for iUnit, oUnit in tTeamData[iTeam][reftEnemyMobileSatellites] do
+            if M28UnitInfo.IsUnitValid(oUnit) then
+                iMobileSatelliteCount = iMobileSatelliteCount + 1
+            end
+        end
+        iSatelliteCount = math.max(iSatelliteCount, iMobileSatelliteCount)
+    end
+    tTeamData[iTeam][refiEnemyNovaxCount] = math.max(iSatelliteCount, iCentreCount)
+    tTeamData[iTeam][refiEnemyT3ArtiCount] = iT3ArtiCount
     --If enemy has nuke and novax/t3 arti then upgrade shields covering SMD
     if (tTeamData[iTeam][refiEnemyNovaxCount] > 0 or tTeamData[iTeam][refiEnemyT3ArtiCount] > 0) then
         if M28Utilities.IsTableEmpty(tTeamData[iTeam][reftEnemyNukeLaunchers]) == false then
@@ -6003,6 +6342,9 @@ function RefreshArtiAndNovaxCount(iTeam)
     end
 end
 
+-- @intent Evaluate whether enemy unit oUnit should be added to or removed from iTeam's toActiveSnipeTargets (or air subteams' reftoPriorityTorpedoUnitTargets when underwater) based on health/shield ratios, FAF full-share rating filter, nearby friendly ACUs, bomber kill thresholds, nearby ground DF advantage, and covering enemy shields.
+-- @verify L2
+-- @param iTeam : Int
 function ConsiderAddingUnitAsSnipeTarget(oUnit, iTeam)
     local sFunctionRef = 'ConsiderAddingUnitAsSnipeTarget'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -6038,7 +6380,7 @@ function ConsiderAddingUnitAsSnipeTarget(oUnit, iTeam)
             if iMaxShield == 0 or (iHealthPercent < iBaseHealthThreshold and (iHealthPercent < 0.4 or iCurShield / iMaxShield < 0.3)) then
                 --Dont try and snipe lowest rated players on enemy team in full share
                 local bLowRatedTarget = false
-                if M28Utilities.bFAFActive and not(tTeamData[oUnit:GetAIBrain().M28Team][refbAssassinationOrSimilar]) and ScenarioInfo.Options.Share == 'FullShare' and oUnit:GetAIBrain().Rating < 1500 then
+                if M28Utilities.bFAFActive and not(tTeamData[oUnit:GetAIBrain().M28Team][refbAssassinationOrSimilar]) and ScenarioInfo.Options.Share == 'FullShare' and oUnit:GetAIBrain().Rating and oUnit:GetAIBrain().Rating < 1500 then
                     --Get the average rating on the enemy team
                     local iTotalRating = 0
                     local iBrainCount = 0
@@ -6128,7 +6470,7 @@ function ConsiderAddingUnitAsSnipeTarget(oUnit, iTeam)
                             if not(bAddAsSnipeTarget) and iHealthPercent <= 0.5 then
                                 --If we have a significant threat in range of the ACU then treat it as a snipe target if we also have more threat than the enemy
                                 local tACULZData, tACULZTeamData = M28Map.GetLandOrWaterZoneData(oUnit:GetPosition(), true, iTeam)
-                                if tACULZTeamData and tACULZTeamData[M28Map.subrefThreatEnemyDFStructures] <= 1200 and tACULZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] == 0 then
+                                if tACULZTeamData and (tACULZTeamData[M28Map.subrefThreatEnemyDFStructures] or 0) <= 1200 and (tACULZTeamData[M28Map.subrefiNearbyEnemyLongRangeDFThreat] or 0) == 0 then
                                     local aiBrain = GetFirstActiveM28Brain(iTeam)
                                     local iNearbyThreatToACUSearchDist = 35
                                     if oUnit[M28UnitInfo.refbIsSnipeTarget] then iNearbyThreatToACUSearchDist = 45 end
@@ -6256,81 +6598,59 @@ function ConsiderAddingUnitAsSnipeTarget(oUnit, iTeam)
     end
 end
 
+-- @intent Under strong T3 air control and >= 20 gross mass, add visible underwater enemy ACUs (intel-honest via CanSeeUnit, no enemy eco peek per P9-A3) to iAirSubteam's reftoPriorityTorpedoUnitTargets provided no non-ACU big enemy threat exists.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iAirSubteam : Int
 function CheckForHidingACU(iTeam, iAirSubteam)
-    --Intended to cover humans trying to keep their ACU hidden e.g. in a transport or underwater; called via air team overseer on a loop
+    --Intended to cover humans trying to keep their ACU hidden underwater; intel-honest (no direct enemy eco peek or unseen-ACU scouting)
     local sFunctionRef = 'CheckForHidingACU'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
     
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering for iTeam='..(iTeam or 'nil')..'; iAirSubteam='..(iAirSubteam or 'nil')..'; Have air control='..tostring(tAirSubteamData[iAirSubteam][refbHaveAirControl] or false)..'; Highest friendly air fac tech='..(tTeamData[iTeam][subrefiHighestFriendlyAirFactoryTech] or 'nil')..'; Gross mass='..(tTeamData[iTeam][subrefiTeamGrossMass] or 'nil')..'; Enemy air to ground='..(tTeamData[iTeam][refiEnemyAirToGroundThreat] or 'nil')..'; Our bomber threat='..(tAirSubteamData[iAirSubteam][subrefiOurT1ToT3BomberThreat] or 'nil')..'; Our gunship threat='..(tAirSubteamData[iAirSubteam][subrefiOurGunshipThreat] or 'nil')..'; Time='..GetGameTimeSeconds()) end
     if tAirSubteamData[iAirSubteam][refbHaveAirControl] and tTeamData[iTeam][subrefiHighestFriendlyAirFactoryTech] >= 3 and tTeamData[iTeam][subrefiTeamGrossMass] >= 20 and math.max(tTeamData[iTeam][refiEnemyAirToGroundThreat], 500) < math.max(tAirSubteamData[iAirSubteam][subrefiOurT1ToT3BomberThreat], tAirSubteamData[iAirSubteam][subrefiOurGunshipThreat]) * 0.1 then
         if M28Utilities.IsTableEmpty(tTeamData[iTeam][reftEnemyACUs]) == false then
-            --Check we have much more mass than all enemies
-            local iEnemyMass = 0
-            for iBrain, oBrain in tTeamData[iTeam][subreftoEnemyBrains] do
-                if not(oBrain:IsDefeated()) then
-                    iEnemyMass = iEnemyMass + oBrain:GetEconomyIncome('MASS')
-                end
+            local aiBrain
+            for iBrain, oBrain in tAirSubteamData[iAirSubteam][subreftoFriendlyM28Brains] do
+                aiBrain = oBrain
+                break
             end
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iEnemyMass='..iEnemyMass) end
-            local bEnemyHasBigThreat
-            if iEnemyMass * 10 < math.min(tTeamData[iTeam][subrefiTeamGrossMass], 40) then
-                --for sReferenceTable, iCategory in tEnemyBigThreatCategories do
-                local bRecorded
-                local aiBrain
-                for iBrain, oBrain in tAirSubteamData[iAirSubteam][subreftoFriendlyM28Brains] do
-                    aiBrain = oBrain
-                    break
-                end
+            if not(aiBrain) then return end
 
-                local function CheckForBigThreats()
-                    if bEnemyHasBigThreat == nil then
-                        bEnemyHasBigThreat = false
-                        --Check no big threat categories
-                        for sReferenceTable, iCategory in tEnemyBigThreatCategories do
-                            if M28Utilities.IsTableEmpty(tTeamData[iTeam][sReferenceTable]) == false then
-                                for iBigThreat, oBigThreat in tTeamData[iTeam][sReferenceTable] do
-                                    if not(EntityCategoryContains(categories.COMMAND, oBigThreat.UnitId)) then
-                                        bEnemyHasBigThreat = true
-                                        break
-                                    end
+            local bEnemyHasBigThreat
+            -- @intent Lazy-memoized helper inside CheckForHidingACU that sets outer bEnemyHasBigThreat = true if any valid non-COMMAND unit exists in iTeam's tEnemyBigThreatCategories tables.
+            local function CheckForBigThreats()
+                if bEnemyHasBigThreat == nil then
+                    bEnemyHasBigThreat = false
+                    --Check no big threat categories
+                    for sReferenceTable, iCategory in tEnemyBigThreatCategories do
+                        if M28Utilities.IsTableEmpty(tTeamData[iTeam][sReferenceTable]) == false then
+                            for iBigThreat, oBigThreat in tTeamData[iTeam][sReferenceTable] do
+                                if M28UnitInfo.IsUnitValid(oBigThreat) and not(EntityCategoryContains(categories.COMMAND, oBigThreat.UnitId)) then
+                                    bEnemyHasBigThreat = true
+                                    break
                                 end
                             end
                         end
                     end
                 end
-                for iACU, oACU in tTeamData[iTeam][reftEnemyACUs] do
-                    if not(M28UnitInfo.CanSeeUnit(aiBrain, oACU)) then
-                        CheckForBigThreats()
-                        if bEnemyHasBigThreat then break end
-                        bRecorded = false
+            end
 
-                        if not(tAirSubteamData[iAirSubteam][reftPriorityUnitsWantingAirScout]) then
-                            tAirSubteamData[iAirSubteam][reftPriorityUnitsWantingAirScout] = {}
-                        elseif oACU[M28Air.refiTimeLastWantedPriorityAirScout] and M28Utilities.IsTableEmpty(tAirSubteamData[iAirSubteam][reftPriorityUnitsWantingAirScout]) == false then
-                            for iUnit, oUnit in tAirSubteamData[iAirSubteam][reftPriorityUnitsWantingAirScout] do
-                                if oUnit == oACU then bRecorded = true break end
-                            end
+            for iACU, oACU in tTeamData[iTeam][reftEnemyACUs] do
+                if M28UnitInfo.IsUnitValid(oACU) and M28UnitInfo.CanSeeUnit(aiBrain, oACU) and M28UnitInfo.IsUnitUnderwater(oACU) then
+                    CheckForBigThreats()
+                    if bEnemyHasBigThreat then break end
+                    local bRecorded = false
+                    if not(tAirSubteamData[iAirSubteam][reftoPriorityTorpedoUnitTargets]) then
+                        tAirSubteamData[iAirSubteam][reftoPriorityTorpedoUnitTargets] = {}
+                    elseif M28Utilities.IsTableEmpty(tAirSubteamData[iAirSubteam][reftoPriorityTorpedoUnitTargets]) == false then
+                        for iUnit, oUnit in tAirSubteamData[iAirSubteam][reftoPriorityTorpedoUnitTargets] do
+                            if oUnit == oACU then bRecorded = true break end
                         end
-                        oACU[M28Air.refiTimeLastWantedPriorityAirScout] = GetGameTimeSeconds()
-                        if not(bRecorded) then
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': recording we have a priority scout target, for enemy ACU owned by '..oACU:GetAIBrain().Nickname) end
-                            table.insert(tAirSubteamData[iAirSubteam][reftPriorityUnitsWantingAirScout], oACU)
-                        end
-                    elseif M28UnitInfo.IsUnitUnderwater(oACU) then
-                        CheckForBigThreats()
-                        if bEnemyHasBigThreat then break end
-                        bRecorded = false
-                        if not(tAirSubteamData[iAirSubteam][reftoPriorityTorpedoUnitTargets]) then
-                            tAirSubteamData[iAirSubteam][reftoPriorityTorpedoUnitTargets] = {}
-                        elseif M28Utilities.IsTableEmpty(tAirSubteamData[iAirSubteam][reftoPriorityTorpedoUnitTargets]) == false then
-                            for iUnit, oUnit in tAirSubteamData[iAirSubteam][reftoPriorityTorpedoUnitTargets] do
-                                if oUnit == oACU then bRecorded = true end
-                            end
-                        end
-                        if not(bRecorded) then
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding ACU as a priority target for torpedo bombers') end
-                            table.insert(tAirSubteamData[iAirSubteam][reftoPriorityTorpedoUnitTargets], oACU)
-                        end
+                    end
+                    if not(bRecorded) then
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding visible underwater ACU as a priority target for torpedo bombers') end
+                        table.insert(tAirSubteamData[iAirSubteam][reftoPriorityTorpedoUnitTargets], oACU)
                     end
                 end
             end
@@ -6339,6 +6659,9 @@ function CheckForHidingACU(iTeam, iAirSubteam)
 end
 
 
+-- @intent Per-team 1s loop calling ConsiderAddingUnitAsSnipeTarget on every tracked enemy ACU until no active M28 brains remain or late-game heavy enemy air + experimental exit criteria terminate snipe monitoring.
+-- @verify L2
+-- @param iTeam : Int
 function SnipeOverseer(iTeam)
     local sFunctionRef = 'SnipeOverseer'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -6369,6 +6692,9 @@ function SnipeOverseer(iTeam)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': end of code') end
 end
 
+-- @intent Singleton per-team 1s loop that clears refbFocusOnT1Spam once time >= 480s, high enemy/friendly tech, air-to-ground/T2-arti/LR-DF/experimental threats, high mex share (75% or 65% vs T2), non-spam personalities, 10km naval/air/energy triggers, or NoRush occur.
+-- @verify L2
+-- @param iTeam : Int
 function MonitorLeavingT1SpamMode(iTeam)
     local sFunctionRef = 'MonitorLeavingT1SpamMode'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -6402,7 +6728,7 @@ function MonitorLeavingT1SpamMode(iTeam)
                         bAllPersonalitiesDontWantSpam = false
                     end
                 end
-                if (iTotalMexCount >= iMexesWantedToExitPre10m and GetGameTimeSeconds() <= 600) or (iTotalMexCount >= iMexesWantedToExitPost10mOrEnemyT2 and (GetGameTimeSeconds() >= 600 or tTeamData[iTeam][subrefiHighestEnemyGroundTech] >= 2 or tTeamData[iTeam][subrefiHighestEnemyAirTech] >= 2)) then
+                if iTotalMexCount >= iMexesWantedToExitPre10m or (iTotalMexCount >= iMexesWantedToExitPost10mOrEnemyT2 and (tTeamData[iTeam][subrefiHighestEnemyGroundTech] >= 2 or tTeamData[iTeam][subrefiHighestEnemyAirTech] >= 2)) then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to leave as have most of hte mexes on the map') end
                     break
                 elseif bAllPersonalitiesDontWantSpam then
@@ -6410,7 +6736,7 @@ function MonitorLeavingT1SpamMode(iTeam)
                     break
                 end
                 --Exit t1 spam mode early on 10km maps
-                if M28Map.iMapSize >= 512 and (GetGameTimeSeconds() >= 600 or (tTeamData[iTeam][subrefiHighestEnemyNavyTech] or 0) >= 1 or (tTeamData[iTeam][subrefiHighestFriendlyNavalFactoryTech] or 0) >= 1 or (tTeamData[iTeam][subrefiHighestFriendlyAirFactoryTech] or 0) >= 2 or tTeamData[iTeam][subrefiTeamGrossEnergy] >= 900 * tTeamData[iTeam][refiHighestBrainResourceMultiplier]) then
+                if M28Map.iMapSize >= 512 and ((tTeamData[iTeam][subrefiHighestEnemyNavyTech] or 0) >= 1 or (tTeamData[iTeam][subrefiHighestFriendlyNavalFactoryTech] or 0) >= 1 or (tTeamData[iTeam][subrefiHighestFriendlyAirFactoryTech] or 0) >= 2 or tTeamData[iTeam][subrefiTeamGrossEnergy] >= 900 * tTeamData[iTeam][refiHighestBrainResourceMultiplier]) then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': 10km so want to leave earlier than if was 5k') end
                     break
                 end
@@ -6425,6 +6751,9 @@ function MonitorLeavingT1SpamMode(iTeam)
     end
 end
 
+-- @intent Singleton per-team 10s loop pruning reftoVulnerableFatboys entries once a Fatboy's shield recovers to >= 1500 and >= 60% of max shield or it goes underwater.
+-- @verify L2
+-- @param iTeam : Int
 function MonitorVulnerableFatboys(iTeam)
     if not(tTeamData[iTeam][refbActiveVulnerableFatboyMonitor]) then
         tTeamData[iTeam][refbActiveVulnerableFatboyMonitor] = true
@@ -6444,6 +6773,9 @@ function MonitorVulnerableFatboys(iTeam)
     end
 end
 
+-- @intent Prune stale entries from iTeam's reftRecentEnemyTeleportDetails when the teleporting unit is invalid, >= 180s old, lacks an active teleport location, or moved >= 5 units from the recorded target.
+-- @verify L2
+-- @param iTeam : Int
 function RefreshRecentEnemyTeleportLocations(iTeam)
     local sFunctionRef = 'RefreshRecentEnemyTeleportLocations'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -6459,6 +6791,9 @@ function RefreshRecentEnemyTeleportLocations(iTeam)
     end
 end
 
+-- @intent Per-satellite 1s loop stamping refiTimeOfNearbyEnemyNovax on the satellite's current zone and every land/water zone within map-size-scaled proximity thresholds (150/200 on >= 1000 maps, 100/150 otherwise).
+-- @verify L2
+-- @param iTeam : Int
 function EnemyNovaxSatelliteMonitor(oNovax, iTeam)
     --Tracks enemy novax and flags for zones that are near it (so they can e.g. get more mobile shielding)
     local sFunctionRef = 'EnemyNovaxSatelliteMonitor'
@@ -6505,6 +6840,9 @@ function EnemyNovaxSatelliteMonitor(oNovax, iTeam)
 end
 
 
+-- @intent Compute and store tTeamData[iTeam][refbAssassinationOrSimilar] based on victory/share options, active M28/friendly brain counts, and remaining team ACU count under FAF decapitation.
+-- @verify L2
+-- @param iTeam : Int
 function SetIfLoseGameOnACUDeath(iTeam)
     local bAssassinationOrSimilar = true
     if ScenarioInfo.Options.Share == 'FullShare' or ScenarioInfo.Options.Victory == 'team_assassination' or not(M28Utilities.bFAFActive) then --For non-faf can xfer units to teammate when ACU dies; FAF prevents this
@@ -6547,6 +6885,9 @@ function SetIfLoseGameOnACUDeath(iTeam)
     tTeamData[iTeam][refbAssassinationOrSimilar] = bAssassinationOrSimilar
 end
 
+-- @intent After map setup on non-campaign, non-low-mex, non-NoRush maps, probabilistically assign opening strategies across iTeam: first bomber (disabled in LOUD/QUIET per P9-A6, checking faction restrictions and excluding M28Easy), disabling engi-hunter engineers or LABs, Cybran/Seraphim T2 bomber snipes, and refbStratsOverGunships (10% base / 50% in QUIET per P9-A6).
+-- @verify L2
+-- @param iTeam : Int
 function ConsiderSpecialStrategyAssignment(iTeam)
     local sFunctionRef = 'ConsiderSpecialStrategyAssignment'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -6591,7 +6932,7 @@ function ConsiderSpecialStrategyAssignment(iTeam)
             iBomberChance = math.min(0.5, iBomberChance * (1 + 0.6 * iAirOrRushCount / math.max(1, table.getn(tTeamData[iTeam][subreftoFriendlyActiveM28Brains]))))
         end
 
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iBomberChance='..iBomberChance..'; ScenarioInfo.Options.Score='..ScenarioInfo.Options.Score) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iBomberChance='..iBomberChance..'; ScenarioInfo.Options.Score='..tostring(ScenarioInfo.Options.Score or 'nil')) end
         if iBomberChance * 100 >= math.random(1, 100) then
             --Consider early bomber strategy for brain with closest enemy (unless in LOUD since bombers suck in LOUD or QUIET because you stall doing Bomber build order even with 1.1 AIx)
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if want to go first bomber, M28Utilities.bQuietModActive='..tostring(M28Utilities.bQuietModActive or false)..'; Time='..GetGameTimeSeconds()) end
@@ -6599,10 +6940,22 @@ function ConsiderSpecialStrategyAssignment(iTeam)
                 local iClosestEnemy = 700 --Dont want to consider if enemy is further away than this; e.g. burial mounds in LOUD players were 792 apart, and is probably at a borderline distnce for if want to
                 local oM28BrainWithClosestEnemy, iCurDist, iCurPlateau, iCurZone
                 local tFirstClosestEnemyBase
+                local tFactionT1BomberAndAirFac = {
+                    [M28UnitInfo.refFactionUEF] = {'uea0103', 'ueb0102'},
+                    [M28UnitInfo.refFactionAeon] = {'uaa0103', 'uab0102'},
+                    [M28UnitInfo.refFactionCybran] = {'ura0103', 'urb0102'},
+                    [M28UnitInfo.refFactionSeraphim] = {'xsa0103', 'xsb0102'},
+                }
+                -- @intent Helper inside ConsiderSpecialStrategyAssignment returning true iff neither oCandidateBrain's faction-specific T1 bomber nor T1 air factory blueprint is restricted for its army (P9-A6).
+                local function CanBrainBuildFactionFirstBomber(oCandidateBrain)
+                    local tPair = tFactionT1BomberAndAirFac[oCandidateBrain:GetFactionIndex()] or tFactionT1BomberAndAirFac[M28UnitInfo.refFactionUEF]
+                    local iArmyIdx = oCandidateBrain:GetArmyIndex()
+                    return not(M28UnitInfo.IsUnitRestricted(tPair[1], iArmyIdx)) and not(M28UnitInfo.IsUnitRestricted(tPair[2], iArmyIdx))
+                end
 
                 for iBrain, oBrain in tTeamData[iTeam][subreftoFriendlyActiveM28Brains] do
                     --Ignore if have chosen a land AI, or cant build bombers or t1 air facs
-                    if not(oBrain[M28Overseer.refbPrioritiseLand]) and not(oBrain.M28Easy) and not(M28UnitInfo.IsUnitRestricted('uea0103', oBrain:GetArmyIndex())) and not(M28UnitInfo.IsUnitRestricted('ueb0102', oBrain:GetArmyIndex())) then
+                    if not(oBrain[M28Overseer.refbPrioritiseLand]) and not(oBrain.M28Easy) and CanBrainBuildFactionFirstBomber(oBrain) then
                         --Get dist to closest enemy
                         local tCurStart = M28Map.GetPlayerStartPosition(oBrain)
                         iCurPlateau, iCurZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(tCurStart)
@@ -6618,7 +6971,7 @@ function ConsiderSpecialStrategyAssignment(iTeam)
                         end
                     end
                 end
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Flagging we want first bomber for oM28BrainWithClosestEnemy='..(oM28BrainWithClosestEnemy.Nickname or 'nil')) end
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Flagging we want first bomber for oM28BrainWithClosestEnemy='..(oM28BrainWithClosestEnemy and oM28BrainWithClosestEnemy.Nickname or 'nil')) end
                 if oM28BrainWithClosestEnemy then
                     oM28BrainWithClosestEnemy[M28Overseer.refbFirstBomber] = true
                     tAirSubteamData[oM28BrainWithClosestEnemy.M28AirSubteam][refbDontBuildEngiHunterEngineers] = true
@@ -6629,7 +6982,7 @@ function ConsiderSpecialStrategyAssignment(iTeam)
                         local iSecondClosestEnemy = 700
                         for iBrain, oBrain in tTeamData[iTeam][subreftoFriendlyActiveM28Brains] do
                             --Ignore if have chosen a land AI, or cant build bombers or t1 air facs
-                            if not(oBrain[M28Overseer.refbPrioritiseLand]) and not(oBrain == oM28BrainWithClosestEnemy) and not(M28UnitInfo.IsUnitRestricted('uea0103', oBrain:GetArmyIndex())) and not(M28UnitInfo.IsUnitRestricted('ueb0102', oBrain:GetArmyIndex())) then
+                            if not(oBrain[M28Overseer.refbPrioritiseLand]) and not(oBrain.M28Easy) and not(oBrain == oM28BrainWithClosestEnemy) and CanBrainBuildFactionFirstBomber(oBrain) then
                                 --Get dist to closest enemy
                                 local tCurStart = M28Map.GetPlayerStartPosition(oBrain)
                                 iCurPlateau, iCurZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(tCurStart)
@@ -6662,7 +7015,7 @@ function ConsiderSpecialStrategyAssignment(iTeam)
             end
         end
         --Dont build LABs at all some of the time
-        if not(ScenarioInfo.Options.M28PrioritiseBPs == 2) and math.random(1, 10) <= 4 then
+        if not(tonumber(ScenarioInfo.Options.M28PrioritiseBPs or 0) == 2) and math.random(1, 10) <= 4 then
             for iBrain, oBrain in tTeamData[iTeam][subreftoFriendlyActiveM28Brains] do
                 oBrain[M28Factory.reftBlueprintPriorityOverride]['ual0106'] = -1000 --LAB
                 oBrain[M28Factory.reftBlueprintPriorityOverride]['url0106'] = -1000 --LAB
@@ -6686,7 +7039,7 @@ function ConsiderSpecialStrategyAssignment(iTeam)
             local bHaveSuitableBrain = false
             local toBrainsToConsiderSniping = {}
             for iBrain, oBrain in tTeamData[iTeam][subreftoFriendlyActiveM28Brains] do
-                if not(oBrain.M28Easy) and oBrain[M28Overseer.refbPrioritiseAir] or not(oBrain[M28Overseer.refbPrioritiseLand] or oBrain[M28Overseer.refbPrioritiseNavy] or oBrain[M28Overseer.refbPrioritiseHighTech]) then
+                if not(oBrain.M28Easy) and (oBrain[M28Overseer.refbPrioritiseAir] or not(oBrain[M28Overseer.refbPrioritiseLand] or oBrain[M28Overseer.refbPrioritiseNavy] or oBrain[M28Overseer.refbPrioritiseHighTech])) then
                     if oBrain:GetFactionIndex() == M28UnitInfo.refFactionCybran then
                         bHaveSuitableBrain = true
                         table.insert(toBrainsToConsiderSniping, oBrain)
@@ -6713,6 +7066,9 @@ function ConsiderSpecialStrategyAssignment(iTeam)
     end
 end
 
+-- @intent Singleton per-team monitor selecting the closest core zone (> 100u away, without nearby TML battery) to a long-range DF enemy experimental, flagging refbGetTMLBattery and adjacent refbNearbyTMLBattery once >= 25% complete, and clearing refbGetTMLBattery (plus adjacent refbNearbyTMLBattery if 0 completed TMLs exist per P9-A4) upon target death.
+-- @verify L2
+-- @param iTeam : Int
 function ConsiderTMLForLongRangeEnemyThreat(iTeam)
     local sFunctionRef = 'ConsiderTMLForLongRangeEnemyThreat'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
@@ -6725,10 +7081,12 @@ function ConsiderTMLForLongRangeEnemyThreat(iTeam)
         local iCurPlateau
         local iClosestPlateau, iClosestZone
         if M28Utilities.IsTableEmpty(tTeamData[iTeam][reftoLongRangeEnemyDFUnits]) == false then
+            local tCoreZonesByPlateau = tTeamData[iTeam][reftiCoreZonesByPlateau]
             for iUnit, oUnit in tTeamData[iTeam][reftoLongRangeEnemyDFUnits] do
-                iCurPlateau = (oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][1] or NavUtils.GetTerrainLabel(M28Map.refPathingTypeHover, oUnit:GetPosition()))
-                if iCurPlateau > 0 and M28Utilities.IsTableEmpty(tTeamData[iTeam][reftiCoreZonesByPlateau][iCurPlateau]) == false then
-                    for iZone, bTrue in tTeamData[iTeam][reftiCoreZonesByPlateau][iCurPlateau] do
+                local tAssignedPZ = oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam] and oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam]
+                iCurPlateau = (tAssignedPZ and tAssignedPZ[1]) or NavUtils.GetTerrainLabel(M28Map.refPathingTypeHover, oUnit:GetPosition())
+                if (iCurPlateau or 0) > 0 and tCoreZonesByPlateau and M28Utilities.IsTableEmpty(tCoreZonesByPlateau[iCurPlateau]) == false then
+                    for iZone, bTrue in tCoreZonesByPlateau[iCurPlateau] do
                         local tLZData = M28Map.tAllPlateaus[iCurPlateau][M28Map.subrefPlateauLandZones][iZone]
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurPlateau='..iCurPlateau..'; iZone='..iZone..'; tLZData[M28Map.subrefMidpoint]='..repru(tLZData[M28Map.subrefMidpoint])..'; Unit position='..repru(oUnit:GetPosition())) end
                         iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tLZData[M28Map.subrefMidpoint])
@@ -6749,7 +7107,7 @@ function ConsiderTMLForLongRangeEnemyThreat(iTeam)
                 end
             end
         end
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished searching for oClosestLREnemy, oClosestLREnemy='..(oClosestLREnemy.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oClosestLREnemy) or 'nil')..'; iClosestZone='..(iClosestZone or 'nil')) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished searching for oClosestLREnemy, oClosestLREnemy='..(oClosestLREnemy and oClosestLREnemy.UnitId or 'nil')..(oClosestLREnemy and M28UnitInfo.GetUnitLifetimeCount(oClosestLREnemy) or '')..'; iClosestZone='..(iClosestZone or 'nil')) end
         if oClosestLREnemy then
             --Wait until it is enough of a threat to warrant a response
             while M28UnitInfo.IsUnitValid(oClosestLREnemy) and oClosestLREnemy:GetFractionComplete() < 0.25 do
@@ -6761,8 +7119,7 @@ function ConsiderTMLForLongRangeEnemyThreat(iTeam)
                 local tLZTeamData = tLZData[M28Map.subrefLZTeamData][iTeam]
                 if tLZTeamData then
                     tLZTeamData[M28Map.refbGetTMLBattery] = true
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Flagging primary TML battery iCurPlateau='..iCurPlateau..'; iClosestZone='..iClosestZone) end
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Flagging primary TML battery iCurPlateau='..iCurPlateau..'; iClosestZone='..iClosestZone..' due to '..oClosestLREnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestLREnemy)..' owned by '..oClosestLREnemy:GetAIBrain().Nickname..' at time='..GetGameTimeSeconds()) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Flagging primary TML battery iClosestPlateau='..iClosestPlateau..'; iClosestZone='..iClosestZone..' due to '..oClosestLREnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oClosestLREnemy)..' owned by '..oClosestLREnemy:GetAIBrain().Nickname..' at time='..GetGameTimeSeconds()) end
                     if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
                         for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
                             local tAdjLZTeamData = M28Map.tAllPlateaus[iClosestPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
@@ -6772,8 +7129,16 @@ function ConsiderTMLForLongRangeEnemyThreat(iTeam)
                     while M28UnitInfo.IsUnitValid(oClosestLREnemy) do --i.e. if the unit we built TML in response to is dead, then dont consider others
                         WaitTicks(M28Land.iTicksPerLandCycle)
                     end
-                    --Clear the LZ flag if hte unit we built TML battery in response to is dead, and free up monitor so can build in another zone if needed
+                    --Clear the LZ flag if the unit we built TML battery in response to is dead, and clear refbNearbyTMLBattery on adjacent zones if no TML was built
                     tLZTeamData[M28Map.refbGetTMLBattery] = false
+                    if M28Conditions.GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZTeamData, M28UnitInfo.refCategoryTML) == 0 then
+                        if ((tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil and next(tLZData[M28Map.subrefLZAdjacentLandZones]) ~= nil) then
+                            for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] do
+                                local tAdjLZTeamData = M28Map.tAllPlateaus[iClosestPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam]
+                                tAdjLZTeamData[M28Map.refbNearbyTMLBattery] = false
+                            end
+                        end
+                    end
                 else
                     M28Utilities.ErrorHandler('Somehow have a closest enemy but not a valid land zone', false, true)
                 end
@@ -6783,30 +7148,35 @@ function ConsiderTMLForLongRangeEnemyThreat(iTeam)
     end
 end
 
+-- @intent Intel-honest per-enemy-ACU monitor (P9-A3) polling every 1s while the ACU upgrades sEnhancement: aborts if enhancement changes or progress drops, and sets refbEnemyHasTeleport = true once the ACU has been spotted via CanSeeUnit and reaches >= 10% work progress.
+-- @verify L2
+-- @param iTeam : Int
+-- @param sEnhancement : String?
 function MonitorEnemyTeleportUpgrade(oACU, iTeam, sEnhancement)
-    --If M28 is an enemy then monitor for each enemy M28 team to see if we gain visual of the ACU, and if/when we have visual, wait until they are 15% done with the teleport upgrade and then flag that enemy has teleport (so we can start taking countermeasures)
+    --If M28 is an enemy then monitor for each enemy M28 team to see if we gain visual of the ACU, and if/when we have visual, wait until they are 10% done with the teleport upgrade and then flag that enemy has teleport (so we can start taking countermeasures)
     local sFunctionRef = 'MonitorEnemyTeleportUpgrade'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelTeam, sFunctionRef)
 
     local oM28Brain = GetFirstActiveM28Brain(iTeam)
-    local iProgressToWorryAboutTeleDefence = math.random(15, 50)/100
+    if not(oM28Brain) then return end
     local bHaveSeenUpgradingOrSimilar = false
     local iPrevProgress = 0
     if M28UnitInfo.IsUnitValid(oACU) then iPrevProgress = oACU:GetWorkProgress() end
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, oACU='..oACU.UnitId..' owned by '..oACU:GetAIBrain().Nickname..'; iTeam='..iTeam..'; oM28Brain='..oM28Brain.Nickname..'; sEnhancement='..sEnhancement..'; Unit state='..M28UnitInfo.GetUnitState(oACU)..'; Is ACU upgrading='..tostring(oACU:IsUnitState('Upgrading'))..'; tTeamData[iTeam][refbEnemyHasTeleport]='..tostring(tTeamData[iTeam][refbEnemyHasTeleport] or false)..'; First 2 conditions='..tostring(M28UnitInfo.IsUnitValid(oACU) and oACU:IsUnitState('Upgrading'))..'; Second two='..tostring(not(oM28Brain.M28IsDefeated) and not(tTeamData[iTeam][refbEnemyHasTeleport]))..'; oM28Brain.M28IsDefeated='..tostring(oM28Brain.M28IsDefeated or false)..'; iProgressToWorryAboutTeleDefence='..iProgressToWorryAboutTeleDefence..'; Time='..GetGameTimeSeconds()) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of code, oACU='..oACU.UnitId..' owned by '..oACU:GetAIBrain().Nickname..'; iTeam='..iTeam..'; oM28Brain='..oM28Brain.Nickname..'; sEnhancement='..sEnhancement..'; Unit state='..M28UnitInfo.GetUnitState(oACU)..'; Is ACU upgrading='..tostring(oACU:IsUnitState('Upgrading'))..'; tTeamData[iTeam][refbEnemyHasTeleport]='..tostring(tTeamData[iTeam][refbEnemyHasTeleport] or false)..'; First 2 conditions='..tostring(M28UnitInfo.IsUnitValid(oACU) and oACU:IsUnitState('Upgrading'))..'; Second two='..tostring(not(oM28Brain.M28IsDefeated) and not(tTeamData[iTeam][refbEnemyHasTeleport]))..'; oM28Brain.M28IsDefeated='..tostring(oM28Brain.M28IsDefeated or false)..'; Time='..GetGameTimeSeconds()) end
 
     while M28UnitInfo.IsUnitValid(oACU) and oACU:IsUnitState('Upgrading') and not(oM28Brain.M28IsDefeated) and not(tTeamData[iTeam][refbEnemyHasTeleport]) do
+        local iCurProgress = oACU:GetWorkProgress()
         --If progress has decreased cancel as enemy may have switched upgrades
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of loop, ACU progress='..oACU:GetWorkProgress()..'; Can see unit='..tostring(M28UnitInfo.CanSeeUnit(oM28Brain, oACU, true))..'; oACU[M28UnitInfo.refsLastEnhancementStarted]='..(oACU[M28UnitInfo.refsLastEnhancementStarted] or 'nil')) end
-        if not(oACU[M28UnitInfo.refsLastEnhancementStarted] == sEnhancement) or oACU:GetWorkProgress() < iPrevProgress then
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Start of loop, ACU progress='..iCurProgress..'; Can see unit='..tostring(M28UnitInfo.CanSeeUnit(oM28Brain, oACU, true))..'; oACU[M28UnitInfo.refsLastEnhancementStarted]='..(oACU[M28UnitInfo.refsLastEnhancementStarted] or 'nil')) end
+        if not(oACU[M28UnitInfo.refsLastEnhancementStarted] == sEnhancement) or iCurProgress < iPrevProgress then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont think we are still getting the upgrade') end
             break
         else
-            if bHaveSeenUpgradingOrSimilar or M28UnitInfo.CanSeeUnit(oM28Brain, oACU, true) or oACU:GetWorkProgress() >= iProgressToWorryAboutTeleDefence then
+            iPrevProgress = iCurProgress
+            if bHaveSeenUpgradingOrSimilar or M28UnitInfo.CanSeeUnit(oM28Brain, oACU, true) then
                 bHaveSeenUpgradingOrSimilar = true
-                if oACU:GetWorkProgress() >= 0.1 then
-
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy is upgrading teleporter, setting flag for iTeam='..iTeam..' at time='..GetGameTimeSeconds()..'; ACU work progress='..oACU:GetWorkProgress()) end
+                if iCurProgress >= 0.1 then
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy is upgrading teleporter, setting flag for iTeam='..iTeam..' at time='..GetGameTimeSeconds()..'; ACU work progress='..iCurProgress) end
                     tTeamData[iTeam][refbEnemyHasTeleport] = true
                     break
                 end
@@ -6817,6 +7187,9 @@ function MonitorEnemyTeleportUpgrade(oACU, iTeam, sEnhancement)
     end
 end
 
+-- @intent Wait 30s (modeling human inference of newly built mexes) and onboard valid oMex into each enemy M28 team via AssignUnitToLandZoneOrPond if not already considered for that team.
+-- @verify L2
+-- @param oMex : Unit?
 function ConsiderDelayedMexDetection(oMex)
     WaitSeconds(30) --Competent human will be able to infer a mex is built within this timeframe typically
     if M28UnitInfo.IsUnitValid(oMex) then
@@ -6833,22 +7206,31 @@ function ConsiderDelayedMexDetection(oMex)
     end
 end
 
+-- @intent Clear iTeam's subrefbTeamHasOmniVision flag and trigger M28Intel.RefreshOperationalIntelCoverage(true) to recompute operational intel without AIx omni.
+-- @verify L2
+-- @param iTeam : Int
 function TeamHasLostAIxOmniVision(iTeam)
     tTeamData[iTeam][subrefbTeamHasOmniVision] = false
     import('/mods/M28AI/lua/AI/M28Intel.lua').RefreshOperationalIntelCoverage(true)
 end
 
+-- @intent When bUnitDied is true, recompute refbHostileImmobileCombatCiviliansInZone for oUnit's zone; otherwise wait 1s, check whether oUnit is an immobile armed civilian (structure or speed <= 0.01 with DF > 10 / IF > 0 / anti-navy > 0), wait up to 50s for zone assignment, and mark both unit and zone.
+-- @verify L2
+-- @param iTeam : Int
+-- @param bUnitDied : Bool?
 function ConsiderHostileCivilianZoneFlagForDetectedUnit(oUnit, iTeam, bUnitDied)
     if bUnitDied then
         if M28Utilities.IsTableEmpty(tTeamData[iTeam][subreftoFriendlyActiveM28Brains]) == false then
             local iPlateauOrZero, iLandOrWaterZone, tLZOrWZTeamData
-            if (oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][1] and oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2]) then
-                iPlateauOrZero = oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][1]
-                iLandOrWaterZone = oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2]
+            local tAssignedPZ = oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam] and oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam]
+            local iAssignedWZ = oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam] and oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam]
+            if tAssignedPZ and tAssignedPZ[1] and tAssignedPZ[2] then
+                iPlateauOrZero = tAssignedPZ[1]
+                iLandOrWaterZone = tAssignedPZ[2]
                 tLZOrWZTeamData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone][M28Map.subrefLZTeamData][iTeam]
-            elseif oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam] then
+            elseif iAssignedWZ then
                 iPlateauOrZero = 0
-                iLandOrWaterZone = oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam]
+                iLandOrWaterZone = iAssignedWZ
                 tLZOrWZTeamData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iLandOrWaterZone]][M28Map.subrefPondWaterZones][iLandOrWaterZone][M28Map.subrefWZTeamData][iTeam]
             end
             if tLZOrWZTeamData and tLZOrWZTeamData[M28Map.refbHostileImmobileCombatCiviliansInZone] then
@@ -6870,21 +7252,24 @@ function ConsiderHostileCivilianZoneFlagForDetectedUnit(oUnit, iTeam, bUnitDied)
         if M28UnitInfo.IsUnitValid(oUnit) then
             --Check unit isn't moving, and has a combat attack
             if (EntityCategoryContains(categories.STRUCTURE, oUnit.UnitId) or M28UnitInfo.GetUnitSpeed(oUnit) <= 0.01)
-                    and (oUnit[M28UnitInfo.refiDFRange] or 0) > 10 or (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 or (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) > 0 then
+                    and ((oUnit[M28UnitInfo.refiDFRange] or 0) > 10 or (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 or (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) > 0) then
                 --Wait until we have assigned the unit a land or water zone
                 local iPlateauOrZero, iLandOrWaterZone
                 local iCurCycle = 0
                 local tLZOrWZTeamData
                 while M28UnitInfo.IsUnitValid(oUnit) do
-                    if (oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][1] and oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2]) then
-                        iPlateauOrZero = oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][1]
-                        iLandOrWaterZone = oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam][2]
+                    local tAssignedPZ = oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam] and oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam]
+                    local iAssignedWZ = oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam] and oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam]
+                    if tAssignedPZ and tAssignedPZ[1] and tAssignedPZ[2] then
+                        iPlateauOrZero = tAssignedPZ[1]
+                        iLandOrWaterZone = tAssignedPZ[2]
                         tLZOrWZTeamData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone][M28Map.subrefLZTeamData][iTeam]
-                    elseif oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam] then
+                    elseif iAssignedWZ then
                         iPlateauOrZero = 0
-                        iLandOrWaterZone = oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam]
+                        iLandOrWaterZone = iAssignedWZ
                         tLZOrWZTeamData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iLandOrWaterZone]][M28Map.subrefPondWaterZones][iLandOrWaterZone][M28Map.subrefWZTeamData][iTeam]
                     end
+                    if tLZOrWZTeamData then break end
                     iCurCycle = iCurCycle + 1
                     if iCurCycle >= 10 then break end
                     WaitSeconds(5)

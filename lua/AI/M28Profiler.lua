@@ -109,6 +109,13 @@ local iDebugFunctionSlot = 1
 local tDebugDecisionKeys = {}
 local iDebugDecisionSlot = 1
 
+-- @intent Inserts or updates sKey -> vValue in a fixed-size 1024-entry FIFO ring buffer (evicting the oldest key when full) and returns the next 1-based ring slot in [1, 1024].
+-- @verify L2
+-- @param iSlot : Int
+-- @requires iSlot >= 1
+-- @requires iSlot <= 1024
+-- @ensures result >= 1
+-- @ensures result <= 1024
 local function RememberDebugValue(tValues, tKeys, iSlot, sKey, vValue)
     if tValues[sKey] == nil then
         if tKeys[iSlot] then tValues[tKeys[iSlot]] = nil end
@@ -120,25 +127,31 @@ local function RememberDebugValue(tValues, tKeys, iSlot, sKey, vValue)
     return iSlot
 end
 
+-- @intent Maps a debug channel name to its M28Config suffix via tsDebugConfigSuffixByChannel, falling back to the raw channel string.
 local function GetDebugChannelSuffix(sDebugChannel)
     return tsDebugConfigSuffixByChannel[sDebugChannel] or sDebugChannel
 end
 
+-- @intent Returns true if global debug override or the channel-specific M28Config flag (looked up safely via rawget) is enabled; false otherwise.
 function IsDebugChannelEnabled(sDebugChannel)
     if bGlobalDebugOverride or M28Config.M28DebugGlobal then return true end
     local sChannelSuffix = GetDebugChannelSuffix(sDebugChannel)
-    return M28Config['M28Debug'..sChannelSuffix] or false
+    if not(sChannelSuffix) then return false end
+    return rawget(M28Config, 'M28Debug'..sChannelSuffix) or false
 end
 
+-- @intent Returns true iff M28Config.M28DebugFunctions explicitly enables logging for sFunctionRef.
 function IsDebugFunctionEnabled(sFunctionRef)
     return M28Config.M28DebugFunctions and M28Config.M28DebugFunctions[sFunctionRef] == true
 end
 
+-- @intent Returns the minimum seconds interval between debug log passes for sDebugChannel, falling back to M28DebugDefaultInterval or 5.
 function GetDebugChannelInterval(sDebugChannel)
     local sChannelSuffix = GetDebugChannelSuffix(sDebugChannel)
-    return M28Config['M28Debug'..sChannelSuffix..'Interval'] or M28Config.M28DebugDefaultInterval or 5
+    return (sChannelSuffix and rawget(M28Config, 'M28Debug'..sChannelSuffix..'Interval')) or M28Config.M28DebugDefaultInterval or 5
 end
 
+-- @intent Evaluates whether debug logging should run for (sDebugChannel, sFunctionRef) without allocating on the disabled/throttled fast path; returns (true, tDebugContext) when admitted or (false, nil) when suppressed.
 function GetDebugControl(sDebugChannel, sFunctionRef, iOptionalMinInterval, bForceDebug)
     -- Read live switches without suffix concatenation or helper calls on the
     -- common disabled path. Unknown channels retain the normal lookup behavior.
@@ -166,6 +179,7 @@ function GetDebugControl(sDebugChannel, sFunctionRef, iOptionalMinInterval, bFor
     return true, tDebugContext
 end
 
+-- @intent Emits sMessage via LOG when permitted by tDebugContext's per-call line budget and repeat-suppression window (unless bBypassRepeatWindow is true).
 function DebugLog(tDebugContext, sMessage, bBypassRepeatWindow)
     if not(tDebugContext) or not(sMessage) then return end
     if tDebugContext.iLineCount >= (tDebugContext.iMaxLinesPerFunctionCall or 6) then return end
@@ -182,6 +196,7 @@ function DebugLog(tDebugContext, sMessage, bBypassRepeatWindow)
     LOG(sMessage)
 end
 
+-- @intent Logs a structured key=value decision trace via DebugLog, bypassing repeat throttling whenever vState changed since the last recorded state for (sFunctionKey, sDecisionRef).
 function DebugDecision(tDebugContext, sDecisionRef, vState, sOptionalDetails)
     if not(tDebugContext) or not(sDecisionRef) then return end
 
@@ -198,11 +213,13 @@ function DebugDecision(tDebugContext, sDecisionRef, vState, sOptionalDetails)
     DebugLog(tDebugContext, sMessage, bStateChanged)
 end
 
+-- @intent Increments performance telemetry counter sCounterRef by iAmount (default 1) when game performance or micro-stutter checking is enabled in M28Config.
 function IncrementPerformanceCounter(sCounterRef, iAmount)
     if not(M28Config.M28RunGamePerformanceCheck) and not(M28Config.M28RunMicroStutterCheck) then return end
     tiPerformanceCounters[sCounterRef] = (tiPerformanceCounters[sCounterRef] or 0) + (iAmount or 1)
 end
 
+-- @intent Flushes M28Diagnostics losses, formats all tracked performance counters as a comma-separated summary string, and resets every counter to 0.
 local function ConsumePerformanceCounterSummary()
     M28Diagnostics.FlushLosses()
     local sSummary = ''
@@ -214,6 +231,7 @@ local function ConsumePerformanceCounterSummary()
     return sSummary
 end
 
+-- @intent Lazily imports and starts M28Timing's native profiler once the configured start delay/backoff tick has elapsed, returning true when active.
 local function StartTimingProfiler()
     if timingStarted then return true end
     if timingAttempted then return false end
@@ -227,6 +245,7 @@ local function StartTimingProfiler()
     return timingStarted
 end
 
+-- @intent Preserves legacy start/end function trace logging when M28DebugFunctionCalls is enabled and lazily boots M28Timing when M28RunProfiling is active.
 function FunctionProfiler(sFunctionRef, sStartOrEndRef)
     -- Preserve legacy trace markers; execution timing is automatic, including
     -- helpers, early returns and recursion that manual markers could not cover.
@@ -237,12 +256,14 @@ function FunctionProfiler(sFunctionRef, sStartOrEndRef)
     if not(timingStarted) and not(timingAttempted) then StartTimingProfiler() end
 end
 
+-- @intent Flushes accumulated M28Timing profiling rows to the log without stopping the profiler and updates timingLastOutputTick.
 function ProfilerOutput()
     if not(timingStarted) then return end
     timingProfiler.Flush(false)
     timingLastOutputTick = math.floor(GetGameTimeSeconds()*10)
 end
 
+-- @intent Background loop managing M28Timing profiler start/sample/flush intervals every tick while M28Config.M28RunProfiling remains true, flushing and cleaning up on stop.
 function ProfilerActualTimePerTick()
     if bActiveProfiler or not(M28Config.M28RunProfiling) then return end
     bActiveProfiler = true
@@ -271,6 +292,7 @@ function ProfilerActualTimePerTick()
     bActiveProfiler = false
 end
 
+-- @intent Debug call-hook callback that tallies called function names and logs + resets the histogram every iCycleSize (default 10000) calls.
 function OutputRecentFunctionCalls(sRef, iCycleSize)
     --NOTE: Insert below commented out code into e.g. the overseer for the second that want it.  Also can adjust the threshold for iFunctionCurCount from 10000, but if setting to 1 then only do for an individual tick or likely will crash the game
     --[[if not(bSetHook) and GetGameTimeSeconds() >= 1459 then
@@ -280,16 +302,19 @@ function OutputRecentFunctionCalls(sRef, iCycleSize)
         debug.sethook(M27Utilities.OutputRecentFunctionCalls, "c", 1)
     end--]]
 
-    local sName = tostring(debug.getinfo(2, "n").name)
-    if sName then tFunctionCallByName[sName] = (tFunctionCallByName[sName] or 0) + 1 end
+    local tInfo = debug.getinfo(2, "n")
+    local sName = (tInfo and tInfo.name and tostring(tInfo.name)) or 'unknown'
+    tFunctionCallByName[sName] = (tFunctionCallByName[sName] or 0) + 1
     iFunctionCurCount = iFunctionCurCount + 1
-    if iFunctionCurCount >= iCycleSize then
+    local iThreshold = (type(iCycleSize) == 'number' and iCycleSize > 0) and iCycleSize or 10000
+    if iFunctionCurCount >= iThreshold then
         iFunctionCurCount = 0
         LOG('Every function hook: tFunctionCallByName='..repru(tFunctionCallByName)..'; debug.traceback='..debug.traceback())
         tFunctionCallByName = {}
     end
 end
 
+-- @intent Debug stress-test helper that allocates iFactor * 1000 random numbers in tMemoryOverloadTable to simulate high Lua heap usage.
 function IncreaseMemoryUsage(iFactor)
     --To help debuging by generating high memory scenarios.  Examples of rough increased memory based on iFactor (very rough guides based on running once on a simple replay on flat 512 map and checking taskmanager):
     --10k = +50mb
@@ -311,6 +336,7 @@ function IncreaseMemoryUsage(iFactor)
     end
 end
 
+-- @intent Background debug monitor that logs Utils.ToBytes sizes of all M28AI module tables once every 60 seconds when Utils.ToBytes is available.
 function ShowFileMemoryUsage()
     local sFunctionRef = 'ShowFileMemoryUsage'
     local bDebugMessages, tDebugContext = GetDebugControl(refDebugChannelProfiler, sFunctionRef)
@@ -363,8 +389,10 @@ function ShowFileMemoryUsage()
             iMemoryCycleCount = iMemoryCycleCount + 1
             if iMemoryCycleCount >= 60 then
                 --This provides the size of any global tables in a file; if wanted to, can use ToBytes to point to a specific table in that file to narrow down on ones that are large
-                for sFileName, tGlobalTablesInFile in tsFileNames do
-                    LOG('ToBytes for '..sFileName..'='..Utils.ToBytes(tGlobalTablesInFile))
+                if Utils and Utils.ToBytes then
+                    for sFileName, tGlobalTablesInFile in tsFileNames do
+                        LOG('ToBytes for '..sFileName..'='..Utils.ToBytes(tGlobalTablesInFile))
+                    end
                 end
                 iMemoryCycleCount = 0
             end
@@ -376,6 +404,7 @@ function ShowFileMemoryUsage()
     FunctionProfiler(sFunctionRef, refProfilerEnd)
 end
 
+-- @intent Profiling benchmark helper that spawns all T2/T3/Experimental amphibious units at aiBrain's start position.
 function SpawnSetUnitsForBrain(aiBrain)
     --Done to help with profiling - spawn in specific units
     local M28UnitInfo = import('/mods/M28AI/lua/AI/M28UnitInfo.lua')
@@ -388,6 +417,7 @@ function SpawnSetUnitsForBrain(aiBrain)
     end
 end
 
+-- @intent Infinite debug loop logging cumulative and delta wall-clock seconds every iInterval sim seconds.
 function SimpleProfiler(iInterval)
     local iTimeOfLastCycle
     local iTimeAfter10s
@@ -399,6 +429,7 @@ function SimpleProfiler(iInterval)
     end
 end
 
+-- @intent Profiling benchmark harness that spawns amphibious test units once and forks CompareDifThreatCalculationsForTableOfUnits.
 function CompareDifferentThreatCalculations(aiBrain)
     if not(bTestProfiler) then
         bTestProfiler = true
@@ -418,6 +449,7 @@ function CompareDifferentThreatCalculations(aiBrain)
     end
 end
 
+-- @intent Benchmarks 4 threat/mass summation strategies over 100,000 iterations on toUnits and logs wall-clock timings for each scenario.
 function CompareDifThreatCalculationsForTableOfUnits(toUnits)
     --Summary results of below - scenario 2 was about 6 times faster than
     local iCycleCount = 100000
@@ -456,6 +488,7 @@ function CompareDifThreatCalculationsForTableOfUnits(toUnits)
     end
 end
 
+-- @intent Read-only telemetry loop measuring per-tick wall time, micro-stutter stalls, tick rate summaries, unit counts, and performance counters every 100 ticks without mutating sim state.
 function LogGamePerformanceData()
     --This thread only reads local wall time and game time, then writes local logs. It never changes sim state.
     if (M28Config.M28RunGamePerformanceCheck or M28Config.M28RunMicroStutterCheck) and not(GamePerformanceTrackerIsActive) then

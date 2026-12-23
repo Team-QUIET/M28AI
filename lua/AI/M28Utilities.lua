@@ -43,6 +43,7 @@ M28MicroSentinelGuards = import('/mods/M28AI/lua/AI/guards/micro_sentinel_guards
 
 local bQuietHelpersInstalled = false
 
+-- @intent Configures QUIET target flags (bQuietModActive=true, others false) and idempotently installs Lua compatibility helpers (table.unhash, debug.allocatedrsize, math.round).
 function ConsiderIfLoudActive()
     bFAFActive = false
     bLoudModActive = false
@@ -52,6 +53,7 @@ function ConsiderIfLoudActive()
         bQuietHelpersInstalled = true
         --'lua/system/utils.lua':
         --table.unhash(t) code copied from FAF project - see above for assumed copyright for this
+        -- @intent Converts a truthy-valued hash table into a dense 1-based array of its keys, returning an empty table if t is nil.
         function table.unhash(t)
             if not t then return {} end -- prevents looping over nil table
             local r = {}
@@ -72,11 +74,12 @@ function ConsiderIfLoudActive()
         ---@param element any
         ---@param ignore? table<string, boolean>     # List of key names to ignore of all (referenced) tables
         ---@return number
+        -- @intent Iteratively measures deep allocated byte size of element using debug.allocatedsize (deduplicating cycles and skipping keys in ignore), returning 0 if element is nil or debug.allocatedsize is unavailable.
         debug.allocatedrsize = function(element, ignore)
             ignore = ignore or { }
 
-            -- has no allocated bytes
-            if element == nil then
+            -- has no allocated bytes or debug.allocatedsize unavailable in this runtime
+            if element == nil or not(debug and debug.allocatedsize) then
                 return 0
             end
 
@@ -126,6 +129,7 @@ function ConsiderIfLoudActive()
         end
 
         -- Rounds a number to specified double precision
+        -- @intent Rounds num to idp decimal places (or nearest integer via floor(num + 0.5) when idp is nil), guarding the divisor scale with max(1e-9, 10^idp).
         function math.round(num,idp)
             if not idp then
                 return math.floor(num+.5)
@@ -153,6 +157,7 @@ local iMaxErrorMessageKeys = 1024
 bM28AIInGame = false --true if have M28 AI in the game (used to avoid considering callback logic further)
 
 
+-- @intent Records and logs M28ERROR / M28Warning messages with a 1024-key FIFO ring cap (evicted via micro_sentinel_guards.ShouldEvictErrorRingHead) and exponential/override throttling to prevent log floods.
 function ErrorHandler(sErrorMessage, bWarningNotError, bIgnoreCount, iIntervalOverride)
     --Intended to be put in code wherever a condition isn't met that should be, so can debug it without the code crashing
     --Search for "error " in the log to find both these errors and normal lua errors, while not bringing up warnings
@@ -178,31 +183,30 @@ function ErrorHandler(sErrorMessage, bWarningNotError, bIgnoreCount, iIntervalOv
     tErrorCountByMessage[sErrorMessage] = iCount
     local iInterval = iIntervalOverride or 1
     local bShowError = true
-    if not(iIntervalOverride) and iCount >= 3 then
+    if not(bIgnoreCount) and (iIntervalOverride or iCount >= 3) then
         bShowError = false
-        if bIgnoreCount then bShowError = true
-        else
-            if bWarningNotError then
-                if iCount > 2000 then iInterval = 10000
-                elseif iCount > 400 then iInterval = 2000
-                elseif iCount > 80 then iInterval = 400
-                elseif iCount > 16 then iInterval = 80
-                elseif iCount > 2 then iInterval = 16
-                else iInterval = 2
-                end
-            else
-                if iCount > 4096 then iInterval = 16384
-                elseif iCount > 1024 then iInterval = 4096
-                elseif iCount > 256 then iInterval = 1024
-                elseif iCount > 64 then iInterval = 256
-                elseif iCount > 16 then iInterval = 64
-                elseif iCount >= 4 then iInterval = 16
-                else iInterval = 2
-                end
+        if iIntervalOverride then
+            iInterval = iIntervalOverride
+        elseif bWarningNotError then
+            if iCount > 2000 then iInterval = 10000
+            elseif iCount > 400 then iInterval = 2000
+            elseif iCount > 80 then iInterval = 400
+            elseif iCount > 16 then iInterval = 80
+            elseif iCount > 2 then iInterval = 16
+            else iInterval = 2
             end
-            local iSafeInterval = math.max(1, iInterval)
-            if math.floor(iCount / iSafeInterval) == iCount/iSafeInterval then bShowError = true end
+        else
+            if iCount > 4096 then iInterval = 16384
+            elseif iCount > 1024 then iInterval = 4096
+            elseif iCount > 256 then iInterval = 1024
+            elseif iCount > 64 then iInterval = 256
+            elseif iCount > 16 then iInterval = 64
+            elseif iCount >= 4 then iInterval = 16
+            else iInterval = 2
+            end
         end
+        local iSafeInterval = math.max(1, iInterval)
+        if (iIntervalOverride and iCount == 1) or math.floor(iCount / iSafeInterval) == iCount / iSafeInterval then bShowError = true end
     end
     if bShowError then
         local sErrorBase = 'M28ERROR '
@@ -219,6 +223,7 @@ end
 
 local TableValueType = type
 local RawGet = rawget
+-- @intent Recursively checks whether a table (up to depth 5) contains no non-empty values, fast-pathing Moho entities and non-empty arrays; non-nil non-table values return bEmptyIfNonTableWithValue (default true).
 local function IsTableEmptyRecursive(tTable, bEmptyIfNonTableWithValue, iOptionalCycleCount)
     --bEmptyIfNonTableWithValue - Optional, defaults to true
     --E.g. if passed oUnit to a function that was expecting a table, then setting bEmptyIfNonTableWithValue = false means it will register the table isn't nil
@@ -253,6 +258,7 @@ end
 -- Export the recursive closure without an extra wrapper on the hot path.
 IsTableEmpty = IsTableEmptyRecursive
 
+-- @intent Coroutine debug renderer that draws the four perimeter edges of rRect using colour code/hex iColour for iDisplayCount (clamped to [1, 10000], default 500) 2-tick frames.
 function ForkedDrawRectangle(rRect, iColour, iDisplayCount)
     --Only call via cork thread
     --Draws lines around rRect; rRect should be a rect table, with keys x0, x1, y0, y1
@@ -323,9 +329,11 @@ function ForkedDrawRectangle(rRect, iColour, iDisplayCount)
     end
 end
 
+-- @intent Forks ForkedDrawRectangle for rRectangle expanded outward by half of iOptionalSizeIncrease (default 0) with optional colour and tick duration.
 function DrawRectangle(rRectangle, iOptionalColour, iOptionalTimeInTicks, iOptionalSizeIncrease)
+    local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelUtilities, 'DrawRectangle')
     local iRadiusIncrease = (iOptionalSizeIncrease or 0) * 0.5
-    LOG('DrawRectangle: reprs of rRectangle='..reprs(rRectangle))
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'DrawRectangle: reprs of rRectangle='..reprs(rRectangle)) end
     --LOG('x0='..rRectangle['x0'])
     --NOTE: Some rectangles are in the format {[1]=x1,[2]=z1,[3]=x2,[4]=z2}
     --Others are in the format ['x0']=x1, ['y0'] = z1.... (although order of x0, y0, x1, y1 may change?)
@@ -333,12 +341,14 @@ function DrawRectangle(rRectangle, iOptionalColour, iOptionalTimeInTicks, iOptio
     ForkThread(ForkedDrawRectangle, Rect(rRectangle['x0'] - iRadiusIncrease, rRectangle['y0'] - iRadiusIncrease, rRectangle['x1'] + iRadiusIncrease, rRectangle['y1'] + iRadiusIncrease), (iOptionalColour or 1), (iOptionalTimeInTicks or 200))
 end
 
+-- @intent Forks ForkedDrawRectangle for a square of side iOptionalSize (default 1) centered at world position tLocation.
 function DrawLocation(tLocation, iOptionalColour, iOptionalTimeInTicks, iOptionalSize)
     --import('/mods/M28AI/lua/AI/M28Utilities.lua').ErrorHandler('Draw location audit trail', true, true)
     local iRadius = (iOptionalSize or 1) * 0.5
     ForkThread(ForkedDrawRectangle, Rect(tLocation[1] - iRadius, tLocation[3] - iRadius, tLocation[1] + iRadius, tLocation[3] + iRadius), (iOptionalColour or 1), (iOptionalTimeInTicks or 200))
 end
 
+-- @intent Coroutine debug renderer drawing a 3D line from tStart to tEnd in iColour for iDisplayCount (clamped to [1, 10000], default 500) 2-tick frames.
 function ForkedDrawLine(tStart, tEnd, iColour, iDisplayCount)
     --FORK THREAD before calling this
     local sFunctionRef = 'ForkedDrawLine'
@@ -373,6 +383,7 @@ function ForkedDrawLine(tStart, tEnd, iColour, iDisplayCount)
     end
 end
 
+-- @intent Forks ForkedDrawLine for each consecutive segment in waypoint array tAllPaths (honoring an optional index-0 start entry).
 function DrawPath(tAllPaths, iOptionalColour, iOptionalTimeInTicks)
     local iColour = iOptionalColour or 1
     local iDisplayCount = iOptionalTimeInTicks or 100
@@ -401,19 +412,25 @@ function DrawPath(tAllPaths, iOptionalColour, iOptionalTimeInTicks)
     end
 end
 
+-- @intent Computes approximate Land nav-mesh travel distance from tStart to tEnd by adding endpoint offsets to NavUtils.PathTo's base distance (falling back to VDist2 when iPathSize == 0, or nil if unpathable).
 function GetApproxTravelDistanceBetweenPositions(tStart, tEnd)
     --Similar to GetTravelDistanceBetweenPositions, but will only precisely calculate the distance from the start to the first point, and then rely on the base pathing distance calculation
     local tFullPath, iPathSize, iDistance = NavUtils.PathTo('Land', tStart, tEnd, nil)
     if tFullPath then
-        if tFullPath[iPathSize][1] == tEnd[1] and tFullPath[iPathSize][3] == tEnd[3] then
-            return iDistance + VDist2(tFullPath[1][1], tFullPath[1][3], tStart[1], tStart[3])
+        if iPathSize and iPathSize > 0 then
+            if tFullPath[iPathSize][1] == tEnd[1] and tFullPath[iPathSize][3] == tEnd[3] then
+                return iDistance + VDist2(tFullPath[1][1], tFullPath[1][3], tStart[1], tStart[3])
+            else
+                return iDistance + VDist2(tFullPath[1][1], tFullPath[1][3], tStart[1], tStart[3]) + VDist2(tFullPath[iPathSize][1], tFullPath[iPathSize][3], tEnd[1], tEnd[3])
+            end
         else
-            return iDistance + VDist2(tFullPath[1][1], tFullPath[1][3], tStart[1], tStart[3]) + VDist2(tFullPath[iPathSize][1], tFullPath[iPathSize][3], tEnd[1], tEnd[3])
+            return VDist2(tStart[1], tStart[3], tEnd[1], tEnd[3])
         end
     else
         return nil
     end
 end
+-- @intent Computes exact polyline travel distance along NavUtils.PathTo(sPathing or 'Land', tStart, tEnd) including start and end segments, returning nil if no path exists.
 function GetTravelDistanceBetweenPositions(tStart, tEnd, sPathing)
     --Returns the distance for a land unit to move from tStart to tEnd using Jips pathing algorithm
     --Returns nil if cant path there
@@ -421,6 +438,7 @@ function GetTravelDistanceBetweenPositions(tStart, tEnd, sPathing)
     --4th argument could be NavUtils.PathToDefaultOptions(), e.g. local tFullPath, iPathSize, iDistance = NavUtils.PathTo('Land', tStart, tEnd, NavUtils.PathToDefaultOptions()); left as nil:
     local tFullPath, iPathSize, iDistance = NavUtils.PathTo((sPathing or 'Land'), tStart, tEnd, nil)
     if tFullPath then
+        iPathSize = iPathSize or 0
 
         --Option 1 - recalculate all distances (during testing as at 2022-11-20 sometimes even if go with option 2 below the distance is significantly lower than option 1 gives:
         local iTravelDistance = 0
@@ -446,16 +464,23 @@ function GetTravelDistanceBetweenPositions(tStart, tEnd, sPathing)
     end
 end
 local PositionDistance = VDist2
+-- @intent Returns 2D horizontal Euclidean distance between world positions tPosition1 and tPosition2 via VDist2.
 function GetDistanceBetweenPositions(tPosition1, tPosition2)
     --Done for convenience and to reduce risk of human error if were to use vdist2 directly; returns the distance in a straight line (ignoring pathing) between 2 positions
     return PositionDistance(tPosition1[1], tPosition1[3], tPosition2[1], tPosition2[3])
 end
 
+-- @intent Returns fast Chebyshev (L-infinity) horizontal distance max(|x1-x2|, |z1-z2|) between tPosition1 and tPosition2, always >= 0.
+-- @verify L2
+-- @param tPosition1 : Pos3
+-- @param tPosition2 : Pos3
+-- @ensures result >= 0
 function GetRoughDistanceBetweenPositions(tPosition1, tPosition2)
     --If want a rough indication of proximity but it isnt as important as speed
     return math.max(math.abs(tPosition1[1] - tPosition2[1]), math.abs(tPosition1[3] - tPosition2[3]))
 end
 
+-- @intent Generates an array of iTableSize distinct debug RGB color strings by stepping modulo-1 through pseudo-prime channel increments.
 function GenerateUniqueColourTable(iTableSize)
     local FAFColour
     if FileIsValid('/lua/shared/color.lua') then
@@ -482,6 +507,7 @@ function GenerateUniqueColourTable(iTableSize)
 
 end
 
+-- @intent Returns the live unit in tUnits closest to tCurPos by squared 2D distance (or NavUtils travel distance when bUseActualTravelDistance is true), or nil if none qualify.
 function GetNearestUnit(tUnits, tCurPos, bUseActualTravelDistance, sPathingToUse)
     --returns the nearest unit in tUnits from tCurPos
 
@@ -501,7 +527,7 @@ function GetNearestUnit(tUnits, tCurPos, bUseActualTravelDistance, sPathingToUse
                 local dx, dz = tPos[1] - iCurX, tPos[3] - iCurZ
                 iCurDist = dx * dx + dz * dz
             end
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'GetNearestUnit: iUnit='..iUnit..'; iCurDist='..iCurDist..'; iMinDist='..iMinDist) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, 'GetNearestUnit: iUnit='..tostring(iUnit)..'; iCurDist='..tostring(iCurDist)..'; iMinDist='..tostring(iMinDist)) end
             if (iCurDist or iMinDist) < iMinDist then
                 iMinDist = iCurDist
                 iNearestUnit = iUnit
@@ -518,28 +544,32 @@ function GetNearestUnit(tUnits, tCurPos, bUseActualTravelDistance, sPathingToUse
     else return nil end
 end
 
+-- @intent Converts a degree bearing iAngle to radians via iAngle * math.pi / 180.
 function ConvertAngleToRadians(iAngle)
     return iAngle * math.pi / 180
 end
 
+-- @intent Converts a radian heading into a normalized compass bearing in [0, 360) where 0=north, 90=east, 180=south, 270=west.
 function ConvertRadiansToAngle(iRadians)
     --Assumes radians when converted would result in north being 180 degrees, east 90 degrees, south 0 degrees, west 270 degrees
 
     --iRadians = iAngle * math.pi / 180
     --180 * iRadians = iAngle * math.pi
     --iAngle = 180 * iRadians / math.pi
-    local iAngle = 360 - (180 * iRadians / math.pi) - 180
+    local iAngle = math.mod(180 - (180 * iRadians / math.pi), 360)
     if iAngle < 0 then iAngle = iAngle + 360 end
     return iAngle
 end
 
+-- @intent Returns the minimal unsigned angular separation in [0, 180] degrees between bearings iAngle1 and iAngle2 with modulo-360 wrap normalization.
 function GetAngleDifference(iAngle1, iAngle2)
     --returns positive value from 0 to 180 for the difference between two positions (i.e. if turn by the angle closest to there)
-    local iAngleDif = math.abs(iAngle1 - iAngle2)
-    if iAngleDif > 180 then iAngleDif = math.abs(iAngleDif - 360) end
+    local iAngleDif = math.mod(math.abs(iAngle1 - iAngle2), 360)
+    if iAngleDif > 180 then iAngleDif = 360 - iAngleDif end
     return iAngleDif
 end
 
+-- @intent Computes the compass bearing in [0, 360) degrees from world position tLocA to tLocB (0=north/-Z, 90=east/+X, 180=south/+Z, 270=west/-X).
 function GetAngleFromAToB(tLocA, tLocB)
     --Returns an angle 0 = north, 90 = east, etc. based on direction of tLocB from tLocA
     local iTheta
@@ -576,6 +606,7 @@ function GetAngleFromAToB(tLocA, tLocB)
     return iTheta
 end
 
+-- @intent Tests whether line segment A->B intersects or passes within iCircleRadius of circle center C using precomputed distances and bearings, checking endpoints, obtuse-angle bounds (AC^2 > AB^2 + BC^2), and perpendicular distance.
 function IsLineFromAToBInRangeOfCircleAtC(iDistFromAToB, iDistFromAToC, iDistFromBToC, iAngleFromAToB, iAngleFromAToC, iCircleRadius)
     --E.g. if TML is at point A, target is at point B, and TMD is at point C, does the TMD block the TML in a straight line?
     local iAngleDiff = math.mod(math.abs(iAngleFromAToB - iAngleFromAToC), 360)
@@ -588,7 +619,7 @@ function IsLineFromAToBInRangeOfCircleAtC(iDistFromAToB, iDistFromAToC, iDistFro
         --LOG('Angle means circle is behind A (if standing at A facing B), since circle midpoint is further away from A than its radius, it cant be in range of the line from A to B')
         return false
         --Note - have done circleradius*1.2 as was one scenario where the SMD just overlapped despite distAtoB+CircleRadius being less than DistAtoC (for SMD was about 82 vs 90)
-    elseif (iDistFromAToC > iDistFromBToC and iDistFromAToB < iDistFromAToC) or iDistFromAToB + iCircleRadius*1.2 < iDistFromAToC then
+    elseif (iDistFromAToC * iDistFromAToC > iDistFromAToB * iDistFromAToB + iDistFromBToC * iDistFromBToC) or iDistFromAToB + iCircleRadius*1.2 < iDistFromAToC then
         --LOG('Dist to circle further than target and not in range of circle radius, so returning false')
         return false
     else
@@ -603,11 +634,13 @@ function IsLineFromAToBInRangeOfCircleAtC(iDistFromAToB, iDistFromAToC, iDistFro
     end
 end
 
+-- @intent Constructs an axis-aligned Rect centered on tLocation extending iRadius units in X and Z.
 function GetRectAroundLocation(tLocation, iRadius)
     --Looks iRadius left/right and up/down (e.g. if want 1x1 square centred on tLocation, iRadius should be 0.5)
     return Rect(tLocation[1] - iRadius, tLocation[3] - iRadius, tLocation[1] + iRadius, tLocation[3] + iRadius)
 end
 
+-- @intent Projects tStart along compass bearing iAngle by iDistance using SurfaceHeight (or TerrainHeight when bTravelUnderwater is true), optionally clamping the destination inside map or campaign playable bounds while preserving bTravelUnderwater.
 function MoveInDirection(tStart, iAngle, iDistance, bKeepInMapBounds, bTravelUnderwater, bKeepInCampaignPlayableArea)
     --iAngle: 0 = north, 90 = east, etc.; use GetAngleFromAToB if need angle from 2 positions
     --tStart = {x,y,z} (y isnt used); try to use a location that is inside the playable area as tStart
@@ -644,34 +677,49 @@ function MoveInDirection(tStart, iAngle, iDistance, bKeepInMapBounds, bTravelUnd
             tTargetPosition = {tStart[1] + iXAdj, GetSurfaceHeight(tStart[1] + iXAdj, tStart[3] + iZAdj), tStart[3] + iZAdj}
         end
         --Get actual distance required to keep within map bounds
-        local iNewDistWanted = 10000
-        --if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will determine iNewDistWanted, tTargetPosition='..repru(tTargetPosition)..';  rPlayableArea='..repru(rPlayableArea)) end
-        if not(tTargetPosition[1] == tStart[1]) then
-            if tTargetPosition[1] < rPlayableArea[1] then iNewDistWanted = (iDistance - 0.5) * (tStart[1] - rPlayableArea[1]) / (tStart[1] - tTargetPosition[1]) end
-            if tTargetPosition[1] > rPlayableArea[3] then iNewDistWanted = math.min(iNewDistWanted, (iDistance - 0.5) * (rPlayableArea[3] - tStart[1]) / (tTargetPosition[1] - tStart[1])) end
+        local iDistSign = iDistance < 0 and -1 or 1
+        local iSafeAbsDist = math.max(0, math.abs(iDistance) - 0.5)
+        local iNewAbsDist = nil
+        if tTargetPosition[1] < rPlayableArea[1] and tStart[1] > tTargetPosition[1] then
+            local iCand = iSafeAbsDist * math.max(0, (tStart[1] - rPlayableArea[1]) / (tStart[1] - tTargetPosition[1]))
+            if not(iNewAbsDist) or iCand < iNewAbsDist then iNewAbsDist = iCand end
         end
-        if not(tTargetPosition[3] == tStart[3]) then
-            if tTargetPosition[3] < rPlayableArea[2] and not(tStart[3] == tTargetPosition[3]) then iNewDistWanted = math.min(iNewDistWanted, (iDistance - 0.5) * (tStart[3] - rPlayableArea[2]) / (tStart[3] - tTargetPosition[3])) end
-            if tTargetPosition[3] > rPlayableArea[4] then iNewDistWanted = math.min(iNewDistWanted, (iDistance - 0.5) * (rPlayableArea[4] - tStart[3]) / (tTargetPosition[3] - tStart[3])) end
+        if tTargetPosition[1] > rPlayableArea[3] and tTargetPosition[1] > tStart[1] then
+            local iCand = iSafeAbsDist * math.max(0, (rPlayableArea[3] - tStart[1]) / (tTargetPosition[1] - tStart[1]))
+            if not(iNewAbsDist) or iCand < iNewAbsDist then iNewAbsDist = iCand end
         end
-        --if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished determining iNewDistWanted='..iNewDistWanted) end
+        if tTargetPosition[3] < rPlayableArea[2] and tStart[3] > tTargetPosition[3] then
+            local iCand = iSafeAbsDist * math.max(0, (tStart[3] - rPlayableArea[2]) / (tStart[3] - tTargetPosition[3]))
+            if not(iNewAbsDist) or iCand < iNewAbsDist then iNewAbsDist = iCand end
+        end
+        if tTargetPosition[3] > rPlayableArea[4] and tTargetPosition[3] > tStart[3] then
+            local iCand = iSafeAbsDist * math.max(0, (rPlayableArea[4] - tStart[3]) / (tTargetPosition[3] - tStart[3]))
+            if not(iNewAbsDist) or iCand < iNewAbsDist then iNewAbsDist = iCand end
+        end
 
-        if iNewDistWanted == 10000 then
-            --if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are inside playable area, returning tTargetPosition='..repru(tTargetPosition)) end
-            return tTargetPosition
+        local tResultPos
+        if not(iNewAbsDist) then
+            tResultPos = tTargetPosition
         else
-            --Are out of playable area, so adjust the position; Can use the ratio of the amount we have moved left/right or top/down vs the long line length to work out the long line length if we reduce the left/right so its within playable area
-            --if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Outside playable area, iNewDistWanted='..iNewDistWanted..'; iXAdj='..iXAdj..'; iZAdj='..iZAdj..'; iDistance='..iDistance..'; tTargetPosition after updating for x and z adj='..repru(tTargetPosition)..'; rPlayableArea='..repru(rPlayableArea)) end
-            return MoveInDirection(tStart, iAngle, iNewDistWanted, false)
+            tResultPos = MoveInDirection(tStart, iAngle, iDistSign * iNewAbsDist, false, bTravelUnderwater)
         end
+        local iClampedX = math.max(rPlayableArea[1], math.min(rPlayableArea[3], tResultPos[1]))
+        local iClampedZ = math.max(rPlayableArea[2], math.min(rPlayableArea[4], tResultPos[3]))
+        if iClampedX ~= tResultPos[1] or iClampedZ ~= tResultPos[3] then
+            local iClampedY = bTravelUnderwater and GetTerrainHeight(iClampedX, iClampedZ) or GetSurfaceHeight(iClampedX, iClampedZ)
+            return {iClampedX, iClampedY, iClampedZ}
+        end
+        return tResultPos
     end
 end
 
+-- @intent Formats integer-floored X and Z coordinates of tLocation into a stable string key 'X<x>Z<z>' for spatial hash tables.
 function ConvertLocationToReference(tLocation)
     --Rounds tLocation down for X and Z, and uses these to provide a unique string reference (for use for table keys)
     return ('X'..math.floor(tLocation[1])..'Z'..math.floor(tLocation[3]))
 end
 
+-- @intent Compacts 1-based array tArray in place by keeping entries where fnKeepCurEntry(tArray, idx) is truthy and removing trailing slots from iTableSize down to iRevisedIndex; returns tArray.
 function RemoveEntriesFromArrayBasedOnCondition(tArray, fnKeepCurEntry)
     --Alternative to table.remove, intended as a faster option where potentially removing more than one entry; only for use on tables with a sequential integer key starting at 1 (i.e. {[1]=asdf, [2] = asdf, ...})
     --fnKeepCurEntry is a function (that should do specific for each use case) that decides what entries we want to remove from the table
@@ -716,14 +764,17 @@ function RemoveEntriesFromArrayBasedOnCondition(tArray, fnKeepCurEntry)
 end
 
 
+-- @intent Checks whether iCategoryToSearch intersects iCategoryWanted (or is non-empty and completely contained in iCategoryWanted when bOnlyContainsThisCategory is true).
 function DoesCategoryContainCategory(iCategoryWanted, iCategoryToSearch, bOnlyContainsThisCategory)
     --Not very efficient so consider alternative such as recording variables if going to be running lots of times
     local tsUnitIDs = EntityCategoryGetUnitList(iCategoryToSearch)
     if bOnlyContainsThisCategory then
+        local bHasAny = false
         for iRef, sRef in tsUnitIDs do
+            bHasAny = true
             if not(EntityCategoryContains(iCategoryWanted, sRef)) then return false end
         end
-        return true
+        return bHasAny
     else
         for iRef, sRef in tsUnitIDs do
             if EntityCategoryContains(iCategoryWanted, sRef) then return true end
@@ -732,6 +783,7 @@ function DoesCategoryContainCategory(iCategoryWanted, iCategoryToSearch, bOnlyCo
     return false
 end
 
+-- @intent Returns a stateless-style closure iterator yielding (key, value) pairs of table t ordered by table.sort(keys, order).
 local function SortedTableIterator(t, order)
     --Key iterator based on Michal Kottman's https://stackoverflow.com/questions/15706270/sort-a-table-in-lua
     -- Preserve key collection and tie ordering while passing the comparator
@@ -755,12 +807,14 @@ local function SortedTableIterator(t, order)
     end
 end
 
+-- @intent Public sorted-pairs iterator over table t using optional comparator order(t, keyA, keyB) or default ascending key order.
 function spairs(t, order)
     -- Keep the public comparator signature: order(table, keyA, keyB).
     if order then return SortedTableIterator(t, function(a,b) return order(t,a,b) end) end
     return SortedTableIterator(t)
 end
 
+-- @intent Returns a one-shot iterator over tTableToSort ordered by subtable field [sSortByRef] ascending (default/bLowToHigh==true) or descending.
 function SortTableBySubtable(tTableToSort, sSortByRef, bLowToHigh)
     --NOTE: This doesnt update tTableToSort.  Instead it returns a 1-off table reference that you can use e.g. to loop through each entry.  Its returning function(table), which means if you try and store it as a table variable, then further references to it will re-run the function causing issues
     --[[ e.g. of a table where this will work:
@@ -785,6 +839,7 @@ function SortTableBySubtable(tTableToSort, sSortByRef, bLowToHigh)
     end
 end
 
+-- @intent Returns a one-shot iterator over tTableToSort ordered by scalar values descending (bHighToLow truthy) or ascending.
 function SortTableByValue(tTableToSort, bHighToLow)
     --e.g. for iCategory, iCount in M28Utilities.SortTableByValue(tCategoryUsage, true) do
     if bHighToLow then return SortedTableIterator(tTableToSort, function(a,b) return tTableToSort[b] < tTableToSort[a] end)
@@ -792,6 +847,7 @@ function SortTableByValue(tTableToSort, bHighToLow)
     end
 end
 
+-- @intent Computes the arithmetic mean XZ position (with SurfaceHeight Y) of all non-dead units in tUnits, returning nil if no live units are present.
 function GetAverageOfUnitPositions(tUnits)
     local tTotalPos = {0,0,0}
     local iLocationCount = 0
@@ -809,6 +865,7 @@ function GetAverageOfUnitPositions(tUnits)
     return tAveragePos
 end
 
+-- @intent Computes the arithmetic mean XZ position (with SurfaceHeight Y) of all positions in tAllLocations, returning nil if tAllLocations is empty (guarding 0/0).
 function GetAverageOfLocations(tAllLocations)
     local tTotalPos = {0,0,0}
     local iLocationCount = 0
@@ -823,6 +880,7 @@ function GetAverageOfLocations(tAllLocations)
     return tAveragePos
 end
 
+-- @intent Coroutine worker that sleeps iDelayInSeconds then sets (or adds when bChangeByVariableValue is true) oVariableOwner[sVariableName] if optional guard predicates on sOptionalOwnerConditionRef still hold.
 function ForkedDelayedChangedVariable(oVariableOwner, sVariableName, vVariableValue, iDelayInSeconds, sOptionalOwnerConditionRef, iMustBeLessThanThisTimeValue, iMustBeMoreThanThisTimeValue, vMustNotEqualThisValue, bChangeByVariableValue)
     --After waiting iDelayInSeconds, changes the variable to vVariableValue.
     local sFunctionRef = 'ForkedDelayedChangedVariable'
@@ -831,9 +889,10 @@ function ForkedDelayedChangedVariable(oVariableOwner, sVariableName, vVariableVa
     if oVariableOwner then
         local bReset = true
         if sOptionalOwnerConditionRef then
-            if iMustBeLessThanThisTimeValue and oVariableOwner[sOptionalOwnerConditionRef] >= iMustBeLessThanThisTimeValue then bReset = false
-            elseif iMustBeMoreThanThisTimeValue and oVariableOwner[sOptionalOwnerConditionRef] <= iMustBeMoreThanThisTimeValue then bReset = false
-            elseif vMustNotEqualThisValue and oVariableOwner[sOptionalOwnerConditionRef] == vMustNotEqualThisValue then bReset = false
+            local vCurVal = oVariableOwner[sOptionalOwnerConditionRef]
+            if iMustBeLessThanThisTimeValue and (vCurVal == nil or vCurVal >= iMustBeLessThanThisTimeValue) then bReset = false
+            elseif iMustBeMoreThanThisTimeValue and (vCurVal == nil or vCurVal <= iMustBeMoreThanThisTimeValue) then bReset = false
+            elseif vMustNotEqualThisValue and vCurVal == vMustNotEqualThisValue then bReset = false
             end
         end
         if bReset then
@@ -845,20 +904,24 @@ function ForkedDelayedChangedVariable(oVariableOwner, sVariableName, vVariableVa
     end
 end
 
+-- @intent Forks ForkedDelayedChangedVariable to schedule a conditionally guarded field assignment or increment on oVariableOwner after iDelayInSeconds.
 function DelayChangeVariable(oVariableOwner, sVariableName, vVariableValue, iDelayInSeconds, sOptionalOwnerConditionRef, iMustBeLessThanThisTimeValue, iMustBeMoreThanThisTimeValue, vMustNotEqualThisValue, bChangeByVariableValue)
     --sOptionalOwnerConditionRef - can specify a variable for oVariableOwner; if so then the value of this variable must be <= iMustBeLessThanThisTimeValue
     --e.g. if delay reset a variable, but are claling multiple times so want to only reset on the latest value, then this allows for that
     ForkThread(ForkedDelayedChangedVariable, oVariableOwner, sVariableName, vVariableValue, iDelayInSeconds, sOptionalOwnerConditionRef, iMustBeLessThanThisTimeValue, iMustBeMoreThanThisTimeValue, vMustNotEqualThisValue, bChangeByVariableValue)
 end
 
+-- @intent Forks SteppingStoneForDrawCircle to render a debug circle around tLocation for iDisplayCount frames.
 function DrawCircleAtTarget(tLocation, iColour, iDisplayCount, iCircleSize) --Dont call DrawCircle since this is a built in function
     ForkThread(SteppingStoneForDrawCircle, tLocation, iColour, iDisplayCount, iCircleSize)
 end
 
+-- @intent Thin coroutine entry trampoline invoking DrawCircleAroundPoint.
 function SteppingStoneForDrawCircle(tLocation, iColour, iDisplayCount, iCircleSize)
     DrawCircleAroundPoint(tLocation, iColour, iDisplayCount, iCircleSize)
 end
 
+-- @intent Coroutine debug renderer drawing a circle of radius iCircleSize (default 2) at tLocation in iColour for iDisplayCount (clamped to [1, 10000], default 500) 2-tick frames.
 function DrawCircleAroundPoint(tLocation, iColour, iDisplayCount, iCircleSize)
     --Use DrawCircle which will call a forkthread to call this
     local sFunctionRef = 'DrawCircleAroundPoint'
@@ -895,6 +958,7 @@ function DrawCircleAroundPoint(tLocation, iColour, iDisplayCount, iCircleSize)
     end
 end
 
+-- @intent Returns true iff DiskGetFileInfo finds a valid file at sFileRelativePathAndName; false otherwise.
 function FileIsValid(sFileRelativePathAndName)
     local file = DiskGetFileInfo(sFileRelativePathAndName)
     if file == false or file == nil then
@@ -905,13 +969,20 @@ function FileIsValid(sFileRelativePathAndName)
 end
 
 
+-- @intent Coroutine helper that sleeps iDelayInSeconds and then invokes fnFunction with unpacked tArguments (or zero args when tArguments is nil).
 function DelayedFunction(iDelayInSeconds, fnFunction, tArguments)
     --Call via forkthread, tArugments is a table with the arguments needed for fnFunction
     WaitSeconds(iDelayInSeconds)
-    fnFunction(unpack(tArguments))
+    if not(fnFunction) then return end
+    if tArguments then
+        fnFunction(unpack(tArguments))
+    else
+        fnFunction()
+    end
 end
 
 --Below written by ChatGPT; included here instead of in M28Conditions so dont have to load as many modules
+-- @intent Checks whether an AI brain nickname matches M28 AI / M28 Easy / AIx: M28 naming patterns according to optional bOnlyM28Easy and bOnlyAIx filters.
 function DoesAINicknameContainM28(sNickname, bOnlyM28Easy, bOnlyAIx)
     if sNickname then
         local suffixes = {

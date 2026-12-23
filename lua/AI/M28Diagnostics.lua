@@ -12,6 +12,7 @@ local iSuppressed = 0
 local iLastSummary = -10
 local tLosses = {}
 
+-- @intent Returns true iff M28ReplayDiagnostics is enabled in M28Config and (sChannel, iArmy) pass optional channel and army filters using rawget-safe lookups.
 function Enabled(sChannel, iArmy)
     -- Imported modules fall through to strict _G in FA. Optional/nil settings
     -- must use rawget; a normal missing-field lookup raises instead of returning nil.
@@ -22,6 +23,7 @@ function Enabled(sChannel, iArmy)
         and (not(iArmy) or not(iArmyFilter) or iArmyFilter == iArmy)
 end
 
+-- @intent Rate-limits diagnostic log admission per (channel, army, identity) interval and global/per-channel lines-per-second budgets using a 1024-key FIFO ring; returns true iff the caller should emit a log line.
 function ShouldLog(sChannel, iArmy, sIdentity)
     if not(Enabled(sChannel, iArmy)) then return false end
     local iNow = GetGameTimeSeconds()
@@ -52,10 +54,12 @@ function ShouldLog(sChannel, iArmy, sIdentity)
     return true
 end
 
+-- @intent Sanitizes an arbitrary diagnostic value to a single-line pipe-free string truncated to at most 120 characters.
 local function Clean(vValue)
     return string.sub((string.gsub(tostring(vValue), '[\r\n|]', ' ')), 1, 120)
 end
 
+-- @intent Formats and emits a deterministic pipe-delimited M28DIAG log line with up to 20 sorted key=value fields (plus periodic suppression/retention summaries every 10s) without mutating sim state.
 function Record(sChannel, iArmy, sIdentity, sReason, tFields)
     -- Only call after admission. Flat primitive fields keep formatting bounded.
     local iNow = GetGameTimeSeconds()
@@ -63,7 +67,7 @@ function Record(sChannel, iArmy, sIdentity, sReason, tFields)
         'army='..Clean(iArmy or 0), 'key='..Clean(sIdentity), 'reason='..Clean(sReason)}
     local tKeys = {}
     for sKey, _ in pairs(tFields or {}) do table.insert(tKeys, sKey) end
-    table.sort(tKeys)
+    table.sort(tKeys, function(a, b) return tostring(a) < tostring(b) end)
     for i, sKey in ipairs(tKeys) do
         if i > 20 then break end
         table.insert(tParts, Clean(sKey)..'='..Clean(tFields[sKey]))
@@ -77,6 +81,7 @@ function Record(sChannel, iArmy, sIdentity, sReason, tFields)
     LOG(table.concat(tParts, '|'))
 end
 
+-- @intent Accumulates observed per-army land unit and mass losses (broken down by T3 PD and unknown killers) when the Events diagnostic channel is enabled.
 function CountLandLoss(iArmy, iMass, bT3PD, bUnknownKiller)
     if not(Enabled('Events', iArmy)) then return end
     local tLoss = tLosses[iArmy]
@@ -92,6 +97,7 @@ function CountLandLoss(iArmy, iMass, bT3PD, bUnknownKiller)
     elseif bUnknownKiller then tLoss.unknown_killer_units = tLoss.unknown_killer_units + 1 end
 end
 
+-- @intent Emits cumulative land-loss diagnostic summaries via ShouldLog+Record for each tracked army when the Events diagnostic channel is enabled.
 function FlushLosses()
     if not(Enabled('Events')) then return end
     for iArmy, tLoss in pairs(tLosses) do

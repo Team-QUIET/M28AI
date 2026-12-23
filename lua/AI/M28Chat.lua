@@ -23,6 +23,9 @@ local tFallbackChatSpeakerNames = {
     Vendetta = 'Vendetta', ZanAishahesh = 'Zan-Aishahesh',
 }
 local tbLocIncludeKeyExists = {}
+-- @intent Checks (and caches in tbLocIncludeKeyExists) whether global LOC defines speaker key sIdent; preserves '{i sIdent}' if defined, else expands from tFallbackChatSpeakerNames to prevent QUIET missing-key warnings.
+-- @verify L2
+-- @param sIdent : String
 local function ExpandMissingChatInclude(sIdent)
     local bExists = tbLocIncludeKeyExists[sIdent]
     if bExists == nil then
@@ -39,9 +42,13 @@ local function ExpandMissingChatInclude(sIdent)
     end
     return tFallbackChatSpeakerNames[sIdent] or sIdent
 end
+-- @intent Maps a residual '{unknown key: sIdent}' identifier to its clean speaker display name from tFallbackChatSpeakerNames (or sIdent itself).
+-- @verify L2
+-- @param sIdent : String
 local function ReplaceUnknownChatKey(sIdent)
     return tFallbackChatSpeakerNames[sIdent] or sIdent
 end
+-- @intent Local LOC wrapper that pre-expands missing QUIET '{i <Speaker>}' include keys, delegates to global LOC when present, and cleans any residual '{unknown key: ...}' placeholders.
 local function LOC(sText)
     local fnBaseLoc = rawget(_G, 'LOC')
     if type(sText) ~= 'string' then
@@ -93,12 +100,18 @@ refiTimeSentCustomEndOfGameMessage = 'M28ChtEOGCs' --Gametimeseconds if given cu
 --Other global variables
 iNukeGloatingMessagesSent = 0
 
+-- @intent Deprecated M27 stub for suicide chat taunts; logs an error via ErrorHandler if inadvertently invoked.
 function SendSuicideMessage(aiBrain)
     --See the taunt.lua for a full list of taunts; recommended to manually use these via soundcue and bank info so can avoid voice audio overlapping
     --Below was based on M27 - not actually used so commented out
     M28Utilities.ErrorHandler('Old code, usage should be reviewed', true)
 end
 
+-- @intent Waits iOptionalDelay seconds and sends a faction-specific numeric chat taunt to 'all' if at least (iOptionalTimeBetweenTaunts or 60) seconds have elapsed since the last gloating taunt.
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param iOptionalDelay : Scalar?
+-- @param iOptionalTimeBetweenTaunts : Scalar?
 function SendForkedGloatingMessage(aiBrain, iOptionalDelay, iOptionalTimeBetweenTaunts)
     --Call via sendgloatingmessage
     --Sends a taunt message after waiting iOptionalDelay, provided we havent sent one within 60s or iOptionalTimeBetweenTaunts
@@ -140,11 +153,21 @@ function SendForkedGloatingMessage(aiBrain, iOptionalDelay, iOptionalTimeBetween
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Forks SendForkedGloatingMessage to send a delayed generic faction taunt without blocking the caller.
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param iOptionalDelayInSeconds : Scalar?
+-- @param iOptionalTimeBetweenTaunts : Scalar?
 function SendGenericGloatingMessage(aiBrain, iOptionalDelayInSeconds, iOptionalTimeBetweenTaunts)
     --Note: Not recommended to use generally since it risks voice taunts overlapping
     ForkThread(SendForkedGloatingMessage, aiBrain, iOptionalDelayInSeconds, iOptionalTimeBetweenTaunts)
 end
 
+-- @intent Selects and dispatches a personality- and matchup-specific gloating voice/chat taunt (filtering candidate armies with IsCivilianBrain(oBrain)), falling back to SendGenericGloatingMessage when no personality applies.
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param iDelayBeforeSending : Scalar?
+-- @param iMinDelayBetweenSimilarMessages : Scalar?
 function SendGloatingMessage(aiBrain, iDelayBeforeSending, iMinDelayBetweenSimilarMessages)
     local sFunctionRef = 'SendGloatingMessage'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelChat, sFunctionRef)
@@ -161,6 +184,7 @@ function SendGloatingMessage(aiBrain, iDelayBeforeSending, iMinDelayBetweenSimil
         local tsTeamCueIndex = {}
         local tsTeamBankIndex = {}
 
+        -- @intent Appends sMessage (with optional voice sOptionalCue/sOptionalBank) to either the team-only or global candidate chat arrays.
         local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
             if bIsTeamMessage then
                 table.insert(tsPotentialTeamMessages, sMessage)
@@ -205,7 +229,7 @@ function SendGloatingMessage(aiBrain, iDelayBeforeSending, iMinDelayBetweenSimil
             local bEnemyHasUEF = false
             local bEnemyHasAeon = false
             for iBrain, oBrain in ArmyBrains do
-                if not(oBrain.M28IsDefeated) and not(M28Conditions.IsCivilianBrain(aiBrain)) and not(oBrain:IsDefeated()) then
+                if not(oBrain.M28IsDefeated) and not(M28Conditions.IsCivilianBrain(oBrain)) and not(oBrain:IsDefeated()) then
                     if oBrain.M28Team == oBrainToSendMessage.M28Team and not(oBrain == aiBrain) then
                         if oBrain:GetFactionIndex() == M28UnitInfo.refFactionUEF then
                             bHaveUEFOnTeam = true
@@ -230,7 +254,7 @@ function SendGloatingMessage(aiBrain, iDelayBeforeSending, iMinDelayBetweenSimil
             --Does enemy have UEF and we dont?
             local bEnemyHasAeon = false
             for iBrain, oBrain in ArmyBrains do
-                if not(oBrain.M28IsDefeated) and not(M28Conditions.IsCivilianBrain(aiBrain)) and not(oBrain:IsDefeated()) then
+                if not(oBrain.M28IsDefeated) and not(M28Conditions.IsCivilianBrain(oBrain)) and not(oBrain:IsDefeated()) then
                     if not(oBrain.M28Team == oBrainToSendMessage.M28Team) and IsEnemy(oBrain:GetArmyIndex(), aiBrain:GetArmyIndex()) then
                         if oBrain:GetFactionIndex() == M28UnitInfo.refFactionAeon then
                             bEnemyHasAeon = true
@@ -277,7 +301,7 @@ function SendGloatingMessage(aiBrain, iDelayBeforeSending, iMinDelayBetweenSimil
             local bEnemyHasAeon = false
             local bEnemyHasCybran = false
             for iBrain, oBrain in ArmyBrains do
-                if not(oBrain.M28IsDefeated) and not(M28Conditions.IsCivilianBrain(aiBrain)) and not(oBrain:IsDefeated()) then
+                if not(oBrain.M28IsDefeated) and not(M28Conditions.IsCivilianBrain(oBrain)) and not(oBrain:IsDefeated()) then
                     if not(oBrain.M28Team == oBrainToSendMessage.M28Team) and IsEnemy(oBrain:GetArmyIndex(), aiBrain:GetArmyIndex()) then
                         if oBrain:GetFactionIndex() == M28UnitInfo.refFactionAeon then
                             bEnemyHasAeon = true
@@ -326,7 +350,7 @@ function SendGloatingMessage(aiBrain, iDelayBeforeSending, iMinDelayBetweenSimil
             local bNoUEFOrAeonTeammate = true
             local bEnemyHasHuman = false
             for iBrain, oBrain in ArmyBrains do
-                if not(oBrain.M28IsDefeated) and not(M28Conditions.IsCivilianBrain(aiBrain)) and not(oBrain:IsDefeated()) then
+                if not(oBrain.M28IsDefeated) and not(M28Conditions.IsCivilianBrain(oBrain)) and not(oBrain:IsDefeated()) then
                     if oBrain.M28Team == oBrainToSendMessage.M28Team and not(oBrain == aiBrain) then
                         if oBrain:GetFactionIndex() == M28UnitInfo.refFactionUEF then
                             bNoUEFOrAeonTeammate = false
@@ -355,7 +379,7 @@ function SendGloatingMessage(aiBrain, iDelayBeforeSending, iMinDelayBetweenSimil
             local bWeHaveNoUEF = true
             local bEnemyHasUEF = false
             for iBrain, oBrain in ArmyBrains do
-                if not(oBrain.M28IsDefeated) and not(M28Conditions.IsCivilianBrain(aiBrain)) and not(oBrain:IsDefeated()) then
+                if not(oBrain.M28IsDefeated) and not(M28Conditions.IsCivilianBrain(oBrain)) and not(oBrain:IsDefeated()) then
                     if oBrain.M28Team == oBrainToSendMessage.M28Team and not(oBrain == aiBrain) then
                         if oBrain:GetFactionIndex() == M28UnitInfo.refFactionUEF then
                             bWeHaveNoUEF = false
@@ -387,7 +411,7 @@ function SendGloatingMessage(aiBrain, iDelayBeforeSending, iMinDelayBetweenSimil
             local bWeHaveNoUEF = true
             local bWeHaveNoCybran = true
             for iBrain, oBrain in ArmyBrains do
-                if not(oBrain.M28IsDefeated) and not(M28Conditions.IsCivilianBrain(aiBrain)) and not(oBrain:IsDefeated()) then
+                if not(oBrain.M28IsDefeated) and not(M28Conditions.IsCivilianBrain(oBrain)) and not(oBrain:IsDefeated()) then
                     if oBrain.M28Team == oBrainToSendMessage.M28Team and not(oBrain == aiBrain) then
                         if oBrain:GetFactionIndex() == M28UnitInfo.refFactionUEF then
                             bWeHaveNoUEF = false
@@ -433,6 +457,13 @@ function SendGloatingMessage(aiBrain, iDelayBeforeSending, iMinDelayBetweenSimil
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Coroutine that optionally delays, waits for ACU presence (with defeat/400s exit bounds), checks per-recipient/team/global cooldown tables (lazily initializing personal/team tables), sends chat via SUtils.AISendChat, and plays optional voice audio.
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param sMessageType : String
+-- @param sMessage : String
+-- @param iOptionalDelayBeforeSending : Scalar?
+-- @param iOptionalTimeBetweenMessageType : Scalar?
 function SendForkedMessageForSpecialUseOnly(aiBrain, sMessageType, sMessage, iOptionalDelayBeforeSending, iOptionalTimeBetweenMessageType, bOnlySendToTeam, bWaitUntilHaveACU, sOptionalSoundCue, sOptionalSoundBank, oOptionalOnlyBrainToSendTo)
     --WARNING: Use SendMessage rather than this to reduce risk of error
 
@@ -489,9 +520,11 @@ function SendForkedMessageForSpecialUseOnly(aiBrain, sMessageType, sMessage, iOp
         if not(bAbort) then
             local iTimeSinceSentSimilarMessage
             if oOptionalOnlyBrainToSendTo then
-                iTimeSinceSentSimilarMessage = GetGameTimeSeconds() - (oOptionalOnlyBrainToSendTo[reftiPersonalMessages][sMessageType] or -1000000000)
+                local tPersonal = oOptionalOnlyBrainToSendTo[reftiPersonalMessages]
+                iTimeSinceSentSimilarMessage = GetGameTimeSeconds() - ((tPersonal and tPersonal[sMessageType]) or -1000000000)
             elseif bOnlySendToTeam then
-                iTimeSinceSentSimilarMessage = GetGameTimeSeconds() - (M28Team.tTeamData[aiBrain.M28Team][M28Team.reftiTeamMessages][sMessageType] or -1000000000)
+                local tTeamMsgs = M28Team.tTeamData[aiBrain.M28Team] and M28Team.tTeamData[aiBrain.M28Team][M28Team.reftiTeamMessages]
+                iTimeSinceSentSimilarMessage = GetGameTimeSeconds() - ((tTeamMsgs and tTeamMsgs[sMessageType]) or -1000000000)
             else
                 iTimeSinceSentSimilarMessage = GetGameTimeSeconds() - (tiM28VoiceTauntByType[sMessageType] or -1000000000)
             end
@@ -509,12 +542,12 @@ function SendForkedMessageForSpecialUseOnly(aiBrain, sMessageType, sMessage, iOp
                         if not(oOptionalOnlyBrainToSendTo[reftiPersonalMessages]) then oOptionalOnlyBrainToSendTo[reftiPersonalMessages] = {} end
                         oOptionalOnlyBrainToSendTo[reftiPersonalMessages][sMessageType] = GetGameTimeSeconds()
                         SUtils.AISendChat(oOptionalOnlyBrainToSendTo:GetArmyIndex(), aiBrain.Nickname, sMessage)
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': sent private message to brain '..oOptionalOnlyBrainToSendTo.Nickname) end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': sent private message to brain '..(oOptionalOnlyBrainToSendTo.Nickname or 'nil')) end
                     elseif bOnlySendToTeam then
                         SUtils.AISendChat('allies', aiBrain.Nickname, sMessage)
                         if not(M28Team.tTeamData[aiBrain.M28Team][M28Team.reftiTeamMessages]) then M28Team.tTeamData[aiBrain.M28Team][M28Team.reftiTeamMessages] = {} end
                         M28Team.tTeamData[aiBrain.M28Team][M28Team.reftiTeamMessages][sMessageType] = GetGameTimeSeconds()
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Sent a team chat message to allies of '..aiBrain.Nickname) end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Sent a team chat message to allies of '..(aiBrain.Nickname or 'nil')) end
                     else
                         SUtils.AISendChat('all', aiBrain.Nickname, sMessage)
                         tiM28VoiceTauntByType[sMessageType] = GetGameTimeSeconds()
@@ -528,20 +561,26 @@ function SendForkedMessageForSpecialUseOnly(aiBrain, sMessageType, sMessage, iOp
                         SendAudioMessage(sOptionalSoundCue, sOptionalSoundBank, 0, iOptionalTeamArmyIndex)
                     end
                 end
-                LOG(sFunctionRef..': M28 Sent chat message from brain '..aiBrain.Nickname..'. Is oOptionalOnlyBrainToSendTo nil='..tostring(oOptionalOnlyBrainToSendTo == nil)..'; bOnlySendToTeam='..tostring(bOnlySendToTeam)..'; sMessageType='..sMessageType..'; sMessage='..sMessage) --Log so in replays can see if this triggers since chat doesnt show properly
+                LOG(sFunctionRef..': M28 Sent chat message from brain '..(aiBrain.Nickname or 'nil')..'. Is oOptionalOnlyBrainToSendTo nil='..tostring(oOptionalOnlyBrainToSendTo == nil)..'; bOnlySendToTeam='..tostring(bOnlySendToTeam)..'; sMessageType='..sMessageType..'; sMessage='..sMessage) --Log so in replays can see if this triggers since chat doesnt show properly
             end
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tiM28VoiceTauntByType='..repru(tiM28VoiceTauntByType)..'; M28Team.tTeamData[aiBrain.M28Team][M28Team.reftiTeamMessages='..repru(M28Team.tTeamData[aiBrain.M28Team][M28Team.reftiTeamMessages])) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tiM28VoiceTauntByType='..repru(tiM28VoiceTauntByType)..'; M28Team.tTeamData[aiBrain.M28Team][M28Team.reftiTeamMessages='..repru(M28Team.tTeamData[aiBrain.M28Team][M28Team.reftiTeamMessages] or {})) end
         end
     end
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Public non-blocking chat entrypoint that forks SendForkedMessageForSpecialUseOnly with cooldown, scope, and optional voice cue parameters.
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param sMessageType : String
+-- @param sMessage : String
 function SendMessage(aiBrain, sMessageType, sMessage, iOptionalDelayBeforeSending, iOptionalTimeBetweenMessageType, bOnlySendToTeam, bWaitUntilHaveACU, sOptionalSoundCue, sOptionalSoundBank, oOptionalOnlyBrainToSendTo)
     --Fork thread as backup to make sure any unforseen issues dont break the code that called this
     ForkThread(SendForkedMessageForSpecialUseOnly, aiBrain, sMessageType, sMessage, iOptionalDelayBeforeSending, iOptionalTimeBetweenMessageType, bOnlySendToTeam, bWaitUntilHaveACU, sOptionalSoundCue, sOptionalSoundBank, oOptionalOnlyBrainToSendTo)
 end
 
 
+-- @intent Deprecated M27 stub for player-specific start chat messages; logs an error via ErrorHandler if invoked.
 function ConsiderPlayerSpecificMessages(aiBrain)
     --Call via ForkThread( given the delay - considers messages at start of game, including generic gl hf
 
@@ -549,6 +588,9 @@ function ConsiderPlayerSpecificMessages(aiBrain)
     M28Utilities.ErrorHandler('Old chat code, usage should be reviewed', true)
 end
 
+-- @intent Evaluates and sends defeat, victory, or assassination ACU-death chat/voice lines when oBrainDefeated is eliminated after 90s (guarding multipliers, GetFactionIndex, and human teammate checks).
+-- @verify L2
+-- @param oBrainDefeated : Brain
 function ConsiderEndOfGameMessage(oBrainDefeated)
     --Called whenever a player dies; send end of game message if this means the game is over, or the last M28 has died
 
@@ -590,6 +632,7 @@ function ConsiderEndOfGameMessage(oBrainDefeated)
         local tsTeamCueIndex = {}
         local tsTeamBankIndex = {}
 
+        -- @intent Appends sMessage (with optional voice sOptionalCue/sOptionalBank) to either the team-only or global candidate chat arrays.
         local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
             if bIsTeamMessage then
                 table.insert(tsPotentialTeamMessages, sMessage)
@@ -646,8 +689,10 @@ function ConsiderEndOfGameMessage(oBrainDefeated)
 
             if bLastM28OnTeamToDie then
                 oBrainToSendMessage = oBrainDefeated
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Campaign map='..tostring(M28Map.bIsCampaignMap)..'; Assigned personality='..oBrainDefeated[refiAssignedPersonality]..'; Resource mod='..oBrainDefeated[M28Economy.refiBrainResourceMultiplier]..'; Build mod='..oBrainDefeated[M28Economy.refiBrainBuildRateMultiplier]..'; Map size='..M28Map.iMapSize..'; bNonAISimModsActive='..tostring(M28Overseer.bNonAISimModsActive)..'; iHumansOnSameTeamAsDefeatedM28='..iHumansOnSameTeamAsDefeatedM28..'; iNonM28AIPresent='..iNonM28AIPresent..'; iHumansOnDifferentTeamToDefeatedBrain='..iHumansOnDifferentTeamToDefeatedBrain..'; iOrigM28BrainCountOnTeam='..iOrigM28BrainCountOnTeam..'; bUnitRestrictionsArePresent='..tostring(M28Overseer.bUnitRestrictionsArePresent)..'; Map and brackman='..tostring(not(M28Map.bIsCampaignMap) and oBrainDefeated[refiAssignedPersonality] == refiBrackman)..'; Modifiers='..tostring(oBrainDefeated[M28Economy.refiBrainResourceMultiplier] >= 1.5 and oBrainDefeated[M28Economy.refiBrainBuildRateMultiplier] >= 1.5)..'; Map size and mod cond='..tostring(M28Map.iMapSize >= 512 and M28Map.iMapSize <= 1000 and M28Overseer.bNonAISimModsActive == false)..'; Brain count conditions='..tostring(iHumansOnSameTeamAsDefeatedM28 == 0 and iNonM28AIPresent == 0 and iHumansOnDifferentTeamToDefeatedBrain <= iOrigM28BrainCountOnTeam)) end
-                if not(M28Map.bIsCampaignMap) and oBrainDefeated[refiAssignedPersonality] == refiBrackman and oBrainDefeated[M28Economy.refiBrainResourceMultiplier] >= 1.5 and oBrainDefeated[M28Economy.refiBrainBuildRateMultiplier] >= 1.5 and M28Map.iMapSize >= 512 and M28Map.iMapSize <= 1024 and M28Overseer.bNonAISimModsActive == false and iHumansOnSameTeamAsDefeatedM28 == 0 and iNonM28AIPresent == 0 and iHumansOnDifferentTeamToDefeatedBrain <= iOrigM28BrainCountOnTeam and not(M28Overseer.bUnitRestrictionsArePresent) then
+                local iDefeatedResMult = oBrainDefeated[M28Economy.refiBrainResourceMultiplier] or 1
+                local iDefeatedBuildMult = oBrainDefeated[M28Economy.refiBrainBuildRateMultiplier] or 1
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Campaign map='..tostring(M28Map.bIsCampaignMap)..'; Assigned personality='..(oBrainDefeated[refiAssignedPersonality] or 'nil')..'; Resource mod='..iDefeatedResMult..'; Build mod='..iDefeatedBuildMult..'; Map size='..M28Map.iMapSize..'; bNonAISimModsActive='..tostring(M28Overseer.bNonAISimModsActive)..'; iHumansOnSameTeamAsDefeatedM28='..iHumansOnSameTeamAsDefeatedM28..'; iNonM28AIPresent='..iNonM28AIPresent..'; iHumansOnDifferentTeamToDefeatedBrain='..iHumansOnDifferentTeamToDefeatedBrain..'; iOrigM28BrainCountOnTeam='..iOrigM28BrainCountOnTeam..'; bUnitRestrictionsArePresent='..tostring(M28Overseer.bUnitRestrictionsArePresent)..'; Map and brackman='..tostring(not(M28Map.bIsCampaignMap) and oBrainDefeated[refiAssignedPersonality] == refiBrackman)..'; Modifiers='..tostring(iDefeatedResMult >= 1.5 and iDefeatedBuildMult >= 1.5)..'; Map size and mod cond='..tostring(M28Map.iMapSize >= 512 and M28Map.iMapSize <= 1024 and M28Overseer.bNonAISimModsActive == false)..'; Brain count conditions='..tostring(iHumansOnSameTeamAsDefeatedM28 == 0 and iNonM28AIPresent == 0 and iHumansOnDifferentTeamToDefeatedBrain <= iOrigM28BrainCountOnTeam)) end
+                if not(M28Map.bIsCampaignMap) and oBrainDefeated[refiAssignedPersonality] == refiBrackman and iDefeatedResMult >= 1.5 and iDefeatedBuildMult >= 1.5 and M28Map.iMapSize >= 512 and M28Map.iMapSize <= 1024 and M28Overseer.bNonAISimModsActive == false and iHumansOnSameTeamAsDefeatedM28 == 0 and iNonM28AIPresent == 0 and iHumansOnDifferentTeamToDefeatedBrain <= iOrigM28BrainCountOnTeam and not(M28Overseer.bUnitRestrictionsArePresent) then
                     AddPotentialMessage(LOC('<LOC X04_M03_260_010>[{i Brackman}]: Hi, this is Jamieson Price, the voice of Dr. Brackman. Your skills are so impressive that you knocked me out of character, and now I have to re-record my VO! Gimme a moment while I dial it back in ... oh yes ... there we go, much better. Much better.'), 'X04_Brackman_M03_05106', 'X04_VO')
                 else
                     AddPotentialMessage( 'Recall damnit, recall!')
@@ -683,7 +728,7 @@ function ConsiderEndOfGameMessage(oBrainDefeated)
                             --Check enemy has ACU (i.e. it is unlikely to be a draw)
                             for iBrain, oBrain in ArmyBrains do
                                 if not(oBrain:IsDefeated()) and not(oBrain.M28IsDefeated) and IsEnemy(oBrain:GetArmyIndex(), oBrainDefeated:GetArmyIndex()) and oBrain:GetCurrentUnits(categories.COMMAND) > 0 then
-                                    LOG('Brain '..oBrain.Nickname..' has an ACU and isnt defeated')
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Brain '..(oBrain.Nickname or 'nil')..' has an ACU and isnt defeated') end
                                     AddPotentialMessage( 'I\'ve told the server not to give you any ranking points for this game, so I didnt really lose')
                                     break
                                 end
@@ -709,7 +754,7 @@ function ConsiderEndOfGameMessage(oBrainDefeated)
                                 if not(oBrain.M28Team == oBrainDefeated.M28Team) and (oBrain.M27AI or oBrain.M28AI) then
                                     AddPotentialMessage( 'Brother, how could you?')
                                     if oBrain.M27AI then
-                                        AddPotentialMessage( 'This changes nothing, I’m still our father\'s favourite')
+                                        AddPotentialMessage( 'This changes nothing, I\'m still our father\'s favourite')
                                     end
                                     break
                                 end
@@ -798,7 +843,7 @@ function ConsiderEndOfGameMessage(oBrainDefeated)
                             AddPotentialMessage( 'gg, even if I had bonus resources to help')
                         else
                             if bHadEnemyHuman then
-                                if M28Utilities.bFAFActive then AddPotentialMessage( 'Want tips on what you could’ve done better? Post the replay ID to discord replay reviews channel and mention you lost to M28AI') end
+                                if M28Utilities.bFAFActive then AddPotentialMessage( 'Want tips on what you could\'ve done better? Post the replay ID to discord replay reviews channel and mention you lost to M28AI') end
                                 if (oEnemyM28AIBrain[M28Economy.refiBrainResourceMultiplier] or 1) == 1 then
                                     AddPotentialMessage( 'You can set my AIx modifier to below 1.0 for an easier time')
                                     if not(oEnemyM28AIBrain.M28Easy) then AddPotentialMessage( 'If you found me too hard you could practice against M28Easy') end
@@ -905,7 +950,7 @@ function ConsiderEndOfGameMessage(oBrainDefeated)
                         --Do we have a human teammate?
                         local bHaveHumanTeammate = false
                         for iBrain, oBrain in ArmyBrains do
-                            if oBrain.M28Team == oBrainDefeated.M28Team and oBrainDefeated.BrainType == 'Human' then
+                            if oBrain.M28Team == oBrainDefeated.M28Team and oBrain.BrainType == 'Human' then
                                 bHaveHumanTeammate = true
                                 break
                             end
@@ -948,7 +993,7 @@ function ConsiderEndOfGameMessage(oBrainDefeated)
                     AddPotentialMessage('gg')
                     AddPotentialMessage(':(')
                     AddPotentialMessage('Recall damnit, recall!')
-                    if oBrainDefeated.GetArmyFaction and oBrainDefeated:GetArmyFaction() == M28UnitInfo.refFactionAeon then
+                    if oBrainDefeated.GetFactionIndex and oBrainDefeated:GetFactionIndex() == M28UnitInfo.refFactionAeon then
                         AddPotentialMessage('You may have defeated me, but my spirit lives on in the way!')
                     end
                     local bHaveNonM28Teammates = false
@@ -965,7 +1010,7 @@ function ConsiderEndOfGameMessage(oBrainDefeated)
                 end
             end
         end
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oBrainToSendMessage='..(oBrainToSendMessage.Nickname or 'nil')..'; tsPotentialMessages='..repru(tsPotentialMessages)) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oBrainToSendMessage='..(oBrainToSendMessage and oBrainToSendMessage.Nickname or 'nil')..'; tsPotentialMessages='..repru(tsPotentialMessages)) end
         if M28Utilities.IsTableEmpty(tsPotentialMessages) == false and oBrainToSendMessage then
             local iRand = math.random(1, table.getn(tsPotentialMessages))
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': will try and send message with index='..iRand) end
@@ -981,6 +1026,11 @@ function ConsiderEndOfGameMessage(oBrainDefeated)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Waits iDelayInSeconds if provided, updates iTimeOfLastAudioMessage, and plays voice cue/bank via SimSyncUtils.SyncVoice for eligible local focus armies without mutating sim state.
+-- @verify L2
+-- @param sCue : String
+-- @param sBank : String
+-- @param iDelayInSeconds : Scalar?
 function SendForkedAudioMessage(sCue, sBank, iDelayInSeconds, iOptionalTeamArmyIndex)
     if iDelayInSeconds then
         WaitSeconds(iDelayInSeconds)
@@ -993,11 +1043,19 @@ function SendForkedAudioMessage(sCue, sBank, iDelayInSeconds, iOptionalTeamArmyI
     end
 end
 
+-- @intent Forks SendForkedAudioMessage to trigger a UI voice line with optional delay and team audience filter.
+-- @verify L2
+-- @param sCue : String
+-- @param sBank : String
+-- @param iDelayInSeconds : Scalar?
 function SendAudioMessage(sCue, sBank, iDelayInSeconds, iOptionalTeamArmyIndex)
     if not(iDelayInSeconds) then iTimeOfLastAudioMessage = GetGameTimeSeconds() end
     ForkThread(SendForkedAudioMessage, sCue, sBank, iDelayInSeconds, iOptionalTeamArmyIndex)
 end
 
+-- @intent Waits up to 6s for map pond evaluation and disables refbPrioritiseNavy (sending a humorous fallback message for explicit navy AI personalities) if the map has no viable naval pond (value >= 4).
+-- @verify L2
+-- @param aiBrain : Brain
 function DelayedNavyPersonalityReassess(aiBrain)
     while not(M28Map.bWaterZoneInitialCreation) or not(M28Map.bHaveRecordedPonds) do
         WaitSeconds(1)
@@ -1028,6 +1086,9 @@ function DelayedNavyPersonalityReassess(aiBrain)
     end
 end
 
+-- @intent Assigns a unique faction voice personality, parses skirmish/campaign strategic personality flags (with tonumber-safe CmM28CampPers), forks navy-map reassessment if needed, and estimates fallback FAF ratings.
+-- @verify L2
+-- @param aiBrain : Brain
 function AssignAIPersonalityAndRating(aiBrain)
     local sFunctionRef = 'AssignAIPersonalityAndRating'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelChat, sFunctionRef)
@@ -1053,7 +1114,7 @@ function AssignAIPersonalityAndRating(aiBrain)
                     end
                 end
                 if not(bAlreadyHaveNickname) then
-                    LOG('Dont already have nickname for .nickname='..aiBrain.Nickname)
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont already have nickname for .nickname='..(aiBrain.Nickname or 'nil')) end
                     for iEntry, iPersonality in tiPersonalitiesByFaction[iFactionIndex] do
                         if not(tbAssignedPersonalities[iPersonality]) then
                             table.insert(tiPotentialPersonalities, iPersonality)
@@ -1093,15 +1154,16 @@ function AssignAIPersonalityAndRating(aiBrain)
         end
 
         --Assign special brain types
-        local sPersonality = ScenarioInfo.ArmySetup[aiBrain.Name].AIPersonality
+        local sPersonality = ScenarioInfo.ArmySetup and ScenarioInfo.ArmySetup[aiBrain.Name] and ScenarioInfo.ArmySetup[aiBrain.Name].AIPersonality or ''
+        local iCampPers = tonumber(ScenarioInfo.Options and ScenarioInfo.Options.CmM28CampPers) or 0
 
-        if sPersonality == 'm28aiair' or sPersonality == 'm28aiaircheat' or (aiBrain.CampaignAI and ScenarioInfo.Options.CmM28CampPers == 3) then aiBrain[M28Overseer.refbPrioritiseAir] = true
-        elseif sPersonality == 'm28ailand' or sPersonality == 'm28ailandcheat' or (aiBrain.CampaignAI and ScenarioInfo.Options.CmM28CampPers == 4) then aiBrain[M28Overseer.refbPrioritiseLand] = true
-        elseif sPersonality == 'm28airush' or sPersonality == 'm28airushcheat' or (aiBrain.CampaignAI and ScenarioInfo.Options.CmM28CampPers == 5) then aiBrain[M28Overseer.refbPrioritiseLowTech] = true aiBrain[M28Overseer.refbPrioritiseLand] = true
-        elseif sPersonality == 'm28aitech' or sPersonality == 'm28aitechcheat' or (aiBrain.CampaignAI and ScenarioInfo.Options.CmM28CampPers == 6) then aiBrain[M28Overseer.refbPrioritiseHighTech] = true
-        elseif sPersonality == 'm28aiturtle' or sPersonality == 'm28aiturtlecheat' or (aiBrain.CampaignAI and ScenarioInfo.Options.CmM28CampPers == 7) then aiBrain[M28Overseer.refbPrioritiseHighTech] = true aiBrain[M28Overseer.refbPrioritiseDefence] = true
-        elseif sPersonality == 'm28ainavy' or sPersonality == 'm28ainavycheat' or (aiBrain.CampaignAI and ScenarioInfo.Options.CmM28CampPers == 8) then aiBrain[M28Overseer.refbPrioritiseNavy] = true
-        elseif sPersonality == 'm28airandom' or sPersonality == 'm28airandomcheat' or (aiBrain.CampaignAI and ScenarioInfo.Options.CmM28CampPers == 9) then
+        if sPersonality == 'm28aiair' or sPersonality == 'm28aiaircheat' or (aiBrain.CampaignAI and iCampPers == 3) then aiBrain[M28Overseer.refbPrioritiseAir] = true
+        elseif sPersonality == 'm28ailand' or sPersonality == 'm28ailandcheat' or (aiBrain.CampaignAI and iCampPers == 4) then aiBrain[M28Overseer.refbPrioritiseLand] = true
+        elseif sPersonality == 'm28airush' or sPersonality == 'm28airushcheat' or (aiBrain.CampaignAI and iCampPers == 5) then aiBrain[M28Overseer.refbPrioritiseLowTech] = true aiBrain[M28Overseer.refbPrioritiseLand] = true
+        elseif sPersonality == 'm28aitech' or sPersonality == 'm28aitechcheat' or (aiBrain.CampaignAI and iCampPers == 6) then aiBrain[M28Overseer.refbPrioritiseHighTech] = true
+        elseif sPersonality == 'm28aiturtle' or sPersonality == 'm28aiturtlecheat' or (aiBrain.CampaignAI and iCampPers == 7) then aiBrain[M28Overseer.refbPrioritiseHighTech] = true aiBrain[M28Overseer.refbPrioritiseDefence] = true
+        elseif sPersonality == 'm28ainavy' or sPersonality == 'm28ainavycheat' or (aiBrain.CampaignAI and iCampPers == 8) then aiBrain[M28Overseer.refbPrioritiseNavy] = true
+        elseif sPersonality == 'm28airandom' or sPersonality == 'm28airandomcheat' or (aiBrain.CampaignAI and iCampPers == 9) then
             local iRand = math.random(1, 7)
             --1 - adaptive - default
             if iRand == 2 then aiBrain[M28Overseer.refbPrioritiseAir] = true
@@ -1121,8 +1183,8 @@ function AssignAIPersonalityAndRating(aiBrain)
     end
     if aiBrain.M28AI then
         --Below would assign rating if not specified in scenarioinfo - so code shoudl be obsolete for FAF now, but left in for completeness
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': AI rating='..(ScenarioInfo.Options.Ratings[aiBrain.Nickname] or 'nil')..'; Name='..aiBrain.Nickname) end
-        if M28Utilities.bFAFActive and (ScenarioInfo.Options.Ratings[aiBrain.Nickname] or 0) == 0 then --Hopefully will be able to get FAF to assign ratings at start of game via lobby, so below is temporary to provide basic compatibility in the meantime - wont affect displayed rating via scoreboards though, only relevant for things like full-share to make sure AIx gets stuff in priority to AI
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': AI rating='..((ScenarioInfo.Options and ScenarioInfo.Options.Ratings and ScenarioInfo.Options.Ratings[aiBrain.Nickname]) or 'nil')..'; Name='..(aiBrain.Nickname or 'nil')) end
+        if M28Utilities.bFAFActive and ScenarioInfo.Options and ScenarioInfo.Options.Ratings and (ScenarioInfo.Options.Ratings[aiBrain.Nickname] or 0) == 0 then --Hopefully will be able to get FAF to assign ratings at start of game via lobby, so below is temporary to provide basic compatibility in the meantime - wont affect displayed rating via scoreboards though, only relevant for things like full-share to make sure AIx gets stuff in priority to AI
             local iBaseRating = 750
             local iApproxRating
             local bIsCheatingAI = aiBrain.CheatEnabled
@@ -1156,6 +1218,10 @@ function AssignAIPersonalityAndRating(aiBrain)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Waits 20s (+ optional extra delay) and sends a personality-, team-, and faction-tailored opening chat/voice message without debug-only RNG calls that would desync multiplayer.
+-- @verify L2
+-- @param oOrigBrain : Brain
+-- @param iOptionalExtraDelayInSeconds : Scalar?
 function SendStartOfGameMessage(oOrigBrain, iOptionalExtraDelayInSeconds, sOptionalMessageTypePrefix)
     local sFunctionRef = 'SendStartOfGameMessage'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelChat, sFunctionRef)
@@ -1178,7 +1244,7 @@ function SendStartOfGameMessage(oOrigBrain, iOptionalExtraDelayInSeconds, sOptio
                 end
             end
         end
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to abort sending message, bEnemyNonHumanM28AI='..tostring(bEnemyNonHumanM28AI or false)..'; oFriendlyM28AI nickname='..(oFriendlyM28AI.Nickname or 'nil')) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to abort sending message, bEnemyNonHumanM28AI='..tostring(bEnemyNonHumanM28AI or false)..'; oFriendlyM28AI nickname='..(oFriendlyM28AI and oFriendlyM28AI.Nickname or 'nil')) end
         if bEnemyNonHumanM28AI and not(oFriendlyM28AI) then --Dont send start of game message
             M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
             return nil
@@ -1202,6 +1268,7 @@ function SendStartOfGameMessage(oOrigBrain, iOptionalExtraDelayInSeconds, sOptio
     local tsTeamCueIndex = {}
     local tsTeamBankIndex = {}
 
+    -- @intent Appends sMessage (with optional voice sOptionalCue/sOptionalBank) to either the team-only or global opening-message candidate arrays.
     local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
         if bIsTeamMessage then
             table.insert(tsPotentialTeamMessages, sMessage)
@@ -1506,11 +1573,11 @@ function SendStartOfGameMessage(oOrigBrain, iOptionalExtraDelayInSeconds, sOptio
         local iRand = math.random(1, iTableSize)
         local iRandomResetCycle = math.min(10, math.floor((math.random(2,3) + M28Team.iPlayersAtGameStart + aiBrain:GetArmyIndex()) * 0.5))
         while iRandomResetCycle > 0 do
-            local iTempRand = math.random(1, iTableSize)
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iTempRand='..iTempRand) end
+            iRand = math.random(1, iTableSize)
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iTempRand='..iRand) end
             iRandomResetCycle = iRandomResetCycle - 1
         end
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iRand='..iRand..'; Chosen message='..tsPotentialMessages[iRand]..'; new math.random result='..math.random(1,iTableSize)..'; and a second time='..math.random(1, iTableSize)..'; iTableSize='..iTableSize..'; random 4th time iwth iTableSize='..math.random(1, iTableSize)..'; random 5th time but with hardcoded 6 instead of variable='..math.random(1,6)..'; random 6th time iwth iTableSize='..math.random(1, iTableSize)) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iRand='..iRand..'; Chosen message='..tsPotentialMessages[iRand]..'; iTableSize='..iTableSize) end
         --SendMessage(aiBrain, sMessageType, sMessage,                          iOptionalDelayBeforeSending, iOptionalTimeBetweenMessageType, bOnlySendToTeam, bWaitUntilHaveACU, sOptionalSoundCue, sOptionalSoundBank)
         SendMessage(oBrainToSendMessage, (sOptionalMessageTypePrefix or '')..'Start', tsPotentialMessages[iRand], 20, 60, false, M28Map.bIsCampaignMap, tsCueByMessageIndex[iRand], tsBankBymessageIndex[iRand])
     end
@@ -1524,10 +1591,17 @@ function SendStartOfGameMessage(oOrigBrain, iOptionalExtraDelayInSeconds, sOptio
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Forks SendStartOfGameMessage staggered by (aiBrain.M28Team - 1) * 10 seconds so each team emits its own opening greeting.
+-- @verify L2
+-- @param aiBrain : Brain
 function ConsiderPerTeamStartMessage(aiBrain)
     ForkThread(SendStartOfGameMessage, aiBrain, (aiBrain.M28Team - 1) * 10, aiBrain.M28Team)
 end
 
+-- @intent Sends a personality- or team-specific distress chat/voice line when an active M28 ACU/SACU is threatened with >= 15% health remaining, guarding zone team data lookups.
+-- @verify L2
+-- @param oACU : Unit
+-- @param aiBrain : Brain
 function ConsiderMessageForACUInTrouble(oACU, aiBrain)
     --Will have been through some conditions just to get here
     local sFunctionRef = 'ConsiderMessageForACUInTrouble'
@@ -1545,6 +1619,7 @@ function ConsiderMessageForACUInTrouble(oACU, aiBrain)
         local tsTeamCueIndex = {}
         local tsTeamBankIndex = {}
 
+        -- @intent Appends sMessage (with optional voice sOptionalCue/sOptionalBank) to either the team-only or global candidate chat arrays.
         local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
             if bIsTeamMessage then
                 table.insert(tsPotentialTeamMessages, sMessage)
@@ -1595,7 +1670,7 @@ function ConsiderMessageForACUInTrouble(oACU, aiBrain)
             --is the enemy likely to kill us with air?
             if M28Team.tTeamData[aiBrain.M28Team][M28Team.refiEnemyAirToGroundThreat] >= 500 then
                 local tUnitLZData, tUnitLZTeamData = M28Map.GetLandOrWaterZoneData(oACU:GetPosition(), true, aiBrain.M28Team)
-                if (tUnitLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) >= 400 and (tUnitLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) <= math.max(200, (tUnitLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) * 0.75) then
+                if tUnitLZTeamData and (tUnitLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) >= 400 and (tUnitLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) <= math.max(200, (tUnitLZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0) * 0.75) then
                     AddPotentialMessage(LOC('<LOC X06_T01_690_010>[{i Fletcher}]: You\'re a coward.'), 'X06_Fletcher_T01_03030', 'X06_VO')
                 end
             end
@@ -1644,10 +1719,10 @@ function ConsiderMessageForACUInTrouble(oACU, aiBrain)
             AddPotentialMessage('I fear I have failed us, please accept my apologies if I die', nil, nil, true)
             --Does the enemy have more nearby land than us?
             local tUnitLZData, tUnitLZTeamData = M28Map.GetLandOrWaterZoneData(oACU:GetPosition(), true, aiBrain.M28Team)
-            if tUnitLZTeamData[M28Map.refiModDistancePercent] > 0.5 and tUnitLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] >= 1000 and M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiHighestEnemyGroundTech] <= 2 then
+            if tUnitLZTeamData and (tUnitLZTeamData[M28Map.refiModDistancePercent] or 0) > 0.5 and (tUnitLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0) >= 1000 and M28Team.tTeamData[aiBrain.M28Team][M28Team.subrefiHighestEnemyGroundTech] <= 2 then
                 AddPotentialMessage('Maybe I shouldnt have overextended so much...')
-                if tUnitLZTeamData[M28Map.refiModDistancePercent] >= 0.7 then
-                    AddPotentialMessage('I really shouldn\'nt have sent my ACU so far forwards...')
+                if (tUnitLZTeamData[M28Map.refiModDistancePercent] or 0) >= 0.7 then
+                    AddPotentialMessage('I really shouldn\'t have sent my ACU so far forwards...')
                 end
             end
         end
@@ -1674,6 +1749,7 @@ function ConsiderMessageForACUInTrouble(oACU, aiBrain)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Sends a personality-appropriate reaction message when an active M28 brain loses a high-value unit or structure.
 function JustLostValuableUnit(oUnitID, oKilledUnitBrain, oKillerBrain)
     local sFunctionRef = 'JustLostValuableUnit'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelChat, sFunctionRef)
@@ -1681,7 +1757,7 @@ function JustLostValuableUnit(oUnitID, oKilledUnitBrain, oKillerBrain)
 
 
     local aiBrain = oKilledUnitBrain
-    if aiBrain.M28AI and not(aiBrain.M28IsDefeated) and not(aiBrain:IsDefeated()) then
+    if aiBrain and aiBrain.M28AI and not(aiBrain.M28IsDefeated) and not(aiBrain:IsDefeated()) then
         local tsPotentialMessages = {}
         local tsCueByMessageIndex = {}
         local tsBankBymessageIndex = {}
@@ -1691,6 +1767,7 @@ function JustLostValuableUnit(oUnitID, oKilledUnitBrain, oKillerBrain)
         local tsTeamCueIndex = {}
         local tsTeamBankIndex = {}
 
+        -- @intent Appends sMessage (with optional voice sOptionalCue/sOptionalBank) to either the team-only or global candidate chat arrays.
         local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
             if bIsTeamMessage then
                 table.insert(tsPotentialTeamMessages, sMessage)
@@ -1776,12 +1853,13 @@ function JustLostValuableUnit(oUnitID, oKilledUnitBrain, oKillerBrain)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Sends a personality-appropriate taunt message when an M28 brain destroys a high-value enemy unit, guarding nil killer/victim brains.
 function JustKilledEnemyValuableUnit(oUnitID, oKilledUnitBrain, oKillerBrain)
     local sFunctionRef = 'JustKilledEnemyValuableUnit'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelChat, sFunctionRef)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
-    if oKillerBrain.M28AI and oKillerBrain[refiAssignedPersonality] and (not(oKillerBrain[refiAssignedPersonality] == refiQAI) or oKillerBrain:GetFactionIndex() == M28UnitInfo.refFactionCybran) then
+    if oKillerBrain and oKilledUnitBrain and oKillerBrain.M28AI and oKillerBrain[refiAssignedPersonality] and (not(oKillerBrain[refiAssignedPersonality] == refiQAI) or oKillerBrain:GetFactionIndex() == M28UnitInfo.refFactionCybran) then
         local tsPotentialMessages = {}
         local tsCueByMessageIndex = {}
         local tsBankBymessageIndex = {}
@@ -1791,6 +1869,7 @@ function JustKilledEnemyValuableUnit(oUnitID, oKilledUnitBrain, oKillerBrain)
         local tsTeamCueIndex = {}
         local tsTeamBankIndex = {}
 
+        -- @intent Appends sMessage (with optional voice sOptionalCue/sOptionalBank) to either the team-only or global candidate chat arrays.
         local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
             if bIsTeamMessage then
                 table.insert(tsPotentialTeamMessages, sMessage)
@@ -1976,14 +2055,15 @@ function JustKilledEnemyValuableUnit(oUnitID, oKilledUnitBrain, oKillerBrain)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Sends a once-per-unit personality taunt when an M28 brain damages an unfinished enemy experimental, marking refbGivenUnitRelatedMessage to prevent repeat spam.
 function PartCompleteExperimentalDamaged(oUnitDamaged, oUnitCausingDamage)
     local sFunctionRef = 'PartCompleteExperimentalDamaged'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelChat, sFunctionRef)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
-    if not(oUnitDamaged[refbGivenUnitRelatedMessage]) then
-        local oM28DamagerBrain = oUnitCausingDamage:GetAIBrain()
-        if oM28DamagerBrain.M28AI and oM28DamagerBrain[refiAssignedPersonality] and (not(oM28DamagerBrain[refiAssignedPersonality] == refiQAI) or oM28DamagerBrain:GetFactionIndex() == M28UnitInfo.refFactionCybran) then
+    if oUnitDamaged and oUnitCausingDamage and not(oUnitDamaged[refbGivenUnitRelatedMessage]) then
+        local oM28DamagerBrain = oUnitCausingDamage.GetAIBrain and oUnitCausingDamage:GetAIBrain()
+        if oM28DamagerBrain and oM28DamagerBrain.M28AI and oM28DamagerBrain[refiAssignedPersonality] and (not(oM28DamagerBrain[refiAssignedPersonality] == refiQAI) or oM28DamagerBrain:GetFactionIndex() == M28UnitInfo.refFactionCybran) then
             oUnitDamaged[refbGivenUnitRelatedMessage] = true --even if dont have message set to true so we arent reconsidering this every time it takes damage
 
             local tsPotentialMessages = {}
@@ -1995,6 +2075,7 @@ function PartCompleteExperimentalDamaged(oUnitDamaged, oUnitCausingDamage)
             local tsTeamCueIndex = {}
             local tsTeamBankIndex = {}
 
+            -- @intent Appends sMessage (with optional voice sOptionalCue/sOptionalBank) to either the team-only or global candidate arrays for damaged experimental taunts.
             local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
                 if bIsTeamMessage then
                     table.insert(tsPotentialTeamMessages, sMessage)
@@ -2068,6 +2149,9 @@ function PartCompleteExperimentalDamaged(oUnitDamaged, oUnitCausingDamage)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Sends a once-per-game chat remark complaining about hitting the unit cap from oBrainToSendMessage.
+-- @verify L2
+-- @param oBrainToSendMessage : Brain
 function SendUnitCapMessage(oBrainToSendMessage)
     local sFunctionRef = 'SendUnitCapMessage'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelChat, sFunctionRef)
@@ -2086,33 +2170,44 @@ function SendUnitCapMessage(oBrainToSendMessage)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Sends a humorous warning chat to an ally whose engineer is reclaiming an M28AI unit, guarding nil brains and optional blueprint descriptions.
 function SendUnitReclaimedMessage(oEngineer, oReclaim)
     local sFunctionRef = 'SendUnitReclaimedMessage'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelChat, sFunctionRef)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
 
+    local oEngineerBrain = oEngineer and oEngineer.GetAIBrain and oEngineer:GetAIBrain()
+    local oReclaimBrain = oReclaim and oReclaim.GetAIBrain and oReclaim:GetAIBrain()
+    if not(oEngineerBrain and oReclaimBrain) then
+        M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
+        return
+    end
+    local sEngineerNick = oEngineerBrain.Nickname or 'ally'
     local tsPotentialMessages = {
-        'Great, now I have to deal with my so called teammates reclaiming my units, thanks a lot ' .. oEngineer:GetAIBrain().Nickname,
-        'Hey ' .. oEngineer:GetAIBrain().Nickname .. ', quit reclaiming my units!',
-        'You’re reclaiming my unit ' .. oEngineer:GetAIBrain().Nickname .. '? You know I’m on the same team as you right?',
-        'Just be warnted ' .. oEngineer:GetAIBrain().Nickname .. ', if you keep reclaiming my units, I have more apm for a reclaim war!',
-        oEngineer:GetAIBrain().Nickname..' stop reclaiming my units, I don\'t like toxic teammates.',
-        'No need to be greedy by reclaiming my units '..oEngineer:GetAIBrain().Nickname,
+        'Great, now I have to deal with my so called teammates reclaiming my units, thanks a lot ' .. sEngineerNick,
+        'Hey ' .. sEngineerNick .. ', quit reclaiming my units!',
+        'You\'re reclaiming my unit ' .. sEngineerNick .. '? You know I\'m on the same team as you right?',
+        'Just be warned ' .. sEngineerNick .. ', if you keep reclaiming my units, I have more apm for a reclaim war!',
+        sEngineerNick..' stop reclaiming my units, I don\'t like toxic teammates.',
+        'No need to be greedy by reclaiming my units '..sEngineerNick,
     }
     local sBlueprintDesc
     local oBP
-    if oReclaim.GetBlueprint then oBP = oReclaim:GetBlueprint() sBlueprintDesc = LOC(oBP.Description) end
+    if oReclaim.GetBlueprint then oBP = oReclaim:GetBlueprint() sBlueprintDesc = oBP and oBP.Description and LOC(oBP.Description) end
     if sBlueprintDesc then
-        table.insert(tsPotentialMessages, 'Why are you reclaiming my '..sBlueprintDesc..' '..oEngineer:GetAIBrain().Nickname..'?')
-        table.insert(tsPotentialMessages, 'Why would you reclaim my '..sBlueprintDesc..' '..oEngineer:GetAIBrain().Nickname..'? There I was thinking we could be friends.')
+        table.insert(tsPotentialMessages, 'Why are you reclaiming my '..sBlueprintDesc..' '..sEngineerNick..'?')
+        table.insert(tsPotentialMessages, 'Why would you reclaim my '..sBlueprintDesc..' '..sEngineerNick..'? There I was thinking we could be friends.')
     end
 
     local iRand = math.random(1, table.getn(tsPotentialMessages))
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iRand='..iRand..'; Will send message if it hasnt already been sent, message='..(tsPotentialMessages[iRand] or 'nil')..'; Time='..GetGameTimeSeconds()) end
-    SendMessage(oReclaim:GetAIBrain(), 'Ally reclaiming'..oEngineer:GetAIBrain():GetArmyIndex(), tsPotentialMessages[iRand], 0, 100000, false)
+    SendMessage(oReclaimBrain, 'Ally reclaiming'..oEngineerBrain:GetArmyIndex(), tsPotentialMessages[iRand], 0, 100000, false)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Sends a once-per-game chat notice from oBrainToSendMessage when M28AI enters high-unit-count slowdown mode.
+-- @verify L2
+-- @param oBrainToSendMessage : Brain
 function SendSlowdownModeMessage(oBrainToSendMessage)
     local sFunctionRef = 'SendSlowdownModeMessage'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelChat, sFunctionRef)
@@ -2131,6 +2226,9 @@ function SendSlowdownModeMessage(oBrainToSendMessage)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Polls a QAI-personality land experimental (after a 20s wait, exiting cleanly on defeat/death/retreat/enemy-exp) and emits QAI's attack voice line once it fires a weapon.
+-- @verify L2
+-- @param oExperimental : Unit
 function ConsiderQAIAboutToAttackMessage(oExperimental)
     --Intended to be called for QAI personality when we have an experimental and enemy doesnt
     WaitSeconds(20)
@@ -2149,18 +2247,22 @@ function ConsiderQAIAboutToAttackMessage(oExperimental)
         end
     end
 end
+-- @intent Returns true iff iTeam has no Seraphim brains and no non-Coalition M28 chat personalities (Celene, Vendetta, Kael, Gari, Hex5, or QAI).
+-- @verify L2
+-- @param iTeam : Int
 function IsTeamCoalition(iTeam)
     for iBrain, oBrain in ArmyBrains do
         if oBrain.M28Team == iTeam then
+            local iPers = oBrain[refiAssignedPersonality]
             if oBrain:GetFactionIndex() == M28UnitInfo.refFactionSeraphim then
                 return false
-            elseif oBrain.refiAssignedPersonality then
-                if oBrain.refiAssignedPersonality == refiCelene
-                        or oBrain.refiAssignedPersonality == refiVendetta
-                        or oBrain.refiAssignedPersonality == refiKael
-                        or oBrain.refiAssignedPersonality == refiGari
-                        or oBrain.refiAssignedPersonality == refiHex5
-                        or oBrain.refiAssignedPersonality == refiQAI then
+            elseif iPers then
+                if iPers == refiCelene
+                        or iPers == refiVendetta
+                        or iPers == refiKael
+                        or iPers == refiGari
+                        or iPers == refiHex5
+                        or iPers == refiQAI then
                     return false
                 end
             end
@@ -2169,6 +2271,9 @@ function IsTeamCoalition(iTeam)
     return true
 end
 
+-- @intent Picks an active AI brain on iTeam (preferring Fletcher) and sends an annoyed ally-chat response when teammates spam pings.
+-- @verify L2
+-- @param iTeam : Int
 function SendMessageAboutTooManyPings(iTeam)
     local sFunctionRef = 'SendMessageAboutTooManyPings'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelChat, sFunctionRef)
@@ -2190,6 +2295,7 @@ function SendMessageAboutTooManyPings(iTeam)
         local tsPotentialMessages = {}
         local tsCueByMessageIndex = {}
         local tsBankBymessageIndex = {}
+        -- @intent Appends sMessage (with optional voice sOptionalCue/sOptionalBank) to either the team-only or global candidate chat arrays.
         local function AddPotentialMessage(sMessage, sOptionalCue, sOptionalBank, bIsTeamMessage)
             if bIsTeamMessage then
                 table.insert(tsPotentialTeamMessages, sMessage)
@@ -2241,6 +2347,13 @@ function SendMessageAboutTooManyPings(iTeam)
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Spawns a yellow marker ping at tLocation owned by (iBrainIndex - 1) and, if iOptionalSecondsBeforeRemoving is set and an ID is returned, removes the marker after the delay.
+-- @verify L2
+-- @param tLocation : Pos3
+-- @param iBrainIndex : Int
+-- @param sMessage : String
+-- @param iOptionalSecondsBeforeRemoving : Scalar?
+-- @requires iBrainIndex >= 1
 function ForkedSendMessagePing(tLocation, iBrainIndex, sMessage, iOptionalSecondsBeforeRemoving)
     local data = {
         Owner = iBrainIndex - 1,
@@ -2251,18 +2364,28 @@ function ForkedSendMessagePing(tLocation, iBrainIndex, sMessage, iOptionalSecond
     --Below per import("/lua/simping.lua").PingTypes[data.Type]
     local tBasePingData = {Type = 'Marker', Lifetime = 5, Ring = '/game/marker/ring_yellow02-blur.dds', ArrowColor = 'yellow', Sound = 'UI_Main_IG_Click', Marker = true}
     data = table.merged(data, tBasePingData)
-    SimPing.SpawnPing(data)
-    if iOptionalSecondsBeforeRemoving then
-        local iPingID = SimPing.GetPingID(data.Owner) - 1
+    local iPingID = SimPing.SpawnPing(data) or data.ID
+    if iOptionalSecondsBeforeRemoving and iPingID then
         WaitSeconds(iOptionalSecondsBeforeRemoving)
         RemovePing(data.Owner, iPingID)
     end
 end
 
+-- @intent Forks ForkedSendMessagePing so optional marker removal delays do not block the caller.
+-- @verify L2
+-- @param tLocation : Pos3
+-- @param iBrainIndex : Int
+-- @param sMessage : String
+-- @param iOptionalSecondsBeforeRemoving : Scalar?
+-- @requires iBrainIndex >= 1
 function SendMessagePing(tLocation, iBrainIndex, sMessage, iOptionalSecondsBeforeRemoving)
     ForkThread(ForkedSendMessagePing, tLocation, iBrainIndex, sMessage, iOptionalSecondsBeforeRemoving) --Want to call via forked thread in case iOptionalSecondsBeforeRemoving is specified
 end
 
+-- @intent Sends a delete action to SimPing.UpdateMarker for marker iPingID owned by 0-based army index iOwner.
+-- @verify L2
+-- @param iOwner : Int
+-- @requires iOwner >= 0
 function RemovePing(iOwner, iPingID)
     --E.g. if want to remove a marker ping, as not possible to set them to expire after x seconds (other pings can have a time limit set on them though so shouldnt need to use this)
     --iOwner is iBrainIndex - 1
@@ -2274,6 +2397,10 @@ function RemovePing(iOwner, iPingID)
 end
 
 
+-- @intent Watches a high-value enemy unit until aiBrain gains visual intel (or it fires a long-range weapon) and notifies non-M28/human teammates via ping or ally chat when tonumber(M28Teammate) == 1.
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param oUnit : Unit
 function SendWarningWhenHaveVisualOnEnemy(aiBrain, oUnit)
     local sFunctionRef = 'SendWarningWhenHaveVisualOnEnemy'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelChat, sFunctionRef)
@@ -2293,6 +2420,11 @@ function SendWarningWhenHaveVisualOnEnemy(aiBrain, oUnit)
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bHaveHumanOrOtherAIOnTeam='..tostring(bHaveHumanOrOtherAIOnTeam)..'; ScenarioInfo.Options.M28Teammate='..(ScenarioInfo.Options.M28Teammate or 'nil')) end
         local sMessageCode = 'OnVis'..iTeam..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)
+        local oBP = oUnit:GetBlueprint()
+        local sBPUnitName = (oBP and oBP.General and oBP.General.UnitName and LOC(oBP.General.UnitName))
+            or (oBP and oBP.Description and LOC(oBP.Description))
+            or oUnit.UnitId
+            or 'unit'
         local tsPotentialNames = {}
         if EntityCategoryContains(M28UnitInfo.refCategorySML - categories.MOBILE - categories.EXPERIMENTAL, oUnit.UnitId) then
             table.insert(tsPotentialNames, 'Nuke')
@@ -2301,29 +2433,30 @@ function SendWarningWhenHaveVisualOnEnemy(aiBrain, oUnit)
             table.insert(tsPotentialNames, 'Get SMD!')
         elseif oUnit.UnitId == 'ual0401' then
             table.insert(tsPotentialNames, 'GC')
-            table.insert(tsPotentialNames, LOC(oUnit:GetBlueprint().General.UnitName))
+            table.insert(tsPotentialNames, sBPUnitName)
         elseif oUnit.UnitId == 'url0402' then
             table.insert(tsPotentialNames, 'Monkey')
-            table.insert(tsPotentialNames, LOC(oUnit:GetBlueprint().General.UnitName))
+            table.insert(tsPotentialNames, sBPUnitName)
         elseif oUnit.UnitId == 'xsl0401' then
             table.insert(tsPotentialNames, 'Chicken')
-            table.insert(tsPotentialNames, LOC(oUnit:GetBlueprint().General.UnitName))
+            table.insert(tsPotentialNames, sBPUnitName)
         elseif oUnit.UnitId == 'xrl0403' then
             table.insert(tsPotentialNames, 'Mega')
-            table.insert(tsPotentialNames, LOC(oUnit:GetBlueprint().General.UnitName))
+            table.insert(tsPotentialNames, sBPUnitName)
         elseif oUnit.UnitId == 'uel0401' then
             table.insert(tsPotentialNames, 'Fatty')
-            table.insert(tsPotentialNames, LOC(oUnit:GetBlueprint().General.UnitName))
+            table.insert(tsPotentialNames, sBPUnitName)
         elseif EntityCategoryContains(M28UnitInfo.refCategoryFixedT3Arti, oUnit.UnitId) then
             table.insert(tsPotentialNames, 'T3 arti')
             table.insert(tsPotentialNames, 'Arti')
         else
-            table.insert(tsPotentialNames, LOC(oUnit:GetBlueprint().General.UnitName))
+            table.insert(tsPotentialNames, sBPUnitName)
         end
 
-        local sUnitName = tsPotentialNames[math.random(1, table.getn(tsPotentialNames))]
+        local sUnitName = tsPotentialNames[math.random(1, table.getn(tsPotentialNames))] or sBPUnitName
 
-        if bHaveHumanOrOtherAIOnTeam and ScenarioInfo.Options.M28Teammate == 1 then
+        if bHaveHumanOrOtherAIOnTeam and tonumber(ScenarioInfo.Options and ScenarioInfo.Options.M28Teammate) == 1 then
+            -- @intent Dispatches either a team warning chat (for unseen long-range/SML shots, including team SMD readiness status) or a 90s map ping at the spotted enemy unit's position.
             local fnSendMessage = function()
                 --If enemy has fired weapon but we lack visual of them then just send a message
                 if oUnit[M28UnitInfo.refiLastWeaponEvent] and not(M28UnitInfo.CanSeeUnit(aiBrain, oUnit, true)) and ((oUnit[M28UnitInfo.refiCombatRange] or 0) >= 100 or EntityCategoryContains(M28UnitInfo.refCategorySML, oUnit.UnitId)) then

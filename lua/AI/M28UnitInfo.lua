@@ -7,8 +7,10 @@
 local M28Profiler = import('/mods/M28AI/lua/AI/M28Profiler.lua')
 local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 local M28Config = import('/mods/M28AI/lua/M28Config.lua')
+local M28MicroSentinelGuards = import('/mods/M28AI/lua/AI/guards/micro_sentinel_guards.lua')
 
 _m28Cat = false
+-- @intent Lazily initialize and cache the 24 hoisted LuaPlus category expressions in `_m28Cat` for M28UnitInfo; returns the populated category table or nil if `categories` is not yet defined.
 function _m28InitCat()
     if not(categories) then return nil end
     local t = {
@@ -467,6 +469,7 @@ bRefCategoriesFinalized = false
 -- Imported after refCategory* definitions so cyclic loads via M28Map always see all M28UnitInfo globals.
 local M28Map = import('/mods/M28AI/lua/AI/M28Map.lua')
 
+-- @intent Return a per-brain monotonically increasing instance sequence number for `oUnit` of its blueprint ID, lazily caching `oUnit.M28LifetimeUnitCount` and bumping `aiBrain.M28LifetimeUnitCountVersion`; returns `'nil'` if unit methods are missing.
 function GetUnitLifetimeCount(oUnit)
 --Returns what unique (for the unit's aiBrain) count the unit has, i.e. based on the number of previous units with the same blueprint ID
 --NOTE: If want a unique value for a unit (since this value is only unique to a brain) then do oUnit.EntityId instead
@@ -490,11 +493,17 @@ function GetUnitLifetimeCount(oUnit)
     return iCount
 end
 
+-- @intent Check whether `oUnit` is a live, non-nil unit table with `not oUnit.Dead`, `oUnit.UnitId ~= nil`, and `oUnit.GetAIBrain ~= nil`; returns boolean.
+-- @verify L2
+-- @param oUnit : Unit?
 function IsUnitValid(oUnit)
     --Returns true if unit is constructed and not dead
     return oUnit ~= nil and not(oUnit.Dead) and oUnit.UnitId ~= nil and oUnit.GetAIBrain ~= nil
 end
 
+-- @intent Map `oUnit`'s blueprint `Physics.MotionType` to an M28Map pathing constant (`Hover`, `Navy`, `Air`, `Land`, or `None`).
+-- @verify L2
+-- @param oUnit : Unit
 function GetUnitPathingType(oUnit)
     --Returns Land, Amphibious, Air or Water or None
     --if oUnit and not(oUnit.Dead) and oUnit.GetBlueprint then
@@ -511,12 +520,18 @@ function GetUnitPathingType(oUnit)
     end
 end
 
+-- @intent Look up and return the unit blueprint table in `__blueprints` for case-normalized `sBlueprintID`.
+-- @verify L2
+-- @param sBlueprintID : String
 function GetBlueprintFromID(sBlueprintID)
     --returns blueprint based on the blueprintID
     return __blueprints[string.lower(sBlueprintID)]
 end
 
 
+-- @intent Return the maximum footprint skirt dimension (`max(SkirtSizeX, SkirtSizeZ)`) for `sBlueprintID`, falling back to `SIZE4`..`SIZE20` category approximations (2, 3, 6, 8, or 10) with an error log if skirt fields are absent.
+-- @verify L2
+-- @param sBlueprintID : String
 function GetBuildingSize(sBlueprintID)
     --Similar to GetBuildingSizeTable but returns a single value for the highest size
     local oBlueprint = GetBlueprintFromID(sBlueprintID)
@@ -581,6 +596,9 @@ local tsAllUnitStates = {'Immobile',
                         'HoldingPattern',
                         'SiloBuildingAmmo' }
 
+-- @intent Return the first active Moho unit state string from `tsAllUnitStates` for `oUnit`, or `''` if none match.
+-- @verify L2
+-- @param oUnit : Unit
 function GetUnitState(oUnit)
     --Returns a string containing oUnit's unit state. Returns '' if no unit state.
     local sUnitState = ''
@@ -593,6 +611,9 @@ function GetUnitState(oUnit)
     return sUnitState
 end
 
+-- @intent Return `oUnit`'s tech tier (1..4) via `GetBlueprintTechLevel` using `UnitId` or `BlueprintID`, logging an error and returning 1 if neither ID is present.
+-- @verify L2
+-- @param oUnit : Unit?
 function GetUnitTechLevel(oUnit)
     -- Native construction targets can be queried before M28 assigns UnitId.
     local sUnitId = oUnit and (oUnit.UnitId or oUnit.BlueprintID)
@@ -604,6 +625,9 @@ function GetUnitTechLevel(oUnit)
     end
 end
 
+-- @intent Return the integer tech tier of blueprint `sUnitId`: 3 for `TECH3`, 4 for `EXPERIMENTAL`, 2 for `TECH2`, else 1 (checking T3 before T1 for multi-category units).
+-- @verify L2
+-- @param sUnitId : String
 function GetBlueprintTechLevel(sUnitId)
     local iTechLevel = 1
     --Start with T3 instead of T1, in case have a unit with multiple techs
@@ -614,6 +638,9 @@ function GetBlueprintTechLevel(sUnitId)
     return iTechLevel
 end
 
+-- @intent Return the minimum engineer tech tier (1, 2, or 3) matching `BUILTBYTIER*ENGINEER` for `sUnitId`, or nil if none match.
+-- @verify L2
+-- @param sUnitId : String
 function GetTechLevelOfEngineerToBuildBlueprint(sUnitId)
     local iTechLevel
     if EntityCategoryContains(categories.BUILTBYTIER1ENGINEER, sUnitId) then iTechLevel = 1
@@ -721,11 +748,17 @@ local tEnhancementsCombatMod = {
         EXPersonalTeleporter = 0, --Teleport
 }
 
+-- @intent Return the combat weighting multiplier for enhancement `sEnhancementRef` from `tEnhancementsCombatMod`, defaulting to 1 for unknown enhancements.
+-- @verify L2
+-- @param sEnhancementRef : String
 function GetUpgradeCombatWeighting(sEnhancementRef)
     --Returns the combat mass mod to apply to an enhancement
     return (tEnhancementsCombatMod[sEnhancementRef] or 1)
 end
 
+-- @intent Recompute and store `oUnit[refiDFMassThreatOverride]` and `oUnit[refiAntiNavyMassThreatOverride]` from base ACU threat, HP scaling, and installed enhancements (capping ACU enhancement deltas and applying torpedo override for `NaniteTorpedoTube`).
+-- @verify L2
+-- @param oUnit : Unit
 function UpdateUnitCombatMassRatingForUpgrades(oUnit)
     --Updates oUnit[refiDFMassThreatOverride] to reflect any upgrades on the unit (e.g. for ACU and SACUs)
     local sFunctionRef = 'UpdateUnitCombatMassRatingForUpgrades'
@@ -778,6 +811,10 @@ function UpdateUnitCombatMassRatingForUpgrades(oUnit)
     end
 end
 
+-- @intent Sum `refiUnitMassCost` over all live units in `tUnits` for economy/reclaim/loss accounting (P7-A4), scaling by `iThreatFactor` when `bCustomThreatFactor` and `bEnemyUnits` are both set.
+-- @verify L2
+-- @param tUnits : Table?
+-- @param bEnemyUnits : Bool?
 function GetMassCostOfUnits(tUnits, bEnemyUnits)
     --bEnemyUnits is only of use with iThreatFactor not being 1
     local iMassCost = 0
@@ -792,6 +829,9 @@ function GetMassCostOfUnits(tUnits, bEnemyUnits)
     return iMassCost
 end
 
+-- @intent Return true iff `tUnits` is non-empty and contains at least one non-dead unit matching `iCategory`.
+-- @verify L2
+-- @param tUnits : Table?
 function DoesUnitTableContainCategory(tUnits, iCategory)
     if M28Utilities.IsTableEmpty(tUnits) then return false end
     for iUnit, oUnit in tUnits do
@@ -800,6 +840,10 @@ function DoesUnitTableContainCategory(tUnits, iCategory)
     return false
 end
 
+-- @intent Sum `refiUnitMassCost` over live units in `tUnits` matching `iCategory` without allocating a filtered table, scaling by `iThreatFactor` for enemy units when custom aggression is active.
+-- @verify L2
+-- @param tUnits : Table?
+-- @param bEnemyUnits : Bool?
 function GetMassCostOfUnitsInCategory(tUnits, iCategory, bEnemyUnits)
     --Equivalent to filtering the table before GetMassCostOfUnits, without allocating a result table.
     local iMassCost = 0
@@ -814,14 +858,28 @@ function GetMassCostOfUnitsInCategory(tUnits, iCategory, bEnemyUnits)
     return iMassCost
 end
 
+-- @intent Return a truthy match index if layer-caps string `sValue` contains `sNeedle` case-insensitively, or false/nil otherwise.
+-- @verify L2
+-- @param sValue : String?
+-- @param sNeedle : String
 local function LayerCapsContainsValue(sValue, sNeedle)
     return sValue and string.find(string.lower(sValue), string.lower(sNeedle), 1, true)
 end
 
+-- @intent Round nullable numeric `iValue` (defaulting nil to 0) to 2 decimal places for blueprint threat debug logging.
+-- @verify L2
+-- @param iValue : Scalar?
 local function RoundThreatDebugValue(iValue)
     return math.floor(((iValue or 0) * 100) + 0.5) / 100
 end
 
+-- @intent Map blueprint threat filter booleans to a short debug mode label (`SUB`, `AN`, `IF`, `LR`, `GND+AN`, or `GND`).
+-- @verify L2
+-- @param bIndirectFireThreatOnly : Bool?
+-- @param bAntiNavyOnly : Bool?
+-- @param bAddAntiNavy : Bool?
+-- @param bSubmersibleOnly : Bool?
+-- @param bLongRangeThreatOnly : Bool?
 local function GetApproxBlueprintThreatModeRef(bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly)
     if bSubmersibleOnly then
         return 'SUB'
@@ -838,6 +896,9 @@ local function GetApproxBlueprintThreatModeRef(bIndirectFireThreatOnly, bAntiNav
     end
 end
 
+-- @intent Return true if `M28Config.M28DebugThreatBlueprints` is `'*'` or comma-lists `oBP`'s blueprint ID (case-insensitive).
+-- @verify L2
+-- @param oBP : Table?
 local function ShouldDebugApproxBlueprintThreat(oBP)
     local sDebugBlueprints = M28Config.M28DebugThreatBlueprints or ''
     if sDebugBlueprints == '' or not(oBP) then
@@ -857,6 +918,17 @@ local function ShouldDebugApproxBlueprintThreat(oBP)
     return string.find(','..sDebugBlueprints..',', ','..sBlueprintId..',', 1, true) ~= nil
 end
 
+-- @intent Emit a one-time-per-(blueprint, mode) debug summary and per-weapon breakdown to `LOG`, recording the key in `tbThreatDebugLoggedByBlueprintAndMode`.
+-- @verify L2
+-- @param oBP : Table
+-- @param sModeRef : String
+-- @param iDurability : Scalar
+-- @param iRelevantDPS : Scalar
+-- @param iBestRange : Scalar
+-- @param iBestAOE : Scalar
+-- @param iBestVolley : Scalar
+-- @param iCombatStatThreat : Scalar
+-- @param tThreatDebugLines : Table?
 local function LogApproxBlueprintThreatOutcome(oBP, sModeRef, iDurability, iRelevantDPS, iBestRange, iBestAOE, iBestVolley, iCombatStatThreat, tThreatDebugLines)
     local sBlueprintId = oBP.BlueprintId or oBP.BlueprintID or 'UnknownBlueprint'
     local sDebugKey = sBlueprintId..'|'..sModeRef
@@ -875,10 +947,17 @@ local function LogApproxBlueprintThreatOutcome(oBP, sModeRef, iDurability, iRele
     end
 end
 
+-- @intent Clamp weapon cycle duration `iTime` to at least 0.1s and round to the nearest 0.1s sim tick; always returns >= 0.1 at runtime.
+-- @verify L2
+-- @param iTime : Scalar?
+-- @ensures result >= 0
 local function RoundBlueprintWeaponCycleToTick(iTime)
     return math.floor((math.max(0.1, iTime or 0.1) * 10) + 0.5) / 10
 end
 
+-- @intent Compute total muzzle firing events per weapon salvo from `MuzzleSalvoSize`, `RackBones[1].MuzzleBones` (when `MuzzleSalvoDelay == 0`), and `RackFireTogether`; always returns >= 1.
+-- @verify L2
+-- @param tWeapon : Table
 local function GetBlueprintWeaponMuzzleEventCount(tWeapon)
     local iMuzzleEventCount = math.max(1, tWeapon.MuzzleSalvoSize or 1)
     local tRackBones = tWeapon.RackBones or {}
@@ -894,10 +973,17 @@ local function GetBlueprintWeaponMuzzleEventCount(tWeapon)
     return iMuzzleEventCount
 end
 
+-- @intent Return projectiles spawned per weapon salvo (`GetBlueprintWeaponMuzzleEventCount * max(1, ProjectilesPerOnFire)`).
+-- @verify L2
+-- @param tWeapon : Table
 local function GetBlueprintWeaponProjectileCount(tWeapon)
     return GetBlueprintWeaponMuzzleEventCount(tWeapon) * math.max(1, tWeapon.ProjectilesPerOnFire or 1)
 end
 
+-- @intent Estimate effective sustained DPS (capped at 4000), volley damage, cycle time, projectile count, and muzzle event count for blueprint weapon `tWeapon` (handling DoT, beam pulses, charge/salvo delays, and reload).
+-- @verify L2
+-- @param tWeapon : Table
+-- @ensures result <= 4000
 local function GetApproxBlueprintWeaponDPS(tWeapon)
     local iProjectileCount = GetBlueprintWeaponProjectileCount(tWeapon)
     local iMuzzleEventCount = GetBlueprintWeaponMuzzleEventCount(tWeapon)
@@ -930,6 +1016,14 @@ local function GetApproxBlueprintWeaponDPS(tWeapon)
     return math.min(4000, iVolleyDamage / iCycleTime), iVolleyDamage, iCycleTime, iProjectileCount, iMuzzleEventCount
 end
 
+-- @intent Compute pure stat-based blueprint combat threat `sqrt(durability * DPS) * rangeMul * aoeMul * alphaMul` with zero `BuildCostMass` usage (P7-A4), filtered by ground/IF/anti-navy/sub/long-range mode; returns >= 0.
+-- @verify L2
+-- @param oBP : Table
+-- @param bIndirectFireThreatOnly : Bool?
+-- @param bAntiNavyOnly : Bool?
+-- @param bAddAntiNavy : Bool?
+-- @param bSubmersibleOnly : Bool?
+-- @param bLongRangeThreatOnly : Bool?
 local function GetApproxBlueprintCombatStatThreat(oBP, bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly)
     local iDurability = (oBP.Defense and oBP.Defense.Health or 0)
     if oBP.Defense and oBP.Defense.Shield then
@@ -1040,6 +1134,17 @@ end
 
 local tBpCatCache = { cmd = {}, exp = {}, trn = {}, sub = {}, czr = {}, shd = {} }
 
+-- @intent Compute aggregate combat threat for `tUnits` (or single blueprint when `bBlueprintThreat` is true) using pure combat stats with zero `BuildCostMass` usage unless `bJustGetMassValue` is true (P7-A4), ordered anti-navy branches before generic fallback (P7-A3), and live health/shield/veterancy/completion scaling.
+-- @verify L2
+-- @param tUnits : Table?
+-- @param bEnemyUnits : Bool?
+-- @param bJustGetMassValue : Bool?
+-- @param bIndirectFireThreatOnly : Bool?
+-- @param bAntiNavyOnly : Bool?
+-- @param bAddAntiNavy : Bool?
+-- @param bSubmersibleOnly : Bool?
+-- @param bLongRangeThreatOnly : Bool?
+-- @param bBlueprintThreat : Bool?
 function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly, bBlueprintThreat)
     --Determines threat rating for tUnits, which in most cases will be the mass cost of the unit and adjusted for unit health; by default assumes are referring to main combat threat (e.g. tank), but the flags for indirect and naval threat can be used to adjust this
     --bJustGetMassValue - if thisi s true, will ignore things like health and just return the mass value (so none of the other values should matter if this is true - i.e. assumes tUnits is already filtered to those of interest)
@@ -1092,172 +1197,122 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
         if bBlueprintThreat then
             local oUnit = tUnits[1]
             local oBP = __blueprints[oUnit.UnitId]
-            local iMassCost = (oBP.Economy.BuildCostMass or 0)
+            local iMassCost = (oBP and oBP.Economy and oBP.Economy.BuildCostMass) or 0
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unit with ID='..(oUnit.UnitId or 'nil')..'; iMassCost='..iMassCost) end
-            --ACU override
-            if EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ACU threat adjustment, iMassCost pre adj='..iMassCost..'; iBaseACUThreat='..iBaseACUThreat..'; oBP.Defense.Health='..oBP.Defense.Health..'; iBaseACUExpectedHealth='..iBaseACUExpectedHealth) end
-                if iMassCost < iBaseACUThreat then iMassCost = iBaseACUThreat
-                else
-                    --Adjust mass cost if it is too high
-                    iMassCost = math.max(iBaseACUThreat, math.min(iMassCost, iBaseACUThreat * math.min(1.5, oBP.Defense.Health / iBaseACUExpectedHealth)))
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considered limiting ACU threat/mass cost (i.e. ignoring blueprint notional mass cost), iMassCost post adjustment='..iMassCost) end
+            if bJustGetMassValue == true then
+                -- Mass-cost path is strictly for economy/reclaim/loss accounting, never combat threat.
+                if EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then
+                    local iBPHealth = (oBP and oBP.Defense and oBP.Defense.Health) or iBaseACUExpectedHealth
+                    if iMassCost < iBaseACUThreat then iMassCost = iBaseACUThreat
+                    else
+                        iMassCost = math.max(iBaseACUThreat, math.min(iMassCost, iBaseACUThreat * math.min(1.5, iBPHealth / iBaseACUExpectedHealth)))
+                    end
                 end
-            end
-            if bJustGetMassValue == true then iBaseThreat = iMassCost
+                iBaseThreat = iMassCost
             else
-                local iMassMod = 0
-                --T3 and T4 arti - assign 0 combat value
-                if not(EntityCategoryContains(refCategoryFixedT3Arti + refCategoryExperimentalArti, oUnit.UnitId)) then
+                -- P7-A4: Pure stat-based combat threat (zero BuildCostMass usage).
+                if EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then
+                    local iBPHealth = (oBP and oBP.Defense and oBP.Defense.Health) or iBaseACUExpectedHealth
+                    if bIndirectFireThreatOnly or bAntiNavyOnly or bSubmersibleOnly or bLongRangeThreatOnly then
+                        iBaseThreat = GetApproxBlueprintCombatStatThreat(oBP, bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly)
+                    else
+                        local iACUScale = math.max(1, math.min(1.5, iBPHealth / math.max(1, iBaseACUExpectedHealth)))
+                        iBaseThreat = iBaseACUThreat * iACUScale
+                    end
+                elseif not(EntityCategoryContains(refCategoryFixedT3Arti + refCategoryExperimentalArti, oUnit.UnitId)) then
+                    local iStatThreat = GetApproxBlueprintCombatStatThreat(oBP, bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly)
+                    local iRoleMod = 1
 
-                    if not(bIndirectFireThreatOnly) then
-                        if bAntiNavyOnly or bSubmersibleOnly then
-                            iMassMod = 0
-                            if (bSubmersibleOnly and (EntityCategoryContains(categories.SUBMERSIBLE, oUnit.UnitId) or oBP.Physics.MotionType == 'RULEUMT_Amphibious' or oUnit.UnitId == 'xrb2309')) or (not(bSubmersibleOnly) and bAntiNavyOnly and EntityCategoryContains(refCategoryAntiNavy+categories.OVERLAYANTINAVY + refCategoryBattleship, oUnit.UnitId)) then
-                                iMassMod = 0.25 --e.g. for overlayantinavy or submersibles with no attack
-                                if EntityCategoryContains(refCategoryAntiNavy, oUnit.UnitId) then
-                                    iMassMod = 1
-                                    if M28Utilities.bLoudModActive and not(EntityCategoryContains(categories.SUBMERSIBLE, oUnit.UnitId)) then iMassMod = 0.8 end --Destroyers dont seem sa good in a sub vs destroyer war mass for mass
-                                elseif EntityCategoryContains(categories.LAND * refCategoryAntiNavy, oUnit.UnitId) then
-                                    iMassMod = 0.5 --brick, wagner etc
-                                    --UEF units (which are either really bad or good at antinavy)
+                    -- Pure stat fallbacks for defensive/utility units without direct combat weapons
+                    if iStatThreat <= 0 and not(bAntiNavyOnly) and not(bSubmersibleOnly) and not(bLongRangeThreatOnly) then
+                        local iBPHealth = (oBP and oBP.Defense and oBP.Defense.Health) or 0
+                        local iShieldMaxHP = (oBP and oBP.Defense and oBP.Defense.Shield and oBP.Defense.Shield.ShieldMaxHealth) or 0
+                        if EntityCategoryContains(categories.SHIELD, oUnit.UnitId) and iShieldMaxHP > 0 then
+                            iStatThreat = iShieldMaxHP * (EntityCategoryContains(refCategoryStructure, oUnit.UnitId) and 0.12 or 0.08)
+                        elseif bIndirectFireThreatOnly and EntityCategoryContains(categories.ANTIMISSILE, oUnit.UnitId) and oBP and oBP.Weapon then
+                            local iBestTmd = 0
+                            for _, tWep in oBP.Weapon do
+                                if tWep.RangeCategory == 'UWRC_Countermeasure' and (tWep.MaxRadius or 0) > 5 then
+                                    local iRof = (tWep.RateOfFire or 0.5) * math.max(1, tWep.MuzzleSalvoSize or 1)
+                                    local iTmdScore = math.sqrt(math.max(1, iBPHealth) * math.max(1, iRof * 400)) * (1 + math.min(0.6, (tWep.MaxRadius or 20) / 60))
+                                    if iTmdScore > iBestTmd then iBestTmd = iTmdScore end
+                                end
+                            end
+                            iStatThreat = iBestTmd
+                        elseif not(bIndirectFireThreatOnly) and EntityCategoryContains(categories.ENGINEER, oUnit.UnitId) and iBPHealth > 0 then
+                            -- Negligible combat threat (<10 for ~3 T3 engineers) derived strictly from HP
+                            iStatThreat = math.min(3, iBPHealth * 0.005)
+                        end
+                    end
+
+                    if iStatThreat > 0 then
+                        if not(bIndirectFireThreatOnly) then
+                            if bAntiNavyOnly or bSubmersibleOnly then
+                                -- P7-A3: Specific anti-navy branches ordered BEFORE generic refCategoryAntiNavy
+                                if EntityCategoryContains(categories.LAND * refCategoryAntiNavy, oUnit.UnitId) then
+                                    iRoleMod = 0.65
                                 elseif EntityCategoryContains(categories.UEF * refCategoryAntiNavy, oUnit.UnitId) then
-                                    --Destroyer and battlecruiser
                                     if EntityCategoryContains((_m28Cat and _m28Cat[1] or _m28InitCat and _m28InitCat()[1] or (categories.DIRECTFIRE * categories.TECH2)), oUnit.UnitId) then
-                                        --UEF destroyers are bad in FAF but very good in QUIET (and presumably LOUD)
                                         if M28Utilities.bQuietModActive or M28Utilities.bLoudModActive or not(oUnit.UnitId == 'ues0201') then
-                                            iMassMod = 1
+                                            iRoleMod = 1
                                         else
-                                            iMassMod = 0.3 --valiant
+                                            iRoleMod = 0.5
                                         end
-                                    elseif EntityCategoryContains((_m28Cat and _m28Cat[2] or _m28InitCat and _m28InitCat()[2] or (categories.DIRECTFIRE * categories.TECH3)), oUnit.UnitId) then iMassMod = 0.15 --battlecruiser
-                                    elseif EntityCategoryContains((_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (categories.TECH2 - categories.DIRECTFIRE)), oUnit.UnitId) then iMassMod = 1.2 --Cooper
+                                    elseif EntityCategoryContains((_m28Cat and _m28Cat[2] or _m28InitCat and _m28InitCat()[2] or (categories.DIRECTFIRE * categories.TECH3)), oUnit.UnitId) then
+                                        iRoleMod = 0.4
+                                    elseif EntityCategoryContains((_m28Cat and _m28Cat[3] or _m28InitCat and _m28InitCat()[3] or (categories.TECH2 - categories.DIRECTFIRE)), oUnit.UnitId) then
+                                        iRoleMod = 1.15
                                     else
-                                        --Unexpected category
-                                        iMassMod = 0.5
+                                        iRoleMod = 0.75
                                     end
                                 elseif EntityCategoryContains(categories.CYBRAN * refCategoryAntiNavy, oUnit.UnitId) then
-                                    iMassMod = 0.8
+                                    iRoleMod = 0.9
                                 elseif EntityCategoryContains(refCategoryMegalith, oUnit.UnitId) then
-                                    iMassMod = 0.5
-                                elseif EntityCategoryContains(refCategoryBattleship, oUnit.UnitId) then
-                                    iMassMod = 0.05 --battleships could ground fire, although theyre unlikely to and very inaccurate if the target is moving
-                                end
-                            end
-                        elseif bLongRangeThreatOnly then
-                            if EntityCategoryContains((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (categories.DIRECTFIRE + categories.INDIRECTFIRE)), oUnit.UnitId) then
-                                local iUnitRange = GetBlueprintMaxGroundRange(oBP)
-                                if iUnitRange >= 55 then
-                                    if EntityCategoryContains((_m28Cat and _m28Cat[5] or _m28InitCat and _m28InitCat()[5] or (categories.SILO * categories.TECH3 * categories.SUBMERSIBLE)), oUnit.UnitId) then
-                                        iMassMod = 0.25 --Missile sub
-                                    end
-                                end
-                            end
-                        else
-                            if EntityCategoryContains(categories.DIRECTFIRE, oUnit.UnitId) then
-                                if EntityCategoryContains(refCategoryLandScout, oUnit.UnitId) then
-                                    if EntityCategoryContains(categories.SERAPHIM, oUnit.UnitId) then
-                                        iMassMod = 0.55 --Selen costs 20, so Selen ends up with a threat of 12; engineer logic will ignore threats <10 (so all other lands couts)
-                                    else iMassMod = 0.25
-                                    end
-                                elseif EntityCategoryContains(refCategoryCruiserCarrier, oUnit.UnitId) then
-                                    if EntityCategoryContains((_m28Cat and _m28Cat[6] or _m28InitCat and _m28InitCat()[6] or (categories.CYBRAN * categories.TECH2)), oUnit.UnitId) then iMassMod = 0.55
-                                    elseif EntityCategoryContains(categories.AEON, oUnit.UnitId) then
-                                        iMassMod = 0.2 --Aeon cruiser loses vs 2 UEF frigates in sandbox (it kills 1 just before it dies)
-                                    else
-                                        iMassMod = 0.15 --e.g. uef cruiser - 1 frigate can almost solo it if it dodges the missiles
-                                    end
-                                elseif EntityCategoryContains(refCategoryLightAttackBot * categories.TECH1, oUnit.UnitId) then
-                                    iMassMod = 0.85
-                                elseif EntityCategoryContains(categories.BATTLESHIP - refCategoryBattlecruiser, oUnit.UnitId) then
-                                    iMassMod = 0.85
-                                elseif EntityCategoryContains(categories.DESTROYER, oUnit.UnitId) then
-                                    iMassMod = 0.95
-                                elseif EntityCategoryContains(refCategoryFrigate * categories.CYBRAN, oUnit.UnitId) then
-                                    iMassMod = 1.05
-                                elseif oUnit.UnitId == 'url0402' then --Monkeylord - not great in a close up fight
-                                    iMassMod = 0.9
-                                elseif oUnit.UnitId == 'ual0201' then --Aurora - has a good range but much weaker in close up combat
-                                    iMassMod = 0.8
-                                else iMassMod = 1
-                                end
-                            elseif EntityCategoryContains(refCategoryFatboy, oUnit.UnitId) then
-                                iMassMod = 0.55
-                            elseif EntityCategoryContains(categories.SUBCOMMANDER, oUnit.UnitId) then iMassMod = 1 --SACUs dont have directfire category for some reason (they have subcommander and overlaydirectfire)
-                            elseif EntityCategoryContains(refCategoryFixedT3BarrageArti, oUnit.UnitId) then iMassMod = 1 --Discounted below; barrage is a local combat threat.
-                            elseif EntityCategoryContains((_m28Cat and _m28Cat[7] or _m28InitCat and _m28InitCat()[7] or (categories.INDIRECTFIRE * categories.ARTILLERY * categories.STRUCTURE * categories.TECH2)), oUnit.UnitId) then iMassMod = 0.1 --Gets doubled as its a structure
-                            elseif EntityCategoryContains((_m28Cat and _m28Cat[8] or _m28InitCat and _m28InitCat()[8] or (categories.INDIRECTFIRE * categories.ARTILLERY * categories.MOBILE * categories.TECH1)), oUnit.UnitId) then iMassMod = 0.9
-                            elseif EntityCategoryContains((_m28Cat and _m28Cat[9] or _m28InitCat and _m28InitCat()[9] or (categories.INDIRECTFIRE * categories.ARTILLERY * categories.MOBILE * categories.TECH3)), oUnit.UnitId) then iMassMod = 0.5
-                            elseif EntityCategoryContains(refCategoryMobileLand * categories.INDIRECTFIRE * categories.SILO, oUnit.UnitId) then iMassMod = 0.1
-                            elseif EntityCategoryContains(categories.SHIELD, oUnit.UnitId) then iMassMod = 0.75 --will be doubled for structures
-                            elseif EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then iMassMod = 1 --Put in just in case - code was working before this, but dont want it to be affected yb more recenlty added engineer category
-                            elseif EntityCategoryContains(categories.ENGINEER,oUnit.UnitId) then iMassMod = 0.01 --Engis can reclaim and capture so can't just e.g. beat with a scout, but also dont want a combat unit to run from engineers as they could still harm them; alot of logic uses a threshold of 10 for threats, which would be c.3 T3 engineers, so will go with this
-                            end
-                            if bAddAntiNavy and iMassMod < 1 and EntityCategoryContains(refCategoryAntiNavy  + categories.OVERLAYANTINAVY, oUnit.UnitId) then
-                                --Increase mass mod for certain units
-                                if iMassMod < 0.25 then iMassMod = 0.25 end
-                                if EntityCategoryContains(categories.SUBMERSIBLE + refCategoryAntiNavy, oUnit.UnitId) then
-                                    iMassMod = 1 --Subs
-                                elseif EntityCategoryContains(categories.LAND * refCategoryAntiNavy, oUnit.UnitId) then
-                                    iMassMod = math.max(iMassMod, 0.5) --wagners, bricks etc.
+                                    iRoleMod = 0.7
                                 elseif EntityCategoryContains((_m28Cat and _m28Cat[10] or _m28InitCat and _m28InitCat()[10] or (categories.SUBMERSIBLE * categories.SILO * categories.TECH3)), oUnit.UnitId) then
-                                    iMassMod = math.max(iMassMod, 0.25) --missile ship
+                                    iRoleMod = 0.35
+                                elseif EntityCategoryContains(refCategoryAntiNavy, oUnit.UnitId) then
+                                    iRoleMod = (M28Utilities.bLoudModActive and not(EntityCategoryContains(categories.SUBMERSIBLE, oUnit.UnitId))) and 0.85 or 1
+                                elseif EntityCategoryContains(refCategoryBattleship, oUnit.UnitId) then
+                                    iRoleMod = 0.1
                                 end
-                            end
-                        end
-                    else
-                        if EntityCategoryContains(categories.INDIRECTFIRE, oUnit.UnitId) then
-                            if EntityCategoryContains((_m28Cat and _m28Cat[5] or _m28InitCat and _m28InitCat()[5] or (categories.SILO * categories.TECH3 * categories.SUBMERSIBLE)), oUnit.UnitId) then
-                                iMassMod = 0.25 --Missile sub
-                            else
-                                iMassMod = 1
-                            end
-                            if EntityCategoryContains(categories.DIRECTFIRE, oUnit.UnitId) then iMassMod = 0.5 end
-                        elseif EntityCategoryContains(categories.ANTIMISSILE, oUnit.UnitId) then iMassMod = 2 --Doubled for structures ontop of this, i.e. want 4xmass of TMD in indirect fire so can overwhelm it
-                        elseif EntityCategoryContains(categories.SHIELD, oUnit.UnitId) then iMassMod = 1
-                        elseif EntityCategoryContains(refCategoryLongRangeDFLand, oUnit.UnitId) then iMassMod = 0.5
-                        elseif categories.BOMBARDMENT and EntityCategoryContains(categories.BOMBARDMENT, oUnit.UnitId) then
-                            iMassMod = 1
-                        end
-                    end
-                    if EntityCategoryContains(refCategoryStructure, oUnit.UnitId) then
-                        --T2 arti - reduce its value because it sucks
-                        if EntityCategoryContains(refCategoryFixedT2ArtiOnly, oUnit.UnitId) then
-                            iMassMod = iMassMod * 0.6
-                        elseif EntityCategoryContains(refCategoryFixedT3BarrageArti, oUnit.UnitId) then
-                            iMassMod = iMassMod * 0.3
-                        elseif EntityCategoryContains(refCategoryStructureAA * categories.TECH1, oUnit.UnitId) then
-                            iMassMod = iMassMod * 1.5
-                        elseif M28Utilities.bFAFActive and EntityCategoryContains(refCategoryT3PD, oUnit.UnitId) then
-                            --Ravager is weaker in FAF
-                            iMassMod = iMassMod * 1.5
-                        else
-                            iMassMod = iMassMod * 2
-                            if bAntiNavyOnly or (bAddAntiNavy and M28Utilities.bLoudModActive) then
-
-                                --LOUD - looks like T2 torp launcher has 300 DPS,1160 mass cost,5600 health, 68 range; in comparison, a t1 sera sub has540 health,390 mass cost,91 DPS; so justifies similar mod to this
-                                --however, LOUD also crushed T2 destroyers (3 destroyers which cost c.twice as much individually) with a t2 torp launcher, so want to increase threat further; LOUD also has torp launchers outranging destroyers
-                                if M28Utilities.bLoudModActive then
-                                    iMassMod = iMassMod * 2 --i.e. quadruple mass value
+                            elseif bLongRangeThreatOnly then
+                                if EntityCategoryContains((_m28Cat and _m28Cat[5] or _m28InitCat and _m28InitCat()[5] or (categories.SILO * categories.TECH3 * categories.SUBMERSIBLE)), oUnit.UnitId) then
+                                    iRoleMod = 0.35
                                 else
-                                    iMassMod = iMassMod * 1.25 --increased from 1.1 pre-v128 as if we cant overwhelm the launcher we likely lose every unit
+                                    iRoleMod = 1
                                 end
+                            else
+                                if EntityCategoryContains(refCategoryLandScout, oUnit.UnitId) then
+                                    iRoleMod = EntityCategoryContains(categories.SERAPHIM, oUnit.UnitId) and 0.75 or 0.45
+                                elseif oUnit.UnitId == 'url0402' then
+                                    iRoleMod = 0.9
+                                elseif oUnit.UnitId == 'ual0201' then
+                                    iRoleMod = 0.85
+                                end
+                            end
+                        else
+                            if EntityCategoryContains((_m28Cat and _m28Cat[5] or _m28InitCat and _m28InitCat()[5] or (categories.SILO * categories.TECH3 * categories.SUBMERSIBLE)), oUnit.UnitId) then
+                                iRoleMod = 0.35
+                            elseif EntityCategoryContains(categories.INDIRECTFIRE, oUnit.UnitId) and EntityCategoryContains(categories.DIRECTFIRE, oUnit.UnitId) then
+                                iRoleMod = 0.65
+                            end
+                        end
+
+                        if EntityCategoryContains(refCategoryStructure, oUnit.UnitId) then
+                            if EntityCategoryContains(refCategoryFixedT2ArtiOnly, oUnit.UnitId) then
+                                iRoleMod = iRoleMod * 0.6
+                            elseif EntityCategoryContains(refCategoryFixedT3BarrageArti, oUnit.UnitId) then
+                                iRoleMod = iRoleMod * 0.3
+                            elseif bAntiNavyOnly or (bAddAntiNavy and M28Utilities.bLoudModActive) then
+                                iRoleMod = iRoleMod * (M28Utilities.bLoudModActive and 1.6 or 1.35)
+                            elseif not(EntityCategoryContains(categories.SHIELD, oUnit.UnitId)) then
+                                iRoleMod = iRoleMod * 1.25
                             end
                         end
                     end
-                end
-                --Experimenatls are weak in LOUD, so adjust their threat rating accordingly
-                if iMassMod > 0 and M28Utilities.bLoudModActive and EntityCategoryContains(categories.EXPERIMENTAL, oUnit.UnitId) then
-                    iMassMod = iMassMod * 0.75
-                end
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMassCost='..(iMassCost or 'nil')..'; iMassMod='..(iMassMod or 'nil')) end
-                iBaseThreat = iMassCost * iMassMod
-                if iBaseThreat > 0 and not(bJustGetMassValue) and not(EntityCategoryContains(categories.COMMAND, oUnit.UnitId)) then
-                    local iCombatStatThreat = GetApproxBlueprintCombatStatThreat(oBP, bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly)
-                    if iCombatStatThreat > 0 then
-                        iBaseThreat = math.max(iBaseThreat * 0.6, iCombatStatThreat)
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Applying combat stat threat adjustment, iCombatStatThreat='..iCombatStatThreat..'; iBaseThreat after adjustment='..iBaseThreat) end
-                    end
+                    iBaseThreat = iStatThreat * iRoleMod
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Pure stat combat threat iStatThreat='..iStatThreat..'; iRoleMod='..iRoleMod..'; iBaseThreat='..iBaseThreat) end
                 end
             end
             return iBaseThreat
@@ -1265,6 +1320,7 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
             local tCmdCache = tBpCatCache and tBpCatCache.cmd
             local bCanCheckCmd = bEnemyUnits and not(bJustGetMassValue) and not(bAntiNavyOnly) and not(bAddAntiNavy) and not(bSubmersibleOnly)
             local bAntiNavyFlag = bAntiNavyOnly or bAddAntiNavy or bSubmersibleOnly
+            local bStandardDFMode = not(bJustGetMassValue) and not(bIndirectFireThreatOnly) and not(bLongRangeThreatOnly) and not(bAntiNavyOnly) and not(bSubmersibleOnly)
             for iUnit, oUnit in tUnits do
                 iCurThreat = 0
                 iBaseThreat = 0
@@ -1273,7 +1329,7 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
                     local sUnitId = oUnit.UnitId
                     local tByType = tUnitThreatByIDAndType[sUnitId]
                     local iCachedBase = tByType and tByType[iThreatRef]
-                    iBaseThreat = (oUnit[refiDFMassThreatOverride] or iCachedBase)
+                    iBaseThreat = (bStandardDFMode and oUnit[refiDFMassThreatOverride]) or iCachedBase
                     if oUnit[refiAntiNavyMassThreatOverride] and bAntiNavyFlag then
                         iBaseThreat = oUnit[refiAntiNavyMassThreatOverride]
                     end
@@ -1289,24 +1345,35 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
                         elseif (oUnit[refiDFRange] or 0) >= 36 then
                             iEnemyACUThreatMultiplier = 1
                         end
-                        iBaseThreat = iBaseThreat * iEnemyACUThreatMultiplier
+                        iBaseThreat = (iBaseThreat or 0) * iEnemyACUThreatMultiplier
                     end
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering unit '..sUnitId..GetUnitLifetimeCount(oUnit)..'; iBaseThreat='..(iBaseThreat or 0)..'; DF threat override='..(oUnit[refiDFMassThreatOverride] or 'nil')..'; tUnitThreatByIDAndType[oUnit.UnitId][iThreatRef]='..(iCachedBase or 'nil')..'; bJustGetMassValue='..tostring(bJustGetMassValue)) end
                     if not(iCachedBase) and not(bBlueprintThreat) then
-                        iBaseThreat = GetCombatThreatRating({ { ['UnitId'] = sUnitId } }, bEnemyUnits, bJustGetMassValue, bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly, true)
+                        local iComputed = GetCombatThreatRating({ { ['UnitId'] = sUnitId } }, bEnemyUnits, bJustGetMassValue, bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly, true)
                         if not(tUnitThreatByIDAndType[sUnitId]) then tUnitThreatByIDAndType[sUnitId] = {} end
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will rerun the blueprint logic as it seems to have missed this unit '..sUnitId..'; iBaseThreat after this='..(iBaseThreat or 'nil')) end
-                        if not(tUnitThreatByIDAndType[sUnitId][iThreatRef]) then tUnitThreatByIDAndType[sUnitId][iThreatRef] = (iBaseThreat or 0) end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will rerun the blueprint logic as it seems to have missed this unit '..sUnitId..'; iComputed='..(iComputed or 'nil')) end
+                        if not(tUnitThreatByIDAndType[sUnitId][iThreatRef]) then tUnitThreatByIDAndType[sUnitId][iThreatRef] = (iComputed or 0) end
+                        if not(iBaseThreat) then iBaseThreat = iComputed end
+                        if bCanCheckCmd and bIsCmd and not(bStandardDFMode and oUnit[refiDFMassThreatOverride]) then
+                            local iEnemyACUThreatMultiplier = 0.85
+                            if GetGameTimeSeconds() <= 420 and (oUnit[refiDFRange] or 0) < 32 then
+                                iEnemyACUThreatMultiplier = 0.75
+                            elseif (oUnit[refiDFRange] or 0) >= 36 then
+                                iEnemyACUThreatMultiplier = 1
+                            end
+                            iBaseThreat = (iComputed or 0) * iEnemyACUThreatMultiplier
+                        end
                     end
-                    if iBaseThreat == 0 and bSubmersibleOnly and bEnemyUnits and EntityCategoryContains(refCategoryAmphibious, sUnitId) and IsUnitUnderwater(oUnit) then
-                        iBaseThreat = (oUnit[refiUnitMassCost] or GetUnitMassCost(oUnit)) * 0.35
+                    if (iBaseThreat or 0) == 0 and bSubmersibleOnly and bEnemyUnits and EntityCategoryContains(refCategoryAmphibious, sUnitId) and IsUnitUnderwater(oUnit) then
+                        local iAmphMaxHP = (oUnit.GetMaxHealth and oUnit:GetMaxHealth()) or 0
+                        iBaseThreat = math.min(600, iAmphMaxHP * 0.15)
                     end
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iBaseThreat='..iBaseThreat..'; bJustGetMassValue='..tostring(bJustGetMassValue)..'; bCPUPerformanceMode='..tostring(M28Utilities.bCPUPerformanceMode)) end
-                    if iBaseThreat > 0 then
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iBaseThreat='..(iBaseThreat or 0)..'; bJustGetMassValue='..tostring(bJustGetMassValue)..'; bCPUPerformanceMode='..tostring(M28Utilities.bCPUPerformanceMode)) end
+                    if (iBaseThreat or 0) > 0 then
                         if bJustGetMassValue then iCurThreat = iBaseThreat
                         elseif iBaseThreat < iLandThreatJustConsiderHealthThreshold then
                             if iBaseThreat < iLandThreatIgnoreHealthThreshold then iCurThreat = iBaseThreat
-                            else iCurThreat = iBaseThreat * oUnit:GetHealth() / oUnit:GetMaxHealth()
+                            else iCurThreat = iBaseThreat * oUnit:GetHealth() / math.max(1, oUnit:GetMaxHealth())
                             end
                         else
                             --Have got the base threat for this type of unit, now adjust threat for unit health if want to calculate actual threat
@@ -1317,7 +1384,8 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMaxHealth='..(iMaxHealth or 'nil')) end
                             if iMaxHealth and iMaxHealth > 0 then
                                 --Increase threat for veterancy level
-                                if oUnit.Sync.VeteranLevel > 0 then iBaseThreat = iBaseThreat * (1 + oUnit.Sync.VeteranLevel * 0.1) end
+                                local iVetLevel = (oUnit.Sync and oUnit.Sync.VeteranLevel) or 0
+                                if iVetLevel > 0 then iBaseThreat = iBaseThreat * (1 + iVetLevel * 0.1) end
 
                                 --Adjust threat for cur health %
                                 iOtherAdjustFactor = 1
@@ -1363,6 +1431,16 @@ function GetCombatThreatRating(tUnits, bEnemyUnits, bJustGetMassValue, bIndirect
     end
 end
 
+-- @intent Zero-allocation single-unit fast path matching `GetCombatThreatRating({oUnit}, ...)`: resolves cached pure-stat blueprint threat (P7-A4) or mass cost (`bJustGetMassValue`), applies ACU/amphib/veterancy/HP+shield/completion/aggression scaling, and guards `iMaxHealth <= 0` -> 0.
+-- @verify L2
+-- @param oUnit : Unit?
+-- @param bEnemyUnits : Bool?
+-- @param bJustGetMassValue : Bool?
+-- @param bIndirectFireThreatOnly : Bool?
+-- @param bAntiNavyOnly : Bool?
+-- @param bAddAntiNavy : Bool?
+-- @param bSubmersibleOnly : Bool?
+-- @param bLongRangeThreatOnly : Bool?
 function GetUnitCombatThreat(oUnit, bEnemyUnits, bJustGetMassValue, bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly)
     -- Zero-allocation single-unit fast path matching GetCombatThreatRating({oUnit}, ...).
     if not(oUnit and not(oUnit.Dead) and oUnit.UnitId and oUnit.GetAIBrain) then return 0 end
@@ -1391,7 +1469,8 @@ function GetUnitCombatThreat(oUnit, bEnemyUnits, bJustGetMassValue, bIndirectFir
     local sUnitId = oUnit.UnitId
     local tByType = tUnitThreatByIDAndType[sUnitId]
     local iCachedBase = tByType and tByType[iThreatRef]
-    local iBaseThreat = oUnit[refiDFMassThreatOverride] or iCachedBase
+    local bStandardDFMode = not(bJustGetMassValue) and not(bIndirectFireThreatOnly) and not(bLongRangeThreatOnly) and not(bAntiNavyOnly) and not(bSubmersibleOnly)
+    local iBaseThreat = (bStandardDFMode and oUnit[refiDFMassThreatOverride]) or iCachedBase
     if oUnit[refiAntiNavyMassThreatOverride] and (bAntiNavyOnly or bAddAntiNavy or bSubmersibleOnly) then
         iBaseThreat = oUnit[refiAntiNavyMassThreatOverride]
     end
@@ -1399,7 +1478,7 @@ function GetUnitCombatThreat(oUnit, bEnemyUnits, bJustGetMassValue, bIndirectFir
         iBaseThreat = GetCombatThreatRating({ { ['UnitId'] = sUnitId } }, bEnemyUnits, bJustGetMassValue, bIndirectFireThreatOnly, bAntiNavyOnly, bAddAntiNavy, bSubmersibleOnly, bLongRangeThreatOnly, true)
         if not(tUnitThreatByIDAndType[sUnitId]) then tUnitThreatByIDAndType[sUnitId] = {} end
         if not(tUnitThreatByIDAndType[sUnitId][iThreatRef]) then tUnitThreatByIDAndType[sUnitId][iThreatRef] = (iBaseThreat or 0) end
-        if oUnit[refiDFMassThreatOverride] then iBaseThreat = oUnit[refiDFMassThreatOverride] end
+        if bStandardDFMode and oUnit[refiDFMassThreatOverride] then iBaseThreat = oUnit[refiDFMassThreatOverride] end
         if oUnit[refiAntiNavyMassThreatOverride] and (bAntiNavyOnly or bAddAntiNavy or bSubmersibleOnly) then
             iBaseThreat = oUnit[refiAntiNavyMassThreatOverride]
         end
@@ -1419,8 +1498,9 @@ function GetUnitCombatThreat(oUnit, bEnemyUnits, bJustGetMassValue, bIndirectFir
         end
         iBaseThreat = (iBaseThreat or 0) * iEnemyACUThreatMultiplier
     end
-    if iBaseThreat == 0 and bSubmersibleOnly and bEnemyUnits and EntityCategoryContains(refCategoryAmphibious, sUnitId) and IsUnitUnderwater(oUnit) then
-        iBaseThreat = (oUnit[refiUnitMassCost] or GetUnitMassCost(oUnit)) * 0.35
+    if (iBaseThreat or 0) == 0 and bSubmersibleOnly and bEnemyUnits and EntityCategoryContains(refCategoryAmphibious, sUnitId) and IsUnitUnderwater(oUnit) then
+        local iAmphMaxHP = (oUnit.GetMaxHealth and oUnit:GetMaxHealth()) or 0
+        iBaseThreat = math.min(600, iAmphMaxHP * 0.15)
     end
     if not(iBaseThreat) or iBaseThreat <= 0 then return 0 end
     local iCurThreat
@@ -1428,12 +1508,13 @@ function GetUnitCombatThreat(oUnit, bEnemyUnits, bJustGetMassValue, bIndirectFir
         iCurThreat = iBaseThreat
     elseif iBaseThreat < iLandThreatJustConsiderHealthThreshold then
         if iBaseThreat < iLandThreatIgnoreHealthThreshold then iCurThreat = iBaseThreat
-        else iCurThreat = iBaseThreat * oUnit:GetHealth() / oUnit:GetMaxHealth() end
+        else iCurThreat = iBaseThreat * oUnit:GetHealth() / math.max(1, oUnit:GetMaxHealth()) end
     else
         local iCurShield, iMaxShield = GetCurrentAndMaximumShield(oUnit)
         local iMaxHealth = oUnit:GetMaxHealth() + iMaxShield
         if not(iMaxHealth) or iMaxHealth <= 0 then return 0 end
-        if oUnit.Sync.VeteranLevel > 0 then iBaseThreat = iBaseThreat * (1 + oUnit.Sync.VeteranLevel * 0.1) end
+        local iVetLevel = (oUnit.Sync and oUnit.Sync.VeteranLevel) or 0
+        if iVetLevel > 0 then iBaseThreat = iBaseThreat * (1 + iVetLevel * 0.1) end
         local iOtherAdjustFactor = 1
         local iHealthPercentage = (oUnit:GetHealth() + iCurShield) / iMaxHealth
         local iHealthFactor
@@ -1460,6 +1541,17 @@ function GetUnitCombatThreat(oUnit, bEnemyUnits, bJustGetMassValue, bIndirectFir
     return iCurThreat
 end
 
+-- @intent Compute aggregate air-to-air, ground-to-air, air-to-ground, non-combat air, or torpedo-bomber threat across `tUnits` (or single blueprint when `bBlueprintThreat` is true) using pure stat threat (P7-A4) and QUIET/LOUD 0.7x penetration-fighter scaling (P7-A2); when `bRecordByTeam` is set, returns the maximum single-team total.
+-- @verify L2
+-- @param tUnits : Table?
+-- @param bEnemyUnits : Bool?
+-- @param bIncludeAirToAir : Bool?
+-- @param bIncludeGroundToAir : Bool?
+-- @param bIncludeAirToGround : Bool?
+-- @param bIncludeNonCombatAir : Bool?
+-- @param bIncludeAirTorpedo : Bool?
+-- @param bBlueprintThreat : Bool?
+-- @param bRecordByTeam : Bool
 function GetAirThreatLevel(tUnits, bEnemyUnits, bIncludeAirToAir, bIncludeGroundToAir, bIncludeAirToGround, bIncludeNonCombatAir, bIncludeAirTorpedo, bBlueprintThreat, bRecordByTeam)
     --Threat value depends on inputs:
     --bIncludeAntiAir - will include anti-air on ground units
@@ -1529,251 +1621,174 @@ function GetAirThreatLevel(tUnits, bEnemyUnits, bIncludeAirToAir, bIncludeGround
         if bBlueprintThreat then
             local oUnit = tUnits[1]
             local oBP = __blueprints[oUnit.UnitId]
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to calculate threat using actual unit data, iThreatRef='..iThreatRef..'; UnitId='..oUnit.UnitId..'; Name='..LOC(__blueprints[oUnit.UnitId].Description)) end
-            --get actual threat calc
-            local iMassMod = 0 --For non-offensive structures
-            --Does the unit contain any of the categories of interest?
+            if not(oBP) then return 0 end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to calculate pure stat air threat, iThreatRef='..iThreatRef..'; UnitId='..oUnit.UnitId..'; Name='..LOC(oBP.Description)) end
+            -- P7-A4: Pure stat-based air/AA threat (zero BuildCostMass usage).
             bUnitFitsDesiredCategory = false
-            --Exclude based on pathing type initially before considering more precisely:
             local sCurUnitPathing = GetUnitPathingType(oUnit)
             if sCurUnitPathing == M28Map.refPathingTypeAir then
-                if bIncludeAirToAir == true then bUnitFitsDesiredCategory = true
-                elseif bIncludeAirToGround == true then bUnitFitsDesiredCategory = true
-                elseif bIncludeAirTorpedo == true then bUnitFitsDesiredCategory = true
-                elseif bIncludeNonCombatAir == true then bUnitFitsDesiredCategory = true
+                if bIncludeAirToAir == true or bIncludeAirToGround == true or bIncludeAirTorpedo == true or bIncludeNonCombatAir == true then
+                    bUnitFitsDesiredCategory = true
                 end
-            elseif bIncludeGroundToAir == true then bUnitFitsDesiredCategory = true end
+            elseif bIncludeGroundToAir == true then
+                bUnitFitsDesiredCategory = true
+            end
 
-            --Is unit still valid? If so then consider its weapons/categories more precisely:
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bUnitFitsDesiredCategory='..tostring(bUnitFitsDesiredCategory)..'; bIncludeAirToAir='..tostring(bIncludeAirToAir)..'; bIncludeAirToGround='..tostring(bIncludeAirToGround)..'; iThreatRef='..iThreatRef) end
+            local iBaseThreat = 0
             if bUnitFitsDesiredCategory == true then
+                local sCurUnitBP = oBP.BlueprintId or oUnit.UnitId
+                local iDurability = (oBP.Defense and (oBP.Defense.Health or oBP.Defense.MaxHealth)) or 0
+                if oBP.Defense and oBP.Defense.Shield then
+                    iDurability = iDurability + (oBP.Defense.Shield.ShieldMaxHealth or 0)
+                end
 
-                local sCurUnitBP = oBP.BlueprintId
-
-                --Get values for air units:
-                if sCurUnitPathing == M28Map.refPathingTypeAir then
-                    --Non-combat - allow torp bombers to be included by default, since if considering a land zone they cant be used; if considering a water zone it just means we'll end up wanting slightly more AA threat which sin't the worst thing
-                    if bIncludeNonCombatAir == true and not(EntityCategoryContains(refCategoryAirAA + refCategoryBomber + refCategoryGunship, sCurUnitBP)) then
-                        iMassMod = 1
-                        --Reduce to 25% for air scouts, as main concern is transports
-                        if EntityCategoryContains(refCategoryAirScout, sCurUnitBP) then iMassMod = 0.25 end
-
-                    else
-                        if bIncludeAirToGround == true then
-                            if EntityCategoryContains((_m28Cat and _m28Cat[11] or _m28InitCat and _m28InitCat()[11] or (categories.BOMBER + categories.GROUNDATTACK + categories.OVERLAYDIRECTFIRE + categories.DIRECTFIRE)), sCurUnitBP) == true then iMassMod = 1
-                            elseif EntityCategoryContains(categories.TRANSPORTATION, sCurUnitBP) then iMassMod = 1 --might be a ghetto
-                            end
-                        end
-                        if bIncludeAirTorpedo == true and EntityCategoryContains(refCategoryAntiNavy, sCurUnitBP) == true then iMassMod = 1 end
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bIncludeAirTorpedo='..tostring(bIncludeAirTorpedo)..'; iMassMod='..iMassMod) end
-
-                        if bIncludeAirToAir == true and iMassMod < 1 then --iMassMod is only set for certain specified units above, i.e. if <1 then we havent considered it yet
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bIncludeAirToAir='..tostring(bIncludeAirToAir)..'; iMassMod='..iMassMod..'; does BP contain airaa category='..tostring(EntityCategoryContains((_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (categories.ANTIAIR * categories.AIR)), sCurUnitBP))) end
-                            if EntityCategoryContains((_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (categories.ANTIAIR * categories.AIR)), sCurUnitBP) == true then
-                                iMassMod = 1
-                                if EntityCategoryContains((_m28Cat and _m28Cat[13] or _m28InitCat and _m28InitCat()[13] or (categories.BOMBER + categories.GROUNDATTACK + categories.DIRECTFIRE)), sCurUnitBP) then
-                                    iMassMod = 0.75 --e.g. t2 bombers
-                                    --Manual adjustments for units with good AA that also have direct fire
-                                    if sCurUnitBP == 'xaa0305' then iMassMod = 0.8 --Restorer
-                                    elseif sCurUnitBP == 'xea0306' then iMassMod = 0.7 --Continental
-                                    elseif sCurUnitBP == 'uaa0310' then iMassMod = 0.55 --Czar
-                                    elseif sCurUnitBP == 'xsa0402' then iMassMod = 0.3 --Sera experi bomber
-                                    end
-                                elseif EntityCategoryContains(categories.HIGHALTAIR, sCurUnitBP) and M28Utilities.bLoudModActive then
-                                    --LOUD - asfs are much worse mass for mass than inties (need 2:1 mass advantage to roughly break even) and t2 fighters (need 1.5:1 mass advantage to roughly break even)
-                                    if EntityCategoryContains(categories.TECH1, sCurUnitBP) then iMassMod = 2
-                                    elseif EntityCategoryContains(categories.TECH2, sCurUnitBP) then iMassMod = 1.5
-                                    --QUIET - pen fighters - when tried 1/3 more mass in asfs vs pen fighters the asfs comfortably won in sandbox; wont reduce further though as players might be better at microing them
-                                    elseif EntityCategoryContains(categories.TECH3, sCurUnitBP) and (sCurUnitBP == 'saa0313' or sCurUnitBP == 'sea0313' or sCurUnitBP == 'sra0313' or sCurUnitBP == 'ssa0313') then
-                                        iMassMod = 0.7
-                                    end
-                                end
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': sCurUnitBP='..sCurUnitBP..': Mass mod after checking AirAA value='..iMassMod) end
-                            elseif EntityCategoryContains((_m28Cat and _m28Cat[14] or _m28InitCat and _m28InitCat()[14] or (categories.OVERLAYANTIAIR * categories.AIR)), sCurUnitBP) then
-                                iMassMod = 0.05
-                            end
-                            --Backup logic (e.g. for LOUD that doesnt have the AA categories for units such as restoers)
-                            --Calculate based on unit weapon values the approx threat the unit provides in DPS terms, ignoring health, and use this as a miniimum threat value, while also using a category approach per below if higher
-                            local iAADPS = 0
-                            local iBestAirAAAOE = 0
-                            local iCurDPS, bCanShootAir
-                            if oBP.Weapon then
-                                for iWeapon, tWeapon in oBP.Weapon do
-                                    bCanShootAir = false
-                                    if tWeapon.Damage and tWeapon.FireTargetLayerCapsTable then
-                                        for iType, sTargets in tWeapon.FireTargetLayerCapsTable do
-                                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering weapon with sTargets='..repru(sTargets)) end
-                                            if sTargets == 'Air' and tWeapon.CannotAttackGround then
-                                                bCanShootAir = true
-                                                break
-                                            elseif sTargets == 'Air|Land|Water|Seabed' then
+                -- @intent Sum eligible anti-air weapon DPS (each capped at 4000, commander total capped at 200), best AA AOE radius, and best AA range across `oBP.Weapon` for air (`bAirPathing=true`) or ground/naval (`false`) blueprints.
+                -- @verify L2
+                -- @param bAirPathing : Bool
+                local function ComputeAirOrGroundAADPS(bAirPathing)
+                    local iTotalAADPS = 0
+                    local iBestAAAOE = 0
+                    local iBestAARange = 0
+                    if oBP.Weapon then
+                        for _, tWeapon in oBP.Weapon do
+                            local bCanShootAir = false
+                            if (tWeapon.Damage or 0) > 0 and not(tWeapon.EnabledByEnhancement)
+                                    and not(tWeapon.ManualFire) and not(tWeapon.DummyWeapon) and not(tWeapon.FireOnDeath)
+                                    and tWeapon.WeaponCategory ~= 'Death' and tWeapon.WeaponCategory ~= 'Kamikaze' then
+                                local tCaps = tWeapon.FireTargetLayerCapsTable
+                                if bAirPathing then
+                                    if tCaps then
+                                        for _, sTargets in tCaps do
+                                            if (sTargets == 'Air' and tWeapon.CannotAttackGround) or sTargets == 'Air|Land|Water|Seabed' or sTargets == 'Air' then
                                                 bCanShootAir = true
                                                 break
                                             end
                                         end
                                         if bCanShootAir and tWeapon.TargetRestrictDisallow then
-                                            --E.g. gunships will have air targets included so they can shoot other gunships, but they cant shoot high altitude air
                                             if string.find(tWeapon.TargetRestrictDisallow, 'HIGHALTAIR') or tWeapon.RangeCategory == 'UWRC_DirectFire' then
                                                 bCanShootAir = false
-                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont think we can shoot air afterall (except gunships)') end
                                             end
                                         end
+                                    elseif tWeapon.RangeCategory == 'UWRC_AntiAir' or tWeapon.WeaponCategory == 'Anti Air' then
+                                        bCanShootAir = true
                                     end
-                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether weapon '..tWeapon.DisplayName..' can shot air; bCanShotAir='..tostring(bCanShootAir or false)..'; MuzzleSalvoSize='..(tWeapon.MuzzleSalvoSize or 'nil')..'; MuzzleSalvoDelay='..(tWeapon.MuzzleSalvoDelay or 'nil')..'; Damage='..(tWeapon.Damage or 'nil')) end
-                                    if bCanShootAir then
-                                        iBestAirAAAOE = math.max(iBestAirAAAOE, (tWeapon.DamageRadius or 0))
-                                        --.RateOfFire is essentially 'how many times on average does this unit fire per second', e.g. duke is 10/100 (so it fires 0.1 times, or once every 10s), mantis is 10/3, so it fires 3.33 times per second
-                                        iCurDPS = math.min(tWeapon.Damage, 6000) * ((tWeapon.ProjectilesPerOnFire or 1) + (tWeapon.MuzzleSalvoSize or 1)) * (tWeapon.RateOfFire or 1) --Note: if muzzlesalvosize * muzzlesalvodelay doesnt conclude before the normal weapon rate of fire, then the weapon wont fire as often; for simplicity have assumed this isnt the case
-                                        iAADPS = iAADPS + iCurDPS
-                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iCurDPS for this weapon='..iCurDPS) end
+                                else
+                                    if tCaps and (not(tWeapon.TargetRestrictOnlyAllow) or tWeapon.TargetRestrictOnlyAllow == 'AIR' or tWeapon.TargetRestrictOnlyAllow == 'AIR -SATELLITE' or tCaps.Water == 'Air') then
+                                        for _, sTargets in tCaps do
+                                            if sTargets == 'Air' or sTargets == 'Air|Land|Water|Seabed' or sTargets == 'Land|Water|Seabed|Air' then
+                                                bCanShootAir = true
+                                                break
+                                            end
+                                        end
+                                    elseif tWeapon.RangeCategory == 'UWRC_AntiAir' or tWeapon.WeaponCategory == 'Anti Air'
+                                            or (EntityCategoryContains(categories.ANTIAIR, oUnit.UnitId) and table.getn(oBP.Weapon) == 1) then
+                                        bCanShootAir = true
                                     end
                                 end
-                                --Cap AA DPS at 200 for ACUs (i.e. for LOUD) as wont have all upgrades initially
-                                if iAADPS > 200 and EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then iAADPS = 200 end
                             end
-
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMassMod pre AA DPS adj='..iMassMod..'; iAADPS='..iAADPS) end
-                            if iMassMod < 1 and iAADPS > 0 then
-                                local iMassAAFactor = 2.1
-                                --FAF - a sam costs 800 mass, and deals 343 dps, so 1 dps is worth about 2.3 mass; for an archer, its 26 dps for 55 mass, so 1 dps is worth about 2.1 mass; will therefore use threshold of 2.1 mass for no aoe (also about 2.1 in LOUD), and 2.3 mass for decent AOE
-                                --For Air to Air - an asf deals 410 DPS, costs 660 mass, has 2300 health
-                                if iBestAirAAAOE >= 1 then iMassAAFactor = 1.6 end
-                                if sCurUnitPathing == M28Map.refPathingTypeNone then iMassAAFactor = iMassAAFactor * 0.5 end --needed as we double threat for structures later on
-
-                                --Adjust AA factor further for high health units; a SAM has 5k health for 800 mass, so 6.25 health per mass; for an archer, its 5.6 health per mass
-                                --For AirToAir, asf is giving 2300 health for 660 mass, so 3.5 health per mass
-                                local iHealthPerMass = oBP.Defense.MaxHealth / oBP.Economy.BuildCostMass
-                                if iHealthPerMass >= 6 then
-                                    iMassAAFactor = iMassAAFactor * math.min(4, (iHealthPerMass - 3.5) / 5 + 1)
+                            if bCanShootAir then
+                                iBestAAAOE = math.max(iBestAAAOE, (tWeapon.DamageRadius or 0))
+                                iBestAARange = math.max(iBestAARange, (tWeapon.MaxRadius or 0))
+                                local iCurDPS
+                                if GetApproxBlueprintWeaponDPS then
+                                    iCurDPS = GetApproxBlueprintWeaponDPS(tWeapon)
+                                else
+                                    iCurDPS = math.min(tWeapon.Damage or 0, 6000) * math.max(1, tWeapon.ProjectilesPerOnFire or 1) * math.max(1, tWeapon.MuzzleSalvoSize or 1) * (tWeapon.RateOfFire or 1)
                                 end
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': considienrg AirAA threat adjust for unit '..sCurUnitBP..'; iMassMod pre AA dps adj='..iMassMod..'; iMassAAFactor='..iMassAAFactor..'; iHealthPerMass='..iHealthPerMass) end
+                                iTotalAADPS = iTotalAADPS + math.min(4000, iCurDPS or 0)
+                            end
+                        end
+                        if iTotalAADPS > 200 and EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then iTotalAADPS = 200 end
+                    end
+                    return iTotalAADPS, iBestAAAOE, iBestAARange
+                end
 
-                                iMassMod = math.min(1, math.max(iMassMod, iMassAAFactor * iAADPS / (oBP.Economy.BuildCostMass or 1)))
-                                --Add unit category to table of AA if doesnt contain AA and it is a decent AA unit - add to both refCategoryGroundAA and to refCategoryAntiAir
-
-                                if iMassMod >= 0.4 then
-                                    if not(EntityCategoryContains(refCategoryAntiAir, sCurUnitBP)) then refCategoryAntiAir = refCategoryAntiAir + categories[sCurUnitBP] end
+                if sCurUnitPathing == M28Map.refPathingTypeAir then
+                    if bIncludeNonCombatAir == true and not(EntityCategoryContains(refCategoryAirAA + refCategoryBomber + refCategoryGunship, sCurUnitBP)) then
+                        if EntityCategoryContains(refCategoryAirScout, sCurUnitBP) then
+                            iBaseThreat = math.max(iBaseThreat, iDurability * 0.15)
+                        else
+                            iBaseThreat = math.max(iBaseThreat, iDurability * 0.25)
+                        end
+                    end
+                    if bIncludeAirToGround == true then
+                        local iATG = GetApproxBlueprintCombatStatThreat and GetApproxBlueprintCombatStatThreat(oBP, false, false, false, false, false) or 0
+                        if iATG > 0 then
+                            iBaseThreat = math.max(iBaseThreat, iATG)
+                        elseif EntityCategoryContains(categories.TRANSPORTATION, sCurUnitBP) then
+                            iBaseThreat = math.max(iBaseThreat, iDurability * 0.25)
+                        end
+                    end
+                    if bIncludeAirTorpedo == true then
+                        local iTorp = GetApproxBlueprintCombatStatThreat and GetApproxBlueprintCombatStatThreat(oBP, false, true, false, false, false) or 0
+                        if iTorp > 0 then
+                            iBaseThreat = math.max(iBaseThreat, iTorp)
+                        end
+                    end
+                    if bIncludeAirToAir == true then
+                        local iAADPS, iBestAirAAAOE, iBestAARange = ComputeAirOrGroundAADPS(true)
+                        if iAADPS > 0 and iDurability > 0 then
+                            local iRangeMul = 1 + math.max(0, math.min(0.35, (iBestAARange - 24) / 50))
+                            local iAOEMul = 1 + math.max(0, math.min(0.35, iBestAirAAAOE * 0.08))
+                            local iAAThreat = math.sqrt(math.max(1, iDurability) * math.max(1, iAADPS)) * iRangeMul * iAOEMul
+                            -- P7-A2: QUIET/LOUD penetration fighters underperform pure ASFs 1:1 vs combat rating; apply 0.7x in QUIET and LOUD
+                            if (M28Utilities.bQuietModActive or M28Utilities.bLoudModActive) and (sCurUnitBP == 'saa0313' or sCurUnitBP == 'sea0313' or sCurUnitBP == 'sra0313' or sCurUnitBP == 'ssa0313') then
+                                iAAThreat = iAAThreat * 0.7
+                            elseif EntityCategoryContains(categories.HIGHALTAIR, sCurUnitBP) and M28Utilities.bLoudModActive then
+                                if EntityCategoryContains(categories.TECH1, sCurUnitBP) then iAAThreat = iAAThreat * 1.4
+                                elseif EntityCategoryContains(categories.TECH2, sCurUnitBP) then iAAThreat = iAAThreat * 1.2
                                 end
+                            elseif sCurUnitBP == 'xsa0402' then
+                                iAAThreat = iAAThreat * 0.45
+                            elseif sCurUnitBP == 'uaa0310' then
+                                iAAThreat = iAAThreat * 0.65
+                            end
+                            iBaseThreat = math.max(iBaseThreat, iAAThreat)
+                            if iAADPS >= 20 and not(EntityCategoryContains(refCategoryAntiAir, sCurUnitBP)) then
+                                refCategoryAntiAir = refCategoryAntiAir + categories[sCurUnitBP]
                             end
                         end
                     end
                 else
-                    --Non-air pathing type
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit doesnt have air pathing. bIncludeGroundToAir='..tostring(bIncludeGroundToAir)) end
+                    -- Non-air pathing type: Ground-to-Air pure stat threat
                     if bIncludeGroundToAir == true then
-                        --Calculate based on unit weapon values the approx threat the unit provides in DPS terms, ignoring health, and use this as a miniimum threat value, while also using a category approach per below if higher
-                        local iAADPS = 0
-                        local iBestAirAAAOE = 0
-                        local iCurDPS, bCanShootAir
-                        if oBP.Weapon then
-                            for iWeapon, tWeapon in oBP.Weapon do
-                                bCanShootAir = false
-                                if tWeapon.Damage and tWeapon.FireTargetLayerCapsTable and (not(tWeapon.TargetRestrictOnlyAllow) or tWeapon.TargetRestrictOnlyAllow == 'AIR' or tWeapon.TargetRestrictOnlyAllow == 'AIR -SATELLITE' or tWeapon.FireTargetLayerCapsTable.Water == 'Air') or (EntityCategoryContains(categories.ANTIAIR, oUnit.UnitId) and table.getn(oBP.Weapon) == 1) then
-                                    for iType, sTargets in tWeapon.FireTargetLayerCapsTable do
-                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering weapon with sTargets='..repru(sTargets)) end
-                                        if sTargets == 'Air' then --and tWeapon.CannotAttackGround then
-                                            bCanShootAir = true
-                                            break
-                                        elseif sTargets == 'Air|Land|Water|Seabed' then
-                                            bCanShootAir = true
-                                            break
-                                        end
-                                    end
-                                end
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': GroundAA bCanShootAir='..tostring(bCanShootAir or false)..'; MuzzleSalvoSize='..(tWeapon.MuzzleSalvoSize or 'nil')..'; MuzzleSalvoDelay='..(tWeapon.MuzzleSalvoDelay or 'nil')..'; Damage='..(tWeapon.Damage or 'nil')) end
-                                if bCanShootAir then
-                                    iBestAirAAAOE = math.max(iBestAirAAAOE, (tWeapon.DamageRadius or 0))
-                                    --.RateOfFire is essentially 'how many times on average does this unit fire per second', e.g. duke is 10/100 (so it fires 0.1 times, or once every 10s), mantis is 10/3, so it fires 3.33 times per second
-                                    iCurDPS = math.min(tWeapon.Damage, 6000) * ((tWeapon.ProjectilesPerOnFire or 1) + (tWeapon.MuzzleSalvoSize or 1)) * (tWeapon.RateOfFire or 1) --Note: if muzzlesalvosize * muzzlesalvodelay doesnt conclude before the normal weapon rate of fire, then the weapon wont fire as often; for simplicity have assumed this isnt the case
-                                    iAADPS = iAADPS + iCurDPS
+                        local iAADPS, iBestAirAAAOE, iBestAARange = ComputeAirOrGroundAADPS(false)
+                        if iAADPS > 0 and iDurability > 0 then
+                            -- Cap durability leverage so huge-HP non-AA experimentals (Ythotha/Monkeylord) don't masquerade as SAM batteries
+                            local iEffDurability = math.min(iDurability, math.max(800, iAADPS * 22))
+                            local iRangeMul = 1 + math.max(0, math.min(0.45, (iBestAARange - 30) / 60))
+                            local iAOEMul = 1 + math.max(0, math.min(0.35, iBestAirAAAOE * 0.05))
+                            local iGroundAAThreat = math.sqrt(math.max(1, iEffDurability) * math.max(1, iAADPS)) * iRangeMul * iAOEMul
+                            if sCurUnitPathing == M28Map.refPathingTypeNone then
+                                iGroundAAThreat = iGroundAAThreat * 1.15
+                            elseif EntityCategoryContains(refCategoryAntiAir * categories.MOBILE * categories.LAND - categories.TECH1 - categories.EXPERIMENTAL, sCurUnitBP) then
+                                if EntityCategoryContains(categories.TECH2, sCurUnitBP) then
+                                    iGroundAAThreat = iGroundAAThreat * 1.2
+                                elseif EntityCategoryContains(categories.TECH3, sCurUnitBP) then
+                                    iGroundAAThreat = iGroundAAThreat * 1.1
                                 end
                             end
-                            if iAADPS > 200 and EntityCategoryContains(categories.COMMAND, oUnit.UnitId) then iAADPS = 200 end
-                        end
-
-                        if EntityCategoryContains(categories.ANTIAIR, sCurUnitBP) == true then
-                            if EntityCategoryContains(categories.SUBMERSIBLE, sCurUnitBP) then
-                                if EntityCategoryContains(categories.EXPERIMENTAL, sCurUnitBP) then
-                                    iMassMod = 1 --atlantis (if categorised correctly)
-                                else
-                                    iMassMod = 0.5 --sera sub hunter
-                                end
-                            elseif EntityCategoryContains(categories.EXPERIMENTAL + refCategoryFrigate, sCurUnitBP) then
-                                iMassMod = 0.1 --Cybran frigate and land experimentals misclassified as anti-air
-                            else
-                                iMassMod = 1 --Cruisers and T3 aircraft carriers have antiair as well as overlay antiair
+                            if sCurUnitBP == 'url0402' then
+                                iGroundAAThreat = math.min(iGroundAAThreat, 450)
                             end
-                            --QUIET+FAF - ACUs cant (unupgraded) shoot air units; LOUD they used to, in sandbox they didnt but have left in to be prudent
-                        elseif EntityCategoryContains(categories.OVERLAYANTIAIR, sCurUnitBP) == true and (M28Utilities.bLoudModActive or not(EntityCategoryContains(categories.COMMAND, sCurUnitBP)))  then
-                            iMassMod = 0.04
-                            if sCurUnitBP == 'ues0401' then iMassMod = 1 --atlantis misclassifiefd as not anti-air
-                            elseif EntityCategoryContains(categories.FRIGATE, sCurUnitBP) then iMassMod = 0.18
-                            elseif sCurUnitBP == 'url0402' then
-                                iMassMod = 0.016 --monkeylord - it has half the dps of a t2 mobile flak with no aoe (although it has better range and health), so its threat will be equivalent to 2 mobile T2 MAA so that gunships are more likely to engage it
-                            end
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit contains overlayantiair category') end
-                        end
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMassMod pre AA DPS adj='..iMassMod..'; iAADPS='..iAADPS) end
-                        if iAADPS > 0 then
-                            if iMassMod < 1 then
-                                local iMassAAFactor = 2.1
-                                --FAF - a sam costs 800 mass, and deals 343 dps, so 1 dps is worth about 2.3 mass; for an archer, its 26 dps for 55 mass, so 1 dps is worth about 2.1 mass; will therefore use threshold of 2.1 mass for no aoe (also about 2.1 in LOUD), and 2.3 mass for decent AOE
-                                if iBestAirAAAOE >= 1 then iMassAAFactor = 2.3 end
-                                if sCurUnitPathing == M28Map.refPathingTypeNone then iMassAAFactor = iMassAAFactor * 0.5 end --needed as we double threat for structures later on
-
-                                --Adjust AA factor further for high health units; a SAM has 5k health for 800 mass, so 6.25 health per mass; for an archer, its 5.6 health per mass
-                                local iHealthPerMass = oBP.Defense.MaxHealth / oBP.Economy.BuildCostMass
-                                if iHealthPerMass >= 6 then
-                                    local iMaxHealthFactor = 2.2
-                                    if M28Utilities.bLoudModActive then iMaxHealthFactor = 2.5 end
-                                    iMassAAFactor = iMassAAFactor * math.min(iMaxHealthFactor, (iHealthPerMass - 6) / 12 + 1) --Main threat of AA unit is the damage, not the health, so cap the amount threat is increased by unit health (e.g. dont want ythotha deterring air attacks just because its high health)
+                            iBaseThreat = iGroundAAThreat
+                            if iAADPS >= 20 then
+                                if not(EntityCategoryContains(refCategoryGroundAA, sCurUnitBP)) then
+                                    refCategoryGroundAA = refCategoryGroundAA + categories[sCurUnitBP]
                                 end
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': considienrg AA threat adjust for unit '..sCurUnitBP..'; iMassMod pre AA dps adj='..iMassMod..'; iMassAAFactor='..iMassAAFactor..'; iHealthPerMass='..iHealthPerMass) end
-
-                                iMassMod = math.min(1.5, math.max(iMassMod, iMassAAFactor * iAADPS / (oBP.Economy.BuildCostMass or 1)))
-                                --Add unit category to table of AA if doesnt contain AA and it is a decent AA unit - add to both refCategoryGroundAA and to refCategoryAntiAir
-
-                                if iMassMod >= 0.4 then
-                                    if not(EntityCategoryContains(refCategoryGroundAA, sCurUnitBP)) then
-                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit didnt have groundAA category so are adding this now') end
-                                        refCategoryGroundAA = refCategoryGroundAA + categories[sCurUnitBP]
-                                    end
-                                    if EntityCategoryContains((_m28Cat and _m28Cat[15] or _m28InitCat and _m28InitCat()[15] or (categories.MOBILE * categories.NAVAL)), sCurUnitBP) and not(EntityCategoryContains(refCategoryNavalAA, sCurUnitBP)) then
-                                        refCategoryNavalAA = refCategoryNavalAA + categories[sCurUnitBP]
-                                    end
-                                    if not(EntityCategoryContains(refCategoryAntiAir, sCurUnitBP)) then refCategoryAntiAir = refCategoryAntiAir + categories[sCurUnitBP] end
+                                if EntityCategoryContains((_m28Cat and _m28Cat[15] or _m28InitCat and _m28InitCat()[15] or (categories.MOBILE * categories.NAVAL)), sCurUnitBP) and not(EntityCategoryContains(refCategoryNavalAA, sCurUnitBP)) then
+                                    refCategoryNavalAA = refCategoryNavalAA + categories[sCurUnitBP]
                                 end
-                            end
-                            --Mobile T2+T3 AA - FAF has boosted T3 MAA slightly, while T2 are very strong for their  cost
-                            if iMassMod == 1 and EntityCategoryContains(refCategoryAntiAir * categories.MOBILE * categories.LAND - categories.TECH1 - categories.EXPERIMENTAL, sCurUnitBP) then
-                                if EntityCategoryContains(categories.TECH3, sCurUnitBP) then
-                                    iMassMod = 1.1
-                                elseif EntityCategoryContains(categories.TECH2, sCurUnitBP) then
-                                    iMassMod = 1.3
+                                if not(EntityCategoryContains(refCategoryAntiAir, sCurUnitBP)) then
+                                    refCategoryAntiAir = refCategoryAntiAir + categories[sCurUnitBP]
                                 end
                             end
                         end
                     end
                 end
-                --Increase AA threat for structures
-                if bIncludeGroundToAir == true and sCurUnitPathing == M28Map.refPathingTypeNone then iMassMod = iMassMod * 2 end
             end
 
-            local iMassCost = (oBP.Economy.BuildCostMass or 0)
-            local iBaseThreat = iMassCost * iMassMod
-            if iBaseThreat > 0 and sCurUnitPathing == M28Map.refPathingTypeAir then
-                local iCombatStatThreat = 0
-                if bIncludeAirToGround then
-                    iCombatStatThreat = GetApproxBlueprintCombatStatThreat(oBP, false, false, false, false, false)
-                elseif bIncludeAirTorpedo then
-                    iCombatStatThreat = GetApproxBlueprintCombatStatThreat(oBP, false, true, false, false, false)
-                end
-                if iCombatStatThreat > 0 then
-                    iBaseThreat = math.max(iBaseThreat * 0.6, iCombatStatThreat)
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Applying air combat stat threat adjustment, iCombatStatThreat='..iCombatStatThreat..'; iBaseThreat after adjustment='..iBaseThreat) end
-                end
-            end
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iMassCost='..(iMassCost or 'nil')..'; iMassMod='..(iMassMod or 'nil')..'; iBaseThreat='..(iBaseThreat or 'nil')) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Pure stat air iBaseThreat='..(iBaseThreat or 'nil')) end
             return iBaseThreat
         else
             local tExpCache = tBpCatCache and tBpCatCache.exp
@@ -1923,6 +1938,15 @@ function GetAirThreatLevel(tUnits, bEnemyUnits, bIncludeAirToAir, bIncludeGround
     return 0
 end
 
+-- @intent Zero-allocation single-unit fast path matching `GetAirThreatLevel({oUnit}, ...)`: looks up cached pure-stat blueprint air/AA threat (P7-A4), adds transport LAB cargo threat, and applies HP/shield/completion/underwater/aggression scaling; returns 0 for dead or zero-base units.
+-- @verify L2
+-- @param oUnit : Unit?
+-- @param bEnemyUnits : Bool?
+-- @param bIncludeAirToAir : Bool?
+-- @param bIncludeGroundToAir : Bool?
+-- @param bIncludeAirToGround : Bool?
+-- @param bIncludeNonCombatAir : Bool?
+-- @param bIncludeAirTorpedo : Bool?
 function GetUnitAirThreat(oUnit, bEnemyUnits, bIncludeAirToAir, bIncludeGroundToAir, bIncludeAirToGround, bIncludeNonCombatAir, bIncludeAirTorpedo)
     -- Zero-allocation single-unit fast path matching GetAirThreatLevel({oUnit}, ...).
     if not(oUnit and not(oUnit.Dead) and oUnit.UnitId and oUnit.GetAIBrain) then return 0 end
@@ -2043,6 +2067,10 @@ function GetUnitAirThreat(oUnit, bEnemyUnits, bIncludeAirToAir, bIncludeGroundTo
     return iCurThreat
 end
 
+-- @intent Register representative T3-engineer-buildable blueprint IDs per building footprint size in `M28Engineer.tsBlueprintsBySize` (land) and `tsWZBlueprintsBySize` (water) and expand `M28Engineer.iMaxBuildingSize`.
+-- @verify L2
+-- @param oBP : Table
+-- @param sUnitId : String
 function CheckBlueprintSizeSupport(oBP, sUnitId)
     local sFunctionRef = 'CheckBlueprintSizeSupport'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelUnitInfo, sFunctionRef)
@@ -2069,6 +2097,8 @@ function CheckBlueprintSizeSupport(oBP, sUnitId)
     end
 end
 
+-- @intent One-time tick-0 scan over `__blueprints` populating `tUnitThreatByIDAndType`, `tiThreatRefsCalculated`, radar radii (`iT1..T3RadarSize`, with post-loop fallbacks), storage/staging min techs, paragon/exp-PD/exp-SAM faction flags, amphibious PD/volatile categories, `iMassFabRatio`, and marking `bRefCategoriesFinalized = true`.
+-- @verify L2
 function CalculateBlueprintThreatsByType()
     local sFunctionRef = 'CalculateBlueprintThreatsByType'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelUnitInfo, sFunctionRef)
@@ -2112,6 +2142,10 @@ function CalculateBlueprintThreatsByType()
 
 
 
+        -- @intent Populate `tUnitThreatByIDAndType[sUnitId]` across all 7 land/navy and 14 air threat mode bitmasks by invoking `GetCombatThreatRating` and `GetAirThreatLevel` in blueprint mode.
+        -- @verify L2
+        -- @param oBP : Table
+        -- @param sUnitId : String
         local function RecordBlueprintThreatValues(oBP, sUnitId)
 
             tUnitThreatByIDAndType[sUnitId] = {}
@@ -2159,20 +2193,6 @@ function CalculateBlueprintThreatsByType()
                     if iCurTechLevel == 1 then if iT1RadarSize <= 1 then iT1RadarSize = oBP.Intel.RadarRadius end end
                     if iCurTechLevel == 2 then if iT2RadarSize <= math.max(1, iT1RadarSize) then iT2RadarSize = math.max(iT2RadarSize, oBP.Intel.RadarRadius) end end
                     if iCurTechLevel == 3 then if iT3RadarSize <= math.max(1, iT2RadarSize) then iT3RadarSize = math.max(iT3RadarSize, oBP.Intel.RadarRadius) end end
-
-
-                    --Use hardcoded values if not had things set
-                    if iT1RadarSize <= 1 then iT1RadarSize = 116 end
-                    if iT2RadarSize <= 1 then iT2RadarSize = 200 end
-                    if iT3RadarSize <= 1 then
-                        if M28Utilities.bLoudModActive then
-                            iT3RadarSize = 320
-                        elseif M28Utilities.bQuietModActive then
-                            iT3RadarSize = 512
-                        else
-                            iT3RadarSize = 600
-                        end
-                    end
                 elseif EntityCategoryContains(refCategoryAirStaging, sUnitId) then
                     M28Building.iLowestAirStagingTechAvailable = math.min(M28Building.iLowestAirStagingTechAvailable, GetBlueprintTechLevel(sUnitId), (GetTechLevelOfEngineerToBuildBlueprint(sUnitId) or 4))
                 elseif EntityCategoryContains(refCategoryParagon, sUnitId) then
@@ -2195,8 +2215,10 @@ function CalculateBlueprintThreatsByType()
                     end
                     --If is amphibious then record accordingly (e.g. for LOUD) - FAF doesnt have BuildOnLayerCaps recorded
                     if oBP.Physics.BuildOnLayerCaps then
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oBP.Physics.BuildOnLayerCaps[LAYER_Land]='..tostring(oBP.Physics.BuildOnLayerCaps['LAYER_Land'] or false)..'; LAYER_water='..tostring(oBP.Physics.BuildOnLayerCaps['LAYER_Water'] or false)..'; repru of oBP.Physics.BuildOnLayerCaps='..repru(oBP.Physics.BuildOnLayerCaps)..'; oBP.General.Icon='..(oBP.General.Icon or 'nil')) end
-                        if oBP.Physics.BuildOnLayerCaps['LAYER_Water'] or (oBP.General.Icon == 'amph' and (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive)) then
+                        local tBuildCaps = oBP.Physics.BuildOnLayerCaps
+                        local bCanBuildOnWater = (type(tBuildCaps) == 'table' and tBuildCaps['LAYER_Water']) or (type(tBuildCaps) == 'string' and tbBuildOnWaterLayerCaps[tBuildCaps])
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bCanBuildOnWater='..tostring(bCanBuildOnWater or false)..'; repru of oBP.Physics.BuildOnLayerCaps='..repru(tBuildCaps)..'; oBP.General.Icon='..(oBP.General.Icon or 'nil')) end
+                        if bCanBuildOnWater or (oBP.General.Icon == 'amph' and (M28Utilities.bLoudModActive or M28Utilities.bQuietModActive)) then
                             if refCategoryHoverPD == refCategoryPD * categories.HOVER then refCategoryHoverPD = categories[sUnitId]
                             else refCategoryHoverPD = refCategoryHoverPD + categories[sUnitId]
                             end
@@ -2225,6 +2247,19 @@ function CalculateBlueprintThreatsByType()
                         end
                     end
                 end
+            end
+        end
+
+        --Use hardcoded radar fallback values only after scanning all blueprints
+        if iT1RadarSize <= 1 then iT1RadarSize = 116 end
+        if iT2RadarSize <= 1 then iT2RadarSize = 200 end
+        if iT3RadarSize <= 1 then
+            if M28Utilities.bLoudModActive then
+                iT3RadarSize = 320
+            elseif M28Utilities.bQuietModActive then
+                iT3RadarSize = 512
+            else
+                iT3RadarSize = 600
             end
         end
 
@@ -2269,10 +2304,26 @@ function CalculateBlueprintThreatsByType()
     end
 end
 
+-- @intent Return `oUnit`'s hull health ratio `Health / MaxHealth` via `M28MicroSentinelGuards.SafePositiveRatio` when available, returning 0 if unit methods are missing or `iMaxHealth <= 0`.
+-- @verify L2
+-- @param oUnit : Unit?
 function GetUnitHealthPercent(oUnit)
-    return oUnit:GetHealth() / oUnit:GetMaxHealth()
+    if not(oUnit and oUnit.GetMaxHealth and oUnit.GetHealth) then
+        return 0
+    end
+    local iMaxHealth = oUnit:GetMaxHealth()
+    if not(iMaxHealth) or iMaxHealth <= 0 then
+        return 0
+    end
+    if M28MicroSentinelGuards and M28MicroSentinelGuards.SafePositiveRatio then
+        return M28MicroSentinelGuards.SafePositiveRatio(oUnit:GetHealth(), iMaxHealth)
+    end
+    return oUnit:GetHealth() / iMaxHealth
 end
 
+-- @intent Return combined `(Health + ShieldHealth) / max(1, MaxHealth + ShieldMaxHealth)` for `oUnit` (including shield only when completed and `MyShield.GetHealth` exists); always >= 0.
+-- @verify L2
+-- @param oUnit : Unit
 function GetUnitHealthAndShieldPercent(oUnit)
     local iCurHealth = oUnit:GetHealth()
     local iMaxHealth = oUnit:GetMaxHealth()
@@ -2283,6 +2334,9 @@ function GetUnitHealthAndShieldPercent(oUnit)
     return iCurHealth / math.max(1, iMaxHealth)
 end
 
+-- @intent Return `oUnit:GetMaxHealth()` plus `MyShield:GetMaxHealth()` when `oUnit` has a shield and is 100% constructed.
+-- @verify L2
+-- @param oUnit : Unit
 function GetUnitMaxHealthIncludingShield(oUnit)
     --Returns unit max health; includes shield max health if unit is constructed
     local iMaxShield = 0
@@ -2292,14 +2346,25 @@ function GetUnitMaxHealthIncludingShield(oUnit)
     return (iMaxShield + oUnit:GetMaxHealth())
 end
 
+-- @intent Return current hull health plus current shield health when `oUnit` has a completed shield with `GetHealth`, otherwise hull health alone; always >= 0.
+-- @verify L2
+-- @param oUnit : Unit
+-- @ensures result >= 0
 function GetUnitCurHealthAndShield(oUnit)
-    if oUnit.MyShield.GetHealth and oUnit:GetFractionComplete() == 1 then
+    if oUnit.MyShield and oUnit.MyShield.GetHealth and oUnit:GetFractionComplete() == 1 then
         return oUnit:GetHealth() + oUnit.MyShield:GetHealth()
     else
         return oUnit:GetHealth()
     end
 end
 
+-- @intent Maintain and prune per-(unit, team, layer) incoming damage reservation ledger `oUnit.M28DamageBudgets`, reconciling fired reservations against observed health loss and returning `(tBook, iPending)`.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param sLayer : String
+-- @param iTeam : Int
+-- @param iHealth : Scalar
+-- @requires iTeam >= 1 and iHealth >= 0
 local function GetDamageReservationBook(oUnit, sLayer, iTeam, iHealth)
     oUnit.M28DamageBudgets = oUnit.M28DamageBudgets or {}
     oUnit.M28DamageBudgets[iTeam] = oUnit.M28DamageBudgets[iTeam] or {}
@@ -2334,9 +2399,19 @@ local function GetDamageReservationBook(oUnit, sLayer, iTeam, iHealth)
     return tBook, iPending
 end
 
+-- @intent Build ordered damage layers (bubble shields, personal shields, then hull, tie-broken deterministically by EntityId) for `oTarget` with pending team damage reservations subtracted from each layer's remaining HP.
+-- @verify L2
+-- @param oTarget : Unit
+-- @param iTeam : Int
+-- @param tCoveringShields : Table?
+-- @param bIgnoreShields : Bool?
+-- @requires iTeam >= 1
 function GetTargetDamageLayers(oTarget, iTeam, tCoveringShields, bIgnoreShields)
     local tLayers = {}
     local tSeen = {}
+    -- @intent Deduplicate and append a valid completed shield unit `oShield` with positive current shield HP to the enclosing `tLayers` list, flagging `passOverkill` for personal shields.
+    -- @verify L2
+    -- @param oShield : Unit?
     local function AddShield(oShield)
         if not(tSeen[oShield]) and IsUnitValid(oShield) and oShield:GetFractionComplete() == 1 then
             tSeen[oShield] = true
@@ -2362,6 +2437,13 @@ function GetTargetDamageLayers(oTarget, iTeam, tCoveringShields, bIgnoreShields)
     return tLayers
 end
 
+-- @intent Return total unreserved damage still required across shields and hull to destroy `oTarget` for `iTeam`, or 0 if `oTarget` is invalid.
+-- @verify L2
+-- @param oTarget : Unit?
+-- @param iTeam : Int
+-- @param tCoveringShields : Table?
+-- @param bIgnoreShields : Bool?
+-- @requires iTeam >= 1
 function GetTargetDamageNeeded(oTarget, iTeam, tCoveringShields, bIgnoreShields)
     if not(IsUnitValid(oTarget)) then return 0 end
     local iNeeded = 0
@@ -2369,12 +2451,24 @@ function GetTargetDamageNeeded(oTarget, iTeam, tCoveringShields, bIgnoreShields)
     return iNeeded
 end
 
+-- @intent Mark any unfired `oAttacker.M28DamageReservation` cancelled and detach the reference from `oAttacker`.
+-- @verify L2
+-- @param oAttacker : Unit
 function CancelDamageReservation(oAttacker)
     local tReservation = oAttacker.M28DamageReservation
     if tReservation and not(tReservation.fired) then tReservation.cancelled = true end
     oAttacker.M28DamageReservation = nil
 end
 
+-- @intent Cancel any prior reservation for `oAttacker` and allocate `iDamage` (split by `iProjectileDamage`, respecting bubble-shield overkill absorption vs personal-shield bleed-through) across `oTarget`'s remaining layers for `iDuration` seconds; returns the reservation record or nil.
+-- @verify L2
+-- @param oAttacker : Unit
+-- @param oTarget : Unit?
+-- @param iDamage : Scalar
+-- @param iDuration : Scalar
+-- @param tCoveringShields : Table?
+-- @param bIgnoreShields : Bool?
+-- @param iProjectileDamage : Scalar?
 function ReserveTargetDamage(oAttacker, oTarget, iDamage, iDuration, tCoveringShields, bIgnoreShields, iProjectileDamage)
     CancelDamageReservation(oAttacker)
     if not(IsUnitValid(oTarget)) or iDamage <= 0 then return end
@@ -2406,6 +2500,11 @@ function ReserveTargetDamage(oAttacker, oTarget, iDamage, iDuration, tCoveringSh
     return tReservation
 end
 
+-- @intent Transition `oAttacker.M28DamageReservation` from planned to fired and set its expiry to `GetGameTimeSeconds() + iFlightSeconds`.
+-- @verify L2
+-- @param oAttacker : Unit
+-- @param iFlightSeconds : Scalar
+-- @requires iFlightSeconds >= 0
 function MarkDamageReservationFired(oAttacker, iFlightSeconds)
     local tReservation = oAttacker.M28DamageReservation
     if tReservation and not(tReservation.fired) then
@@ -2414,6 +2513,14 @@ function MarkDamageReservationFired(oAttacker, iFlightSeconds)
     end
 end
 
+-- @intent Compute integer projectile shots of damage `max(1, iProjectileDamage)` required to penetrate each non-overkill bubble shield layer plus combined personal shields and hull of `oTarget`.
+-- @verify L2
+-- @param oTarget : Unit
+-- @param iTeam : Int
+-- @param tShields : Table?
+-- @param bIgnoreShields : Bool?
+-- @param iProjectileDamage : Scalar
+-- @requires iTeam >= 1
 function GetProjectilesNeededForTarget(oTarget, iTeam, tShields, bIgnoreShields, iProjectileDamage)
     local iCount, iPersonalAndHull = 0, 0
     for _, tLayer in GetTargetDamageLayers(oTarget, iTeam, tShields, bIgnoreShields) do
@@ -2423,6 +2530,10 @@ function GetProjectilesNeededForTarget(oTarget, iTeam, tShields, bIgnoreShields,
     return iCount + math.ceil(iPersonalAndHull / math.max(1, iProjectileDamage))
 end
 
+-- @intent Return `(iCurShield, iMaxShield)` for `oUnit` (or `0, 0` when unshielded), zeroing current shield when disabled/energy-depleted unless `bDontTreatLowPowerShieldAsZero` is true, and handling non-FAF shield ratio fallback.
+-- @verify L2
+-- @param oUnit : Unit?
+-- @param bDontTreatLowPowerShieldAsZero : Bool?
 function GetCurrentAndMaximumShield(oUnit, bDontTreatLowPowerShieldAsZero)
     --Returns 0, 0 if unit has no shield, or 0, [max shield] if it has a shield but it is depleted
     if not(oUnit) or not(oUnit.MyShield) then
@@ -2438,7 +2549,8 @@ function GetCurrentAndMaximumShield(oUnit, bDontTreatLowPowerShieldAsZero)
             iMaxShield = oUnit.MyShield:GetMaxHealth()
         else
             local tShield = oUnit:GetBlueprint().Defense
-            if tShield then
+            if tShield and tShield.Shield and tShield.Shield.ShieldMaxHealth then
+                iMaxShield = tShield.Shield.ShieldMaxHealth
                 iCurShield = (oUnit:GetShieldRatio(false) or 0) * iMaxShield
             end
         end
@@ -2468,9 +2580,15 @@ function GetCurrentAndMaximumShield(oUnit, bDontTreatLowPowerShieldAsZero)
     end--]]
 end
 
+-- @intent Return true iff `oUnit[refbShieldIsDisabled]` is falsy.
+-- @verify L2
+-- @param oUnit : Unit
 function IsUnitShieldEnabled(oUnit)
     return not(oUnit[refbShieldIsDisabled])
 end
+-- @intent Disable `oUnit`'s shield and set `oUnit[refbShieldIsDisabled] = true` when allowed by Combined Armies ownership.
+-- @verify L2
+-- @param oUnit : Unit
 function DisableUnitShield(oUnit)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         oUnit[refbShieldIsDisabled] = true
@@ -2478,6 +2596,9 @@ function DisableUnitShield(oUnit)
 
     end
 end
+-- @intent Enable `oUnit`'s shield, clear `refbShieldIsDisabled`, and set `refbShieldRecentlyEnabled` for 8 seconds (when allowed by Combined Armies ownership).
+-- @verify L2
+-- @param oUnit : Unit
 function EnableUnitShield(oUnit)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         oUnit:EnableShield()
@@ -2487,28 +2608,43 @@ function EnableUnitShield(oUnit)
     end
 end
 
+-- @intent Disable `oUnit`'s intel (radar/sonar/omni) via script bit 3 when allowed by Combined Armies ownership.
+-- @verify L2
+-- @param oUnit : Unit
 function DisableUnitIntel(oUnit)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         oUnit:OnScriptBitSet(3)
     end
 end
+-- @intent Enable `oUnit`'s intel via clearing script bit 3 when allowed by Combined Armies ownership.
+-- @verify L2
+-- @param oUnit : Unit
 function EnableUnitIntel(oUnit)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         oUnit:OnScriptBitClear(3)
     end
 end
 
+-- @intent Disable `oUnit`'s radar jamming via script bit 2 when allowed by Combined Armies ownership.
+-- @verify L2
+-- @param oUnit : Unit
 function DisableUnitJamming(oUnit)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         oUnit:OnScriptBitSet(2)
     end
 end
+-- @intent Enable `oUnit`'s radar jamming via clearing script bit 2 when allowed by Combined Armies ownership.
+-- @verify L2
+-- @param oUnit : Unit
 function EnableUnitJamming(oUnit)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         oUnit:OnScriptBitClear(2)
     end
 end
 
+-- @intent Disable `oUnit`'s stealth and cloak toggles when allowed by Combined Armies ownership.
+-- @verify L2
+-- @param oUnit : Unit
 function DisableUnitStealth(oUnit)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         oUnit:SetScriptBit('RULEUTC_StealthToggle', true)
@@ -2516,6 +2652,9 @@ function DisableUnitStealth(oUnit)
     end
 end
 
+-- @intent Enable `oUnit`'s stealth and cloak toggles when allowed by Combined Armies ownership.
+-- @verify L2
+-- @param oUnit : Unit
 function EnableUnitStealth(oUnit)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         oUnit:SetScriptBit('RULEUTC_StealthToggle', false)
@@ -2523,6 +2662,9 @@ function EnableUnitStealth(oUnit)
     end
 end
 
+-- @intent Return the maximum non-manual, non-enhancement land-targeting weapon `MaxRadius` on blueprint `oBP` (0 if none).
+-- @verify L2
+-- @param oBP : Table
 function GetBlueprintMaxGroundRange(oBP)
 --Simpler version of recordunitrange, intended at start of game to estimate whether a unit is a long range unit for threat calculations
     local iMaxRange = 0
@@ -2538,9 +2680,14 @@ function GetBlueprintMaxGroundRange(oBP)
     return iMaxRange
 end
 
-function GetBomberAOEAndStrikeDamage(oUnit)
+-- @intent Return `(iAOE, iStrikeDamage, iFiringRandomness, iProjectileDamage)` for the highest-volley bomb/direct-fire weapon on `oUnit` (or table ref when `bReferenceIsATableWithUnitId` is true).
+-- @verify L2
+-- @param oUnit : Unit
+-- @param bReferenceIsATableWithUnitId : Bool?
+function GetBomberAOEAndStrikeDamage(oUnit, bReferenceIsATableWithUnitId)
     local iAOE, iStrikeDamage, iFiringRandomness, iProjectileDamage = 0, 0, 0, 0
-    for _, tWeapon in oUnit:GetBlueprint().Weapon or {} do
+    local oBP = (not(bReferenceIsATableWithUnitId) and oUnit.GetBlueprint) and oUnit:GetBlueprint() or __blueprints[oUnit.UnitId]
+    for _, tWeapon in (oBP and oBP.Weapon) or {} do
         if tWeapon.WeaponCategory == 'Bomb' or tWeapon.WeaponCategory == 'Direct Fire' or tWeapon.Label == 'Bomb' then
             local iDamage = (tWeapon.Damage or 0) * math.max(1, tWeapon.DoTPulses or 1)
             local iVolley = iDamage * GetBlueprintWeaponProjectileCount(tWeapon)
@@ -2553,6 +2700,10 @@ function GetBomberAOEAndStrikeDamage(oUnit)
     return iAOE, iStrikeDamage, iFiringRandomness, iProjectileDamage
 end
 
+-- @intent Return per-strike alpha damage for `oUnit` (or blueprint-table ref), dispatching to bomber volley, torpedo bomber salvo (with fallback), Seraphim sniper damage, or `Weapon[1].Damage`.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param bReferenceIsATableWithUnitId : Bool?
 function GetUnitStrikeDamage(oUnit, bReferenceIsATableWithUnitId)
     --Gets strike damage of the first weapon in oUnit (longer term might want to make better so it considers other weapons)
     --For bombers will be subject to a minimum value as some bombers will have
@@ -2568,9 +2719,9 @@ function GetUnitStrikeDamage(oUnit, bReferenceIsATableWithUnitId)
     if EntityCategoryContains(refCategoryBomber, sBP) then
         --Doublecheck strike damage based on if it references a bomb
         local iAOE
-        iAOE, iStrikeDamage = GetBomberAOEAndStrikeDamage(oUnit)
+        iAOE, iStrikeDamage = GetBomberAOEAndStrikeDamage(oUnit, bReferenceIsATableWithUnitId)
     elseif EntityCategoryContains(refCategoryTorpBomber, sBP) then
-        for iCurWeapon, oCurWeapon in oBP.Weapon do
+        for iCurWeapon, oCurWeapon in (oBP and oBP.Weapon) or {} do
             if oCurWeapon.Label == 'Bomb' or oCurWeapon.Label == 'Torpedo' or (oCurWeapon.Label and string.find(oCurWeapon.Label, 'Torpedo')) then
                 iStrikeDamage = (oCurWeapon.DoTPulses or 1) * (oCurWeapon.MuzzleSalvoSize or 1) * oCurWeapon.Damage
                 break
@@ -2585,13 +2736,17 @@ function GetUnitStrikeDamage(oUnit, bReferenceIsATableWithUnitId)
             end
         end
     elseif EntityCategoryContains(refCategorySniperBot * categories.SERAPHIM, sBP) then
-        iStrikeDamage = GetSniperStrikeDamage(oUnit)
-    elseif oBP.Weapon and oBP.Weapon[1] then
+        iStrikeDamage = GetSniperStrikeDamage(oUnit, bReferenceIsATableWithUnitId)
+    elseif oBP and oBP.Weapon and oBP.Weapon[1] then
         iStrikeDamage = oBP.Weapon[1].Damage
     end
     return iStrikeDamage
 end
 
+-- @intent Estimate anti-torpedo defense effectiveness score (>= 1) for weapon `oCurWeapon` on `oUnit` based on unit tech level, rate of fire, and salvo size.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param oCurWeapon : Table
 function GetTorpedoDefenceValue(oUnit, oCurWeapon)
     if GetUnitTechLevel(oUnit) == 1 then
         return 1
@@ -2612,6 +2767,12 @@ function GetTorpedoDefenceValue(oUnit, oCurWeapon)
     end
 end
 
+-- @intent Return a shallow copy of `tBlueprintWeapon` with `MaxRadius` updated to the live weapon's `M28CurrentMaxRadius`, returning nil for `TargetPainter` or inactive upgrade weapons parked at radius <= 1.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param iWeapon : Int
+-- @param tBlueprintWeapon : Table
+-- @requires iWeapon >= 1
 function GetCommanderWeaponForRange(oUnit, iWeapon, tBlueprintWeapon)
     if tBlueprintWeapon.Label == 'TargetPainter' then return nil end
     local oWeapon = oUnit.GetWeapon and oUnit:GetWeapon(iWeapon)
@@ -2629,6 +2790,10 @@ local tCommanderRangeKeys = {refiDFRange, refiDFMinRange, refiDFAOE, refiTimeBet
     refiIndirectRange, refiIFMinRange, refiIndirectAOE, refiTimeBetweenIFShots,
     refiAntiNavyRange, refiAARange, refiManualRange, refiMissileDefenceRange, refiTorpedoDefenceCount}
 
+-- @intent Inspect `oUnit`'s weapons and enhancements (or blueprint ref when `bReferenceIsATableWithUnitId` is true) to populate all range/AOE/ROF/TMD/torp-def/kiting/strike-damage/mass-cost fields (`refiDFRange`, `refiIndirectRange`, `refiAntiNavyRange`, `refiCombatRange`, `refbCanKite`, `refiUnitMassCost`, etc.).
+-- @verify L2
+-- @param oUnit : Unit
+-- @param bReferenceIsATableWithUnitId : Bool?
 function RecordUnitRange(oUnit, bReferenceIsATableWithUnitId)
     --Updates unit range variables - sets to nil if it has nothing with that range, otherwise records it as the highest range it has.  Factors in enhancements. Also records if unit unpacks for T3 mobile arti
     --Also updates if unit can kite
@@ -2682,7 +2847,7 @@ function RecordUnitRange(oUnit, bReferenceIsATableWithUnitId)
                     bReplaceValues = false
                     bIgnoreValues = false
                     --Monkeylord special - use main laser weapon values only
-                    if oUnit.UnitId == 'url0402' and oUnit:GetAIBrain().M28AI then
+                    if not(bReferenceIsATableWithUnitId) and oUnit.UnitId == 'url0402' and oUnit.GetAIBrain and oUnit:GetAIBrain().M28AI then
                         if (not(oUnit[refiDFRange]) or oCurWeapon.Label == 'MainGun') then
                             bReplaceValues = true
                         else
@@ -2719,7 +2884,9 @@ function RecordUnitRange(oUnit, bReferenceIsATableWithUnitId)
                         if oCurWeapon.MinRadius then oUnit[refiIFMinRange] = math.max((oUnit[refiIFMinRange] or 0), oCurWeapon.MinRadius) end
                     end
                 elseif not(oCurWeapon.RangeCategory) or oCurWeapon.RangeCategory == 'UWRC_Undefined' then
-                    if oCurWeapon.Label == 'Bomb' or oCurWeapon.DisplayName == 'Kamikaze' or oCurWeapon.Label == 'Torpedo' or (oCurWeapon.FireTargetLayerCapsTable.Air == 'Seabed|Sub|Water' and EntityCategoryContains((_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (categories.AIR * categories.ANTINAVY)), oUnit.UnitId)) then
+                    local tLayerCaps = oCurWeapon.FireTargetLayerCapsTable or {}
+                    local sAirCapsLower = tLayerCaps.Air and string.lower(tLayerCaps.Air) or ''
+                    if oCurWeapon.Label == 'Bomb' or oCurWeapon.DisplayName == 'Kamikaze' or oCurWeapon.Label == 'Torpedo' or (tLayerCaps.Air == 'Seabed|Sub|Water' and EntityCategoryContains((_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (categories.AIR * categories.ANTINAVY)), oUnit.UnitId)) then
                         oUnit[refiBomberRange] = math.max((oUnit[refiBomberRange] or 0), oCurWeapon.MaxRadius)
                         if oCurWeapon.RateOfFire then oUnit[refiTimeBetweenBombs] = math.max((oUnit[refiTimeBetweenBombs] or 0), 1 / oCurWeapon.RateOfFire) end
                     elseif oCurWeapon.WeaponCategory == 'Direct Fire' or oCurWeapon.WeaponCategory == 'Direct Fire Experimental' or oCurWeapon.WeaponCategory == 'Kamikaze' then
@@ -2743,7 +2910,7 @@ function RecordUnitRange(oUnit, bReferenceIsATableWithUnitId)
                         --Do nothing - e.g. units like energy storage
                     elseif oCurWeapon.WeaponCategory == 'Bomb' then
                         --experimental wars - experimental spaceships have a 'bomb' weapon category
-                        if oCurWeapon.FireTargetLayerCapsTable and oCurWeapon.FireTargetLayerCapsTable['Land'] == 'Land|Water|Seabed' and not(oCurWeapon.ManualFire) and not(oCurWeapon.NeedToComputeBombDrop) then
+                        if tLayerCaps['Land'] == 'Land|Water|Seabed' and not(oCurWeapon.ManualFire) and not(oCurWeapon.NeedToComputeBombDrop) then
                             oUnit[refiDFRange] = math.max((oUnit[refiDFRange] or 0), oCurWeapon.MaxRadius)
                             if oCurWeapon.MinRadius then
                                 if oUnit[refiDFMinRange] then oUnit[refiDFMinRange] = math.min(oUnit[refiDFMinRange], oCurWeapon.MinRadius)
@@ -2758,20 +2925,18 @@ function RecordUnitRange(oUnit, bReferenceIsATableWithUnitId)
                     elseif oCurWeapon.WeaponCategory == 'Anti Navy' then
                         oUnit[refiAntiNavyRange] = math.max((oUnit[refiAntiNavyRange] or 0), oCurWeapon.MaxRadius)
                         --LOUD Additional checks since often units dont have a range category for a weapon - use FireTargetLayerCapsTable to help differentiate between AA; torpedo; and ground attacks (with damaged used to ignore most 'cosmetic' and special countermeasure type weapons:
-                    elseif (oCurWeapon.FireTargetLayerCapsTable.Air and oCurWeapon.CannotAttackGround) or (oCurWeapon.FireTargetLayerCapsTable.Air == 'Air' and not(oCurWeapon.FireTargetLayerCapsTable.Land)) or oCurWeapon.FireTargetLayerCapsTable.Land == 'Air' or oCurWeapon.FireTargetLayerCapsTable.Water == 'Air' then
+                    elseif (tLayerCaps.Air and oCurWeapon.CannotAttackGround) or (tLayerCaps.Air == 'Air' and not(tLayerCaps.Land)) or tLayerCaps.Land == 'Air' or tLayerCaps.Water == 'Air' then
                         oUnit[refiAARange] = math.max((oUnit[refiAARange] or 0), (oCurWeapon.MaxRadius or 0))
-                    elseif oCurWeapon.FireTargetLayerCapsTable.Sub and oCurWeapon.FireTargetLayerCapsTable.Water and oCurWeapon.Damage >= 4 then
+                    elseif tLayerCaps.Sub and tLayerCaps.Water and oCurWeapon.Damage >= 4 then
                         oUnit[refiAntiNavyRange] = math.max((oUnit[refiAntiNavyRange] or 0), oCurWeapon.MaxRadius)
-                    elseif oCurWeapon.Damage >= 2 and not(oCurWeapon.FireTargetLayerCapsTable.Air) and (oCurWeapon.FireTargetLayerCapsTable.Land == 'Land|Water|Seabed' or (oCurWeapon.FireTargetLayerCapsTable.Water == 'Land|Water|Seabed' and not(oCurWeapon.FireTargetLayerCapsTable.Sub))) and EntityCategoryContains((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (categories.DIRECTFIRE + categories.INDIRECTFIRE)), oUnit.UnitId) then
+                    elseif oCurWeapon.Damage >= 2 and not(tLayerCaps.Air) and (tLayerCaps.Land == 'Land|Water|Seabed' or (tLayerCaps.Water == 'Land|Water|Seabed' and not(tLayerCaps.Sub))) and EntityCategoryContains((_m28Cat and _m28Cat[4] or _m28InitCat and _m28InitCat()[4] or (categories.DIRECTFIRE + categories.INDIRECTFIRE)), oUnit.UnitId) then
                         if EntityCategoryContains(categories.DIRECTFIRE, oUnit.UnitId) then oUnit[refiDFRange] = math.max((oUnit[refiDFRange] or 0), oCurWeapon.MaxRadius)
                         else oUnit[refiIndirectRange] = math.max((oUnit[refiIndirectRange] or 0), oCurWeapon.MaxRadius)
                         end
                         if oCurWeapon.MinRadius then oUnit[refiIFMinRange] = math.max((oUnit[refiIFMinRange] or 0), oCurWeapon.MinRadius) end
-                    elseif( oCurWeapon.FireTargetLayerCapsTable.Air == 'Land|Water|Seabed' or oCurWeapon.FireTargetLayerCapsTable.Air == 'Air|Land|Water') and oCurWeapon.Damage >= 2 then --e.g. gunship or transport
+                    elseif (sAirCapsLower == 'land|water|seabed' or sAirCapsLower == 'air|land|water') and oCurWeapon.Damage >= 2 then --e.g. gunship, transport, or penetration fighter
                         oUnit[refiDFRange] = math.max((oUnit[refiDFRange] or 0), oCurWeapon.MaxRadius)
-                    elseif oCurWeapon.FireTargetLayerCapsTable.Air =='Air|Land|water' and oCurWeapon.Damage >= 2 then --e.g. loud penetration fighter
-                        oUnit[refiDFRange] = math.max((oUnit[refiDFRange] or 0), oCurWeapon.MaxRadius)
-                    elseif oCurWeapon.FireTargetLayerCapsTable.Land == 'Land|Water|Seabed|Air' and oCurWeapon.Damage >= 2 then
+                    elseif tLayerCaps.Land == 'Land|Water|Seabed|Air' and oCurWeapon.Damage >= 2 then
                         oUnit[refiDFRange] = math.max((oUnit[refiDFRange] or 0), oCurWeapon.MaxRadius)
                         oUnit[refiAARange] = math.max((oUnit[refiAARange] or 0), oCurWeapon.MaxRadius)
                         oUnit[refiBomberRange] = math.max((oUnit[refiBomberRange] or 0), oCurWeapon.MaxRadius)
@@ -2782,7 +2947,7 @@ function RecordUnitRange(oUnit, bReferenceIsATableWithUnitId)
                         oUnit[refiDFRange] = math.max((oUnit[refiDFRange] or 0), oCurWeapon.MaxRadius)
                     elseif oCurWeapon.Label == 'Flamer' or oCurWeapon.Label == 'EXFlameCannon01' or oCurWeapon.Label == 'EXFlameCannon02' or oCurWeapon.Label == 'EXEMPArray02' or oCurWeapon.Label == 'EXEMPArray03' or oCurWeapon.Label == 'EXEMPArray04' or oCurWeapon.Label == 'BolterLeft' or oCurWeapon.Label == 'Cannon' or oCurWeapon.Label == 'DeckGun' or oCurWeapon.Label == 'HeavyBolter' or oCurWeapon.Label == 'RiotGun' then
                         oUnit[refiDFRange] = math.max((oUnit[refiDFRange] or 0), oCurWeapon.MaxRadius)
-                    elseif oCurWeapon.FireTargetLayerCapsTable.Air and (oCurWeapon.Label == 'EXAA02' or oCurWeapon.Label == 'EXAA03' or oCurWeapon.Label == 'EXAA04' or oCurWeapon.Label == 'AAGun' or oCurWeapon.Label == 'AAMissile' or oCurWeapon.Label == 'AAMissle' or oCurWeapon.Label == 'GatlingCannon' or oCurWeapon.Label == 'PhalanxGun') then
+                    elseif tLayerCaps.Air and (oCurWeapon.Label == 'EXAA02' or oCurWeapon.Label == 'EXAA03' or oCurWeapon.Label == 'EXAA04' or oCurWeapon.Label == 'AAGun' or oCurWeapon.Label == 'AAMissile' or oCurWeapon.Label == 'AAMissle' or oCurWeapon.Label == 'GatlingCannon' or oCurWeapon.Label == 'PhalanxGun') then
                         oUnit[refiAARange] = math.max((oUnit[refiAARange] or 0), oCurWeapon.MaxRadius)
                     elseif oCurWeapon.DisplayName == 'Resonance Artillery' then
                         oUnit[refiIndirectRange] = math.max((oUnit[refiIndirectRange] or 0), oCurWeapon.MaxRadius)
@@ -2791,9 +2956,9 @@ function RecordUnitRange(oUnit, bReferenceIsATableWithUnitId)
                         oUnit[refiTorpedoDefenceCount] = (oUnit[refiTorpedoDefenceCount] or 0) + GetTorpedoDefenceValue(oUnit, oCurWeapon)
                     elseif oCurWeapon.Label == 'TargetPainter' or oCurWeapon.Label == 'EXChronoDampener01' or oCurWeapon.Label == 'EXChronoDampener02' then
                         --Do nothing - LOUD weapon labels where there is no or negligible damage
-                    elseif oCurWeapon.FireTargetLayerCapsTable.Water == 'Land|Water|Seabed' then
+                    elseif tLayerCaps.Water == 'Land|Water|Seabed' then
                         oUnit[refiAntiNavyRange] = math.max((oUnit[refiAntiNavyRange] or 0), oCurWeapon.MaxRadius)
-                    elseif (oCurWeapon.Damage or 0) >= 5 and oCurWeapon.FireTargetLayerCapsTable.Air == 'Air|Land|Water|Seabed' and oCurWeapon.FireTargetLayerCapsTable.Land == 'Air|Land|Water|Seabed' then
+                    elseif (oCurWeapon.Damage or 0) >= 5 and tLayerCaps.Air == 'Air|Land|Water|Seabed' and tLayerCaps.Land == 'Air|Land|Water|Seabed' then
                         oUnit[refiAARange] = math.max((oUnit[refiAARange] or 0), oCurWeapon.MaxRadius)
                         if EntityCategoryContains((_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (categories.AIR * categories.MOBILE)), oUnit.UnitId) then
                             oUnit[refiBomberRange] = math.max((oUnit[refiBomberRange] or 0), oCurWeapon.MaxRadius)
@@ -2806,7 +2971,7 @@ function RecordUnitRange(oUnit, bReferenceIsATableWithUnitId)
                         end
                     elseif oCurWeapon.Label == 'GapingMaw' or oCurWeapon.Label == 'ClawMelee' then
                         oUnit[refiDFRange] = math.max((oUnit[refiDFRange] or 0), oCurWeapon.MaxRadius)
-                    elseif oCurWeapon.Label == 'Laser' and oCurWeapon.FireTargetLayerCapsTable.Land == 'Land|Water|Seabed' and (oCurWeapon.Damage or 0) >= 5 then
+                    elseif oCurWeapon.Label == 'Laser' and tLayerCaps.Land == 'Land|Water|Seabed' and (oCurWeapon.Damage or 0) >= 5 then
                         oUnit[refiDFRange] = math.max((oUnit[refiDFRange] or 0), oCurWeapon.MaxRadius)
                         --Manual unit BP based where above arent working:
                     elseif oUnit.UnitId == 'bel0307' then --Testing it doesnt fire at air units or underwater
@@ -2826,12 +2991,12 @@ function RecordUnitRange(oUnit, bReferenceIsATableWithUnitId)
                         if oCurWeapon.MinRadius then oUnit[refiIFMinRange] = math.max((oUnit[refiIFMinRange] or 0), oCurWeapon.MinRadius) end
                     elseif oUnit.UnitId == 'lsb2320' then --T3 artillery building
                         oUnit[refiIndirectRange] = math.max((oUnit[refiIndirectRange] or 0), oCurWeapon.MaxRadius)
-                    elseif oCurWeapon.FireTargetLayerCapsTable.Land == 'Air|Land|Water|Seabed' then --Confirmed for brnt3shbm and brnt3shpd - unit itself can target air units; based on blueprint looks likely this is the riotgun for brnt3shbm, while for the pd it looks like it's all 8 of the main guns
+                    elseif tLayerCaps.Land == 'Air|Land|Water|Seabed' then --Confirmed for brnt3shbm and brnt3shpd - unit itself can target air units; based on blueprint looks likely this is the riotgun for brnt3shbm, while for the pd it looks like it's all 8 of the main guns
                         oUnit[refiDFRange] = math.max((oUnit[refiDFRange] or 0), oCurWeapon.MaxRadius)
                         oUnit[refiAARange] = math.max((oUnit[refiAARange] or 0), oCurWeapon.MaxRadius)
-                    elseif oCurWeapon.FireTargetLayerCapsTable.Water == 'Air' then --confirmed for Heavy cruiser bss0306 based on blueprint
+                    elseif tLayerCaps.Water == 'Air' then --confirmed for Heavy cruiser bss0306 based on blueprint
                         oUnit[refiAARange] = math.max((oUnit[refiAARange] or 0), oCurWeapon.MaxRadius)
-                    elseif oCurWeapon.FireTargetLayerCapsTable.Water == 'Land|Water' then
+                    elseif tLayerCaps.Water == 'Land|Water' then
                         oUnit[refiDFRange] = math.max((oUnit[refiDFRange] or 0), oCurWeapon.MaxRadius)
                     else
                         M28Utilities.ErrorHandler('Unrecognised range category for unit '..oUnit.UnitId..'='..(oCurWeapon.WeaponCategory or 'nil')..'; Weapon label='..(oCurWeapon.Label or 'nil'))
@@ -2859,7 +3024,7 @@ function RecordUnitRange(oUnit, bReferenceIsATableWithUnitId)
                     oUnit[refiDFRange] = math.max((oUnit[refiDFRange] or 0), tEnhancement.NewMaxRadius)
                 end
             end
-            if oUnit.UnitId == 'ual0204' and oUnit:HasEnhancement('EnhancedWeapon') then
+            if not(bReferenceIsATableWithUnitId) and oUnit.UnitId == 'ual0204' and oUnit.HasEnhancement and oUnit:HasEnhancement('EnhancedWeapon') then
                 oUnit[refiDFRange] = (oUnit[refiDFRange] or 0) * 1.25
             end
         end
@@ -2874,7 +3039,6 @@ function RecordUnitRange(oUnit, bReferenceIsATableWithUnitId)
                     'bel0402',
                     'brmt3vul',
                     'brl0401',
-                    'brmt3ava',
                     'brmt3mcm2',
                     'brnt3blasp',
                     'brntshbm',
@@ -2946,6 +3110,10 @@ function RecordUnitRange(oUnit, bReferenceIsATableWithUnitId)
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished recording range, mass value and other info for unit '..oUnit.UnitId..GetUnitLifetimeCount(oUnit)..'; DFRange='..(oUnit[refiDFRange] or 'nil')..'; Indirect range='..(oUnit[refiIndirectRange] or 'nil')..'; AntiNavy range='..(oUnit[refiAntiNavyRange] or 'nil')..';Mass cost='..oUnit[refiUnitMassCost]..'; Can unit kite='..tostring(oUnit[refbCanKite] or false)..'; Bomber range='..(oUnit[refiBomberRange] or 'nil')..'; refiTimeBetweenDFShots='..(oUnit[refiTimeBetweenDFShots] or 'nil')) end
 end
 
+-- @intent Map numeric tech level `iTechLevel` (2->TECH2, 3->TECH3, 4->EXPERIMENTAL, else TECH1) to its Moho `categories` value.
+-- @verify L2
+-- @param iTechLevel : Int
+-- @requires iTechLevel >= 1 and iTechLevel <= 4
 function ConvertTechLevelToCategory(iTechLevel)
     if iTechLevel == 2 then return categories.TECH2
     elseif iTechLevel == 3 then return categories.TECH3
@@ -2954,6 +3122,10 @@ function ConvertTechLevelToCategory(iTechLevel)
     end
 end
 
+-- @intent Map M28 faction index `iFaction` (UEF/Cybran/Aeon/Seraphim) to its Moho `categories` value, falling back to non-standard faction category.
+-- @verify L2
+-- @param iFaction : Int
+-- @requires iFaction >= 1
 function ConvertFactionToCategory(iFaction)
     if iFaction == refFactionUEF then return categories.UEF
     elseif iFaction == refFactionCybran then return categories.CYBRAN
@@ -2994,6 +3166,10 @@ local tsSupportFactoryBP = {
     ['xsb0203'] = 'zsb9603',
 }
 
+-- @intent Resolve the buildable, non-restricted upgrade blueprint ID for `oUnitToUpgrade`, preferring a support-factory blueprint when `bGetSupportFactory` applies and falling back to `General.UpgradesTo`; returns nil if unable to upgrade.
+-- @verify L2
+-- @param oUnitToUpgrade : Unit
+-- @param bGetSupportFactory : Bool?
 function GetUnitUpgradeBlueprint(oUnitToUpgrade, bGetSupportFactory)
     --Returns support factory ID if it can be built, otherwise returns normal upgrade unit (works for any unit, not just factory)
     local sFunctionRef = 'GetUnitUpgradeBlueprint'
@@ -3056,6 +3232,10 @@ function GetUnitUpgradeBlueprint(oUnitToUpgrade, bGetSupportFactory)
 end
 
 
+-- @intent Return `BuildTime` for enhancement `sUpgradeRef` on `oUnit`, or nil if absent.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param sUpgradeRef : String
 function GetUpgradeBuildTime(oUnit, sUpgradeRef)
     --Returns nil if unit cant get enhancements
     local oBP = oUnit:GetBlueprint()
@@ -3063,6 +3243,10 @@ function GetUpgradeBuildTime(oUnit, sUpgradeRef)
     return tUpgrade and tUpgrade.BuildTime or nil
 end
 
+-- @intent Return `BuildCostMass` for enhancement `sUpgradeRef` on `oUnit`, logging an error and returning nil if the enhancement does not exist.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param sUpgradeRef : String
 function GetUpgradeMassCost(oUnit, sUpgradeRef)
     local oBP = oUnit:GetBlueprint()
     local tUpgrade = oBP.Enhancements and oBP.Enhancements[sUpgradeRef]
@@ -3071,6 +3255,10 @@ function GetUpgradeMassCost(oUnit, sUpgradeRef)
     return iUpgradeMass
 end
 
+-- @intent Return `BuildCostEnergy` for enhancement `sUpgradeRef` on `oUnit`, logging an error and returning nil if the enhancement does not exist.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param sUpgradeRef : String
 function GetUpgradeEnergyCost(oUnit, sUpgradeRef)
     local oBP = oUnit:GetBlueprint()
     local tUpgrade = oBP.Enhancements and oBP.Enhancements[sUpgradeRef]
@@ -3079,6 +3267,12 @@ function GetUpgradeEnergyCost(oUnit, sUpgradeRef)
     return iUpgradeEnergy
 end
 
+-- @intent Insert (`bPauseNotUnpause=true`, deduplicated) or remove (`false`) `oUnit` from `M28Team.tTeamData[iTeam][subreftoPausedUnitsByPriority][iPausePriority]`, updating `refiPausedUnitCount`, `refiPausedPriority`, and clearing `refiEnergyUnpauseDemand` on unpause.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param bPauseNotUnpause : Bool
+-- @param iOptionalTeam : Int?
+-- @param iPausePriority : Int?
 function AddOrRemoveUnitFromListOfPausedUnits(oUnit, bPauseNotUnpause, iOptionalTeam, iPausePriority)
     --iPausePriority - if pausing unit, will reord this against the unit
     local sFunctionRef = 'AddOrRemoveUnitFromListOfPausedUnits'
@@ -3114,9 +3308,11 @@ function AddOrRemoveUnitFromListOfPausedUnits(oUnit, bPauseNotUnpause, iOptional
         if not(oUnit[refbPaused]) or not(oUnit[refiPausedPriority]) then
             local bRecordUnit = true
             local M28Team = import('/mods/M28AI/lua/AI/M28Team.lua')
+            if not(M28Team.tTeamData[iTeam][M28Team.subreftoPausedUnitsByPriority]) then
+                M28Team.tTeamData[iTeam][M28Team.subreftoPausedUnitsByPriority] = {}
+            end
             if not(M28Team.tTeamData[iTeam][M28Team.subreftoPausedUnitsByPriority][iPausePriority]) then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': First time running so will setup variable, iTeam='..(iTeam or 'nil')..'; Unit='..(oUnit.UnitId or 'nil')..(GetUnitLifetimeCount(oUnit) or 'nil')) end
-                if not(M28Team.tTeamData[iTeam][M28Team.subreftoPausedUnitsByPriority]) then M28Team.tTeamData[iTeam][M28Team.subreftoPausedUnitsByPriority] = {} end
                 M28Team.tTeamData[iTeam][M28Team.subreftoPausedUnitsByPriority][iPausePriority] = {}
             else
                 --Check not already recorded this unit (redundancy to avoid near-infinite loop that saw in M27 where untis would keep getting added to the table resulting in the same unit considered 20+ times)
@@ -3143,22 +3339,23 @@ function AddOrRemoveUnitFromListOfPausedUnits(oUnit, bPauseNotUnpause, iOptional
     --LOG('AddOrRemove from paused table after considering unit '..oUnit.UnitId..GetUnitLifetimeCount(oUnit)..'; bPausedNotUnpause='..tostring(bPauseNotUnpause)..'; Is paused='..tostring(oUnit[refbPaused])..'; Pause priority='..(oUnit[refiPausedPriority] or 'nil'))
 end
 
+-- @intent Thread-safe wrapper guarding Moho C++ `Unit:SetPaused` (`0x6ccb00 -> 0x6ade81`, zero NULL check -> native CTD) against nil, dead, and 2-phase `BeenDestroyed()`/`IsDestroyed()` units before invoking `:SetPaused` (used in LOUD/QUIET).
+-- @verify L2
+-- @param oUnit : Unit?
+-- @param bPauseNotUnpause : Bool
 function ForkedPauseUnit(oUnit, bPauseNotUnpause)
-    --Even adding a not(oUnit.Dead) check can still have an error in LOUD; however forked thread so shoudlnt matter
-    --Other things tried is checking unit fraction is complete, and not trying to pause if :IsPaused is already true, but this didnt work in LOUD - i.e. would have an error when trying to pause an already paused factory
-    --However, had a crash in LOUD caused by trying to do :SetPaused on a unit, and when adding the oUnit.Dead check it didnt crash
-
-    --if not(oUnit.Dead) and oUnit:GetFractionComplete() == 1 then
-    --if not(oUnit.IsPaused and bPauseNotUnpause and oUnit:IsPaused()) then
-    --LOG('About to pause unit '..(oUnit.UnitId or 'nil')..'; bPauseNotUnpause='..tostring(bPauseNotUnpause or false))
-    if oUnit.SetPaused and not(oUnit.Dead) then
+    --Even adding a not(oUnit.Dead) check can still have an error in LOUD because Moho's 2-phase destruction sets BeenDestroyed() before Dead, and C++ Unit:SetPaused has no NULL check.
+    if oUnit and oUnit.SetPaused and not(oUnit.Dead) and not(oUnit.BeenDestroyed and oUnit:BeenDestroyed()) and not(IsDestroyed and IsDestroyed(oUnit)) then
         oUnit:SetPaused(bPauseNotUnpause)
     end
-    --LOG('Finished calling setpaused')
-    --end
-    --end
 end
 
+-- @intent Pause or unpause construction/production on valid completed `oUnit` (guarding campaign never-pause and idle/100% factories while allowing orphaned `refbPaused` clears), and update team paused-unit tracking.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param bPauseNotUnpause : Bool
+-- @param iOptionalTeam : Int?
+-- @param iPausePriority : Int?
 function PauseOrUnpauseMassUsage(oUnit, bPauseNotUnpause, iOptionalTeam, iPausePriority)
     --iPausePriority - only needed if are pausing the unit
     if bDontConsiderCombinedArmy or oUnit.M28Active then
@@ -3173,7 +3370,7 @@ function PauseOrUnpauseMassUsage(oUnit, bPauseNotUnpause, iOptionalTeam, iPauseP
             if oUnit.GetWorkProgress then LOG(sFunctionRef..': Unit work progress='..oUnit:GetWorkProgress()) end
         end
 
-        if IsUnitValid(oUnit) and oUnit:GetFractionComplete() == 1 and oUnit.SetPaused and (not(oUnit[refbCampaignNeverPause]) or not(bPauseNotUnpause)) then
+        if IsUnitValid(oUnit) and not(oUnit.BeenDestroyed and oUnit:BeenDestroyed()) and not(IsDestroyed and IsDestroyed(oUnit)) and oUnit:GetFractionComplete() == 1 and oUnit.SetPaused and (not(oUnit[refbCampaignNeverPause]) or not(bPauseNotUnpause)) then
 
             --Want to pause unit, check for any special logic for pausing
             --Normal logic - just pause unit - exception if are dealing with a factory whose workcomplete is 100% and want to pause it
@@ -3185,7 +3382,7 @@ function PauseOrUnpauseMassUsage(oUnit, bPauseNotUnpause, iOptionalTeam, iPauseP
                 end
                 if M28Utilities.bLoudModActive or M28Utilities.bQuietModActive then
                     ForkThread(ForkedPauseUnit, oUnit, bPauseNotUnpause)
-                else
+                elseif oUnit and oUnit.SetPaused and not(oUnit.Dead) and not(oUnit.BeenDestroyed and oUnit:BeenDestroyed()) and not(IsDestroyed and IsDestroyed(oUnit)) then
                     oUnit:SetPaused(bPauseNotUnpause)
                 end
                 oUnit[refbPaused] = bPauseNotUnpause
@@ -3211,6 +3408,14 @@ function PauseOrUnpauseMassUsage(oUnit, bPauseNotUnpause, iOptionalTeam, iPauseP
     end
 end
 
+-- @intent Pause or unpause energy-consuming production (unless `bExcludeProduction` during unpause), mass-fab converters, jamming, shields, intel, and stealth independently on `oUnit`, reserving `iEnergyDemand` on pause and avoiding `refiPausedUnitCount` leaks on energy-only unpause.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param bPauseNotUnpause : Bool
+-- @param bExcludeProduction : Bool?
+-- @param iOptionalTeam : Int?
+-- @param iPausePriority : Int?
+-- @param iEnergyDemand : Scalar?
 function PauseOrUnpauseEnergyUsage(oUnit, bPauseNotUnpause, bExcludeProduction, iOptionalTeam, iPausePriority, iEnergyDemand)
     --iPausePriority - only needed if are pausing the unit
     if bDontConsiderCombinedArmy or oUnit.M28Active then
@@ -3224,7 +3429,7 @@ function PauseOrUnpauseEnergyUsage(oUnit, bPauseNotUnpause, bExcludeProduction, 
             if oUnit.GetFocusUnit and oUnit:GetFocusUnit() then LOG(sFunctionRef..': Focus unit='..oUnit:GetFocusUnit().UnitId..GetUnitLifetimeCount(oUnit:GetFocusUnit())) end
             if oUnit.GetWorkProgress then LOG(sFunctionRef..': Unit work progress='..oUnit:GetWorkProgress()..'; Unit fraction complete='..oUnit:GetFractionComplete()..'; Is arti template nil='..tostring(oUnit[import('/mods/M28AI/lua/AI/M28Building.lua').reftArtiTemplateRefs] == nil)) end
         end
-        if IsUnitValid(oUnit) and oUnit:GetFractionComplete() == 1 and oUnit.SetPaused and (not(oUnit[refbCampaignNeverPause]) or not(bPauseNotUnpause)) then
+        if IsUnitValid(oUnit) and not(oUnit.BeenDestroyed and oUnit:BeenDestroyed()) and not(IsDestroyed and IsDestroyed(oUnit)) and oUnit:GetFractionComplete() == 1 and oUnit.SetPaused and (not(oUnit[refbCampaignNeverPause]) or not(bPauseNotUnpause)) then
             if bPauseNotUnpause then
                 oUnit[refiEnergyUnpauseDemand] = math.max(oUnit[refiEnergyUnpauseDemand] or 0, iEnergyDemand or 0)
             else
@@ -3242,7 +3447,7 @@ function PauseOrUnpauseEnergyUsage(oUnit, bPauseNotUnpause, bExcludeProduction, 
                     end
                     if M28Utilities.bLoudModActive or M28Utilities.bQuietModActive then
                         ForkThread(ForkedPauseUnit, oUnit, bPauseNotUnpause)
-                    else
+                    elseif oUnit and oUnit.SetPaused and not(oUnit.Dead) and not(oUnit.BeenDestroyed and oUnit:BeenDestroyed()) and not(IsDestroyed and IsDestroyed(oUnit)) then
                         oUnit:SetPaused(bPauseNotUnpause)
                     end
                     oUnit[refbPaused] = bPauseNotUnpause
@@ -3281,7 +3486,8 @@ function PauseOrUnpauseEnergyUsage(oUnit, bPauseNotUnpause, bExcludeProduction, 
 
             --Want to pause/unpause unit, check for any special logic for pausing
             --local bWasUnitPaused = (oUnit[refbPaused] or false)
-            -- Restoring maintenance during a mass stall must retain ownership of paused construction.
+            -- Restoring maintenance during a mass stall must retain ownership of paused construction,
+            -- while energy-only units (not construction-paused) must be removed from the paused list to avoid leaking refiPausedUnitCount.
             local bStillPaused = bPauseNotUnpause or (bExcludeProduction and oUnit:IsPaused()) or false
             if oUnit.MyShield and oUnit.MyShield:GetMaxHealth() > 0 then
                 if IsUnitShieldEnabled(oUnit) == bPauseNotUnpause then
@@ -3289,16 +3495,22 @@ function PauseOrUnpauseEnergyUsage(oUnit, bPauseNotUnpause, bExcludeProduction, 
                     else EnableUnitShield(oUnit) end
                     oUnit[refbPaused] = bStillPaused
                 end
-            elseif oBP.Intel.ReactivateTime and (oBP.Intel.SonarRadius or oBP.Intel.RadarRadius) then
+            end
+            if oBP.Intel and oBP.Intel.ReactivateTime and (oBP.Intel.SonarRadius or oBP.Intel.RadarRadius) then
                 if bPauseNotUnpause then DisableUnitIntel(oUnit)
                 else EnableUnitIntel(oUnit)
                 end
                 oUnit[refbPaused] = bStillPaused
-            elseif oBP.Intel.Cloak or oBP.Intel.RadarStealth or oBP.Intel.RadarStealthFieldRadius then
+            end
+            if oBP.Intel and (oBP.Intel.Cloak or oBP.Intel.RadarStealth or oBP.Intel.RadarStealthFieldRadius) then
                 if bPauseNotUnpause then DisableUnitStealth(oUnit)
                 else EnableUnitStealth(oUnit)
                 end
                 oUnit[refbPaused] = bStillPaused
+            end
+            if not(bPauseNotUnpause) and bExcludeProduction and not(bStillPaused) and oUnit[refiPausedPriority] then
+                oUnit[refbPaused] = false
+                AddOrRemoveUnitFromListOfPausedUnits(oUnit, false, iOptionalTeam, iPausePriority)
             end
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': end of code oUnit[refbPaused]='..tostring(oUnit[refbPaused] or false)..'; oUnit[refiPausedPriority]='..(oUnit[refiPausedPriority] or 'nil')) end
 
@@ -3309,18 +3521,26 @@ function PauseOrUnpauseEnergyUsage(oUnit, bPauseNotUnpause, bExcludeProduction, 
 end
 
 --WARNING - careful using below function - added it in place of a manual :SetPaused usage that came across, but expect it will cause issues if used more generally
+-- @intent Directly toggle `oUnit[refbPaused]` and `:SetPaused` (forked in LOUD/QUIET) with inline Moho 2-phase `BeenDestroyed()`/`IsDestroyed()` CTD guard without modifying team paused-unit priority tables.
+-- @verify L2
+-- @param oUnit : Unit?
+-- @param bPauseNotUnpause : Bool
 function PauseOrUnpauseUnitWithoutTracking(oUnit, bPauseNotUnpause)
     --WARNING - see above
-    if bDontConsiderCombinedArmy or oUnit.M28Active then
+    if oUnit and not(oUnit.Dead) and not(oUnit.BeenDestroyed and oUnit:BeenDestroyed()) and not(IsDestroyed and IsDestroyed(oUnit)) and (bDontConsiderCombinedArmy or oUnit.M28Active) then
         oUnit[refbPaused] = bPauseNotUnpause
         if M28Utilities.bLoudModActive or M28Utilities.bQuietModActive then
             ForkThread(ForkedPauseUnit, oUnit, bPauseNotUnpause)
-        else
+        elseif oUnit.SetPaused then
             oUnit:SetPaused(bPauseNotUnpause)
         end
     end
 end
 
+-- @intent Toggle silo auto-build mode via `oUnit:SetAutoMode(bAutoBuild)` when allowed by Combined Armies ownership.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param bAutoBuild : Bool
 function SetUnitMissileAutoBuildStatus(oUnit, bAutoBuild)
     if (bDontConsiderCombinedArmy or oUnit.M28Active) and oUnit.SetAutoMode then
         oUnit:SetAutoMode(bAutoBuild)
@@ -3335,12 +3555,18 @@ local tFactionIdByName = {
     Nomads = refFactionNomads,
 }
 
+-- @intent Map `oBlueprint.General.FactionName` to numeric faction ID (`1..5`), or `refFactionUnrecognised` (6) if unknown.
+-- @verify L2
+-- @param oBlueprint : Table
 function GetFactionFromBP(oBlueprint)
     --Returns faction number for oBlueprint
     --1: UEF, 2: Aeon, 3: Cybran, 4: Seraphim, 5: Nomads, 6 = not recognised
     return tFactionIdByName[oBlueprint.General.FactionName] or refFactionUnrecognised
 end
 
+-- @intent Map blueprint ID `sBlueprint` via faction entity categories to integer faction ID `1..4` or `refFactionUnrecognised` (6).
+-- @verify L2
+-- @param sBlueprint : String
 function GetFactionNumberFromBlueprint(sBlueprint)
     if EntityCategoryContains(categories.UEF, sBlueprint) then return refFactionUEF
     elseif EntityCategoryContains(categories.AEON, sBlueprint) then return refFactionAeon
@@ -3350,11 +3576,17 @@ function GetFactionNumberFromBlueprint(sBlueprint)
     end
 end
 
+-- @intent Return numeric faction ID (`1..6`) for live unit `oUnit` via `GetFactionFromBP(oUnit:GetBlueprint())`.
+-- @verify L2
+-- @param oUnit : Unit
 function GetUnitFaction(oUnit)
     ----1: UEF, 2: Aeon, 3: Cybran, 4: Seraphim, 5: Nomads, 6 = not recognised
     return GetFactionFromBP(oUnit:GetBlueprint())
 end
 
+-- @intent Classify factory `oUnit` and return `(refiFactoryType*, category)` for Land, Air, Naval, or Other.
+-- @verify L2
+-- @param oUnit : Unit
 function GetFactoryType(oUnit)
     local M28Factory = import('/mods/M28AI/lua/AI/M28Factory.lua') --Putting this at the top crashes the game
 
@@ -3368,6 +3600,9 @@ function GetFactoryType(oUnit)
     end
 end
 
+-- @intent Return compass facing angle in degrees (0/360=N, 90=W, 180=S, 270=E) from weapon aim manipulator heading for DF/IF structures or `180 - GetHeading() * 180 / pi` for mobile units.
+-- @verify L2
+-- @param oUnit : Unit
 function GetUnitFacingAngle(oUnit)
     --0/360 = north, 90 = west, 180 = south, 270 = east
 
@@ -3391,6 +3626,9 @@ function GetUnitFacingAngle(oUnit)
 
 end
 
+-- @intent Return true iff `oUnit`'s top (or half-height for `SUBMERSIBLE`) is below water surface according to `M28Map.IsUnderwater`; returns false if position/blueprint methods are unavailable.
+-- @verify L2
+-- @param oUnit : Unit
 function IsUnitUnderwater(oUnit)
     if oUnit.GetPosition and oUnit.GetBlueprint then
         if EntityCategoryContains(categories.SUBMERSIBLE, oUnit.UnitId) then
@@ -3417,6 +3655,9 @@ local tiClampsByType = {
     ['xea0306'] = { [refClampSmall] = 4, [refClampMedium] = 0, [refClampLarge] = 6, [refClampExperimental] = 0, [refClampStinger] = 0 }, --UEF T3
 }
 
+-- @intent Return a freshly allocated shallow copy of transport clamp capacities (`Small`/`Medium`/`Large`/`Experimental`/`Stinger`) for `oTransport` so callers can decrement slots safely in place.
+-- @verify L2
+-- @param oTransport : Unit
 function GetClampsByType(oTransport)
     local tiUnitClampsByType = tiClampsByType[oTransport.UnitId]
     if not(tiUnitClampsByType) then
@@ -3435,6 +3676,9 @@ function GetClampsByType(oTransport)
 end
 
 
+-- @intent Return the maximum `ShieldRegenRate` across all currently installed enhancements on `oUnit` (0 if none).
+-- @verify L2
+-- @param oUnit : Unit
 function GetACUShieldRegenRate(oUnit)
     --Cycles through every possible enhancement, sees if the unit has it, and if so what its shield regen rate is, and returns the max value
     local iRegenRate = 0
@@ -3451,13 +3695,16 @@ function GetACUShieldRegenRate(oUnit)
     return iRegenRate
 end
 
+-- @intent Return total HP/s regeneration of `oUnit` summing blueprint base `Defense.RegenRate`, veterancy `Buffs.Regen['Level'..iVetLevel]`, and installed enhancement `NewRegenRate` values.
+-- @verify L2
+-- @param oUnit : Unit
 function GetUnitHealthRegenRate(oUnit)
     --Cycles through every ACU enhancement and factors it into its health regen, along with veterancy
     local oBP = oUnit:GetBlueprint()
     local iRegenRate = (oBP.Defense.RegenRate or 0)
 
     --Adjust for veterancy (direct key lookup avoids non-deterministic Lua hash order):
-    local iVetLevel = (oUnit.VetLevel or oUnit.Sync.VeteranLevel or 0)
+    local iVetLevel = (oUnit.VetLevel or (oUnit.Sync and oUnit.Sync.VeteranLevel) or 0)
     if iVetLevel > 0 and oBP.Buffs and oBP.Buffs.Regen then
         local iRegenMod = oBP.Buffs.Regen['Level'..iVetLevel]
         if iRegenMod then
@@ -3478,6 +3725,11 @@ function GetUnitHealthRegenRate(oUnit)
 
 end
 
+-- @intent Apply target priority list `tPriorityTable` to all eligible weapons of valid M28-active `oUnit` (skipping air-only weapons when `bCheckIfCanAttackGround` is true).
+-- @verify L2
+-- @param oUnit : Unit
+-- @param tPriorityTable : Table
+-- @param bCheckIfCanAttackGround : Bool?
 function SetUnitWeaponTargetPriorities(oUnit, tPriorityTable, bCheckIfCanAttackGround)
     if (bDontConsiderCombinedArmy or oUnit.M28Active) and IsUnitValid(oUnit) then
         if EntityCategoryContains(refCategoryMAA, oUnit) then M28Utilities.ErrorHandler('Changing weapon priority for MAA') end
@@ -3490,6 +3742,9 @@ function SetUnitWeaponTargetPriorities(oUnit, tPriorityTable, bCheckIfCanAttackG
     end
 end
 
+-- @intent Inspect non-death weapons on launcher `oUnit` and return `(iAOE, iStrikeDamage, iMinRange, iMaxRange, iSalvoSize, iSalvoIndividualDelay)` for the largest-AOE or nuke weapon.
+-- @verify L2
+-- @param oUnit : Unit
 function GetLauncherAOEStrikeDamageMinAndMaxRange(oUnit)
     local oBP = oUnit:GetBlueprint()
     local iAOE = 0
@@ -3521,15 +3776,19 @@ function GetLauncherAOEStrikeDamageMinAndMaxRange(oUnit)
     return iAOE, iStrikeDamage, iMinRange, iMaxRange, iSalvoSize, iSalvoIndividualDelay
 end
 
-function GetSniperStrikeDamage(oUnit)
+-- @intent Return direct-fire shot damage for sniper unit `oUnit` (preferring `'SniperGun'` when Seraphim long-range mode is active), defaulting to 100 if no direct-fire weapon matches.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param bReferenceIsATableWithUnitId : Bool?
+function GetSniperStrikeDamage(oUnit, bReferenceIsATableWithUnitId)
     local iStrikeDamage
-    local oBP = oUnit:GetBlueprint()
+    local oBP = (not(bReferenceIsATableWithUnitId) and oUnit.GetBlueprint) and oUnit:GetBlueprint() or __blueprints[oUnit.UnitId]
     local sWeaponTypeRequired
-    if EntityCategoryContains(refCategorySniperBot * categories.SERAPHIM, oUnit.UnitId) then
+    if oBP and oBP.Weapon and EntityCategoryContains(refCategorySniperBot * categories.SERAPHIM, oUnit.UnitId) then
         if oUnit[refbSniperRifleEnabled] and table.getn(oBP.Weapon) > 1 then sWeaponTypeRequired = 'SniperGun' end
     end
 
-    if oBP.Weapon then
+    if oBP and oBP.Weapon then
         for iWeapon, tWeapon in oBP.Weapon do
             if tWeapon.WeaponCategory == 'Direct Fire' then
                 if not(sWeaponTypeRequired) or tWeapon.Label == sWeaponTypeRequired then
@@ -3544,6 +3803,9 @@ function GetSniperStrikeDamage(oUnit)
     return iStrikeDamage
 end
 
+-- @intent Fork-safe helper enabling the Seraphim sniperbot `'SniperGun'` mode via script bit 1 and setting `oUnit[refbSniperRifleEnabled] = true`.
+-- @verify L2
+-- @param oUnit : Unit
 function EnableLongRangeSniper(oUnit)
     --CALL VIA FORK THREAD as workaround for Nomads error
     --If unit has a sniper weapon, then toggle it
@@ -3571,6 +3833,9 @@ end
 
 
 
+-- @intent Return combined tactical and strategic missile ammo counts currently loaded on `oUnit` (0 if neither silo method exists).
+-- @verify L2
+-- @param oUnit : Unit
 function GetMissileCount(oUnit)
     local iMissiles = 0 --NOTE: If this is called at the moment a missile is loaded, then this should be set to 1; only use this function for general checks
     if oUnit.GetTacticalSiloAmmoCount then iMissiles = iMissiles + oUnit:GetTacticalSiloAmmoCount() end
@@ -3578,6 +3843,12 @@ function GetMissileCount(oUnit)
     return iMissiles
 end
 
+-- @intent Apply a stacking temporary `VisionRadius` buff adding `iVision` to `oUnit` for `iOptionalTempDuration` (default 3) seconds.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param iVision : Scalar
+-- @param iOptionalTempDuration : Scalar?
+-- @requires iVision >= 0
 function GiveUnitTemporaryVision(oUnit, iVision, iOptionalTempDuration)
     local Buff = import('/lua/sim/Buff.lua')
     if not(iOptionalTempDuration) then iOptionalTempDuration = 3 end
@@ -3601,10 +3872,15 @@ function GiveUnitTemporaryVision(oUnit, iVision, iOptionalTempDuration)
     Buff.ApplyBuff(oUnit, sBuffRef)
 end
 
+-- @intent Clear orders, issue `IssueDive`, and start a 3s micro lock on `oUnit` unless an active non-expired special micro lock (`ShouldAutoExpireMicro`) prevents override.
+-- @verify L2
+-- @param oUnit : Unit
 function ToggleUnitDiveOrSurfaceStatus(oUnit)
     --Assumes have already checked that the unit is or isnt underwater
     if bDontConsiderCombinedArmy or oUnit.M28Active then
-        if not(oUnit[refbSpecialMicroActive]) or GetGameTimeSeconds() > (oUnit[refiGameTimeToResetMicroActive] or 0) then
+        local bCanOverrideMicro = not(oUnit[refbSpecialMicroActive])
+            or M28MicroSentinelGuards.ShouldAutoExpireMicro(oUnit[refiGameTimeToResetMicroActive], GetGameTimeSeconds())
+        if bCanOverrideMicro then
             local M28Orders = import('/mods/M28AI/lua/AI/M28Orders.lua')
             M28Orders.IssueTrackedClearCommands(oUnit)
             IssueDive({oUnit})
@@ -3614,19 +3890,28 @@ function ToggleUnitDiveOrSurfaceStatus(oUnit)
     end
 end
 
+-- @intent After 1 tick, re-apply per-brain `CheatIncome<idx>` and `CheatBuildRate<idx>` buffs via `Buff.lua` using per-brain multipliers so adjacency composes multiplicatively without double-multiplying, patching RAS enhancement income only if unmultiplied (P7-A1), then refresh gross economy.
+-- @verify L2
+-- @param oUnit : Unit
 function FixUnitResourceCheatModifiers(oUnit)
     local sFunctionRef = 'FixUnitResourceCheatModifiers'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelUnitInfo, sFunctionRef)
 
-    --As of May 2023, AIx resource multipliers dont apply to upgrades such as for RAS SACUs.  The below attempts to fix this.
+    --As of May 2023, AIx resource multipliers dont apply to upgrades such as for RAS SACUs. The below applies per-brain cheat buffs while preserving building adjacency (P7-A1).
     WaitTicks(1)
     if IsUnitValid(oUnit) and oUnit:GetAIBrain().CheatEnabled then
         local FAFBuffs = import('/lua/sim/Buff.lua')
-        --local iBuildModifier = tonumber(ScenarioInfo.Options.BuildMult or 1.5)
-        local iResourceModifier = tonumber(ScenarioInfo.Options.CheatMult or 1.5)
-        local iBuildModifier = tonumber(ScenarioInfo.Options.BuildMult or 1.5)
+        local M28Economy = import('/mods/M28AI/lua/AI/M28Economy.lua')
+        local aiBrain = oUnit:GetAIBrain()
+        local iBrainCheatVal = tonumber(aiBrain.CheatValue)
+        local iResourceModifier = tonumber(aiBrain[M28Economy.refiBrainResourceMultiplier])
+            or ((iBrainCheatVal and iBrainCheatVal > 0) and iBrainCheatVal)
+            or tonumber(ScenarioInfo.Options.CheatMult) or 1.5
+        local iBuildModifier = tonumber(aiBrain[M28Economy.refiBrainBuildRateMultiplier])
+            or ((iBrainCheatVal and iBrainCheatVal > 0) and iBrainCheatVal)
+            or tonumber(ScenarioInfo.Options.BuildMult) or iResourceModifier
         local oBP = oUnit:GetBlueprint()
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering applying resource modifier to unit '..oUnit.UnitId..GetUnitLifetimeCount(oUnit)..' owned by '..oUnit:GetAIBrain().Nickname..', iResourceModifier='..iResourceModifier..'; iBuildModifier='..iBuildModifier..'; oBP.Economy.BuildRate='..oBP.Economy.BuildRate) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering applying resource modifier to unit '..oUnit.UnitId..GetUnitLifetimeCount(oUnit)..' owned by '..aiBrain.Nickname..', iResourceModifier='..iResourceModifier..'; iBuildModifier='..iBuildModifier..'; oBP.Economy.BuildRate='..(oBP.Economy.BuildRate or 'nil')) end
         if iResourceModifier > 0 then
             local iBaseMassPerSec = (oBP.Economy.ProductionPerSecondMass or 0)
             local iBaseEnergyPerSec = (oBP.Economy.ProductionPerSecondEnergy or 0)
@@ -3636,73 +3921,80 @@ function FixUnitResourceCheatModifiers(oUnit)
             local tPossibleUpgrades = oBP.Enhancements
             if M28Utilities.IsTableEmpty(tPossibleUpgrades) == false and oUnit.HasEnhancement then
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': tPossibleUpgrades size='..table.getn(tPossibleUpgrades)) end
-                if tPossibleUpgrades then
-                    for sCurUpgrade, tUpgrade in tPossibleUpgrades do
-                        if oUnit:HasEnhancement(sCurUpgrade) then
-                            iUpgradeMassPerSec = iUpgradeMassPerSec + (tUpgrade.ProductionPerSecondMass or 0)
-                            iUpgradeEnergyPerSec = iUpgradeEnergyPerSec + (tUpgrade.ProductionPerSecondEnergy or 0)
-                        end
+                for sCurUpgrade, tUpgrade in tPossibleUpgrades do
+                    if oUnit:HasEnhancement(sCurUpgrade) then
+                        iUpgradeMassPerSec = iUpgradeMassPerSec + (tUpgrade.ProductionPerSecondMass or 0)
+                        iUpgradeEnergyPerSec = iUpgradeEnergyPerSec + (tUpgrade.ProductionPerSecondEnergy or 0)
                     end
                 end
             end
             if iUpgradeMassPerSec > 0 or iUpgradeEnergyPerSec > 0 or iBaseMassPerSec > 0 or iBaseEnergyPerSec > 0 then
-                --Buffs['CheatBuildRate'].Affects.BuildRate.Mult = iBuildModifier
-                local iIndex = oUnit:GetAIBrain():GetArmyIndex()
-                if not(Buffs['CheatIncome'..iIndex]) then
+                local iIndex = aiBrain:GetArmyIndex()
+                local sIncomeBuff = 'CheatIncome'..iIndex
+                if not(Buffs[sIncomeBuff]) then
                     local M28Overseer = import('/mods/M28AI/lua/AI/M28Overseer.lua')
-                    M28Overseer.SetBuildAndResourceCheatModifiers(oUnit:GetAIBrain(), iBuildModifier, iResourceModifier, true, nil, true, false)
+                    M28Overseer.SetBuildAndResourceCheatModifiers(aiBrain, iBuildModifier, iResourceModifier, true, nil, true, false)
                 end
-                --Buffs['CheatIncome'..iIndex].Affects.EnergyProduction.Mult = iResourceModifier
-                --Buffs['CheatIncome'..iIndex].Affects.MassProduction.Mult = iResourceModifier
-                --Check if have a buff
                 if bDebugMessages == true then
-                    LOG(sFunctionRef..': unit.Buffs.BuffTable='..reprs(oUnit.Buffs.BuffTable)..'; Buffs[\'CheatIncome\'..iIndex].Affects.EnergyProduction.Mult='..(Buffs['CheatIncome'..iIndex].Affects.EnergyProduction.Mult or 'nil'))
+                    LOG(sFunctionRef..': unit.Buffs.BuffTable='..reprs(oUnit.Buffs and oUnit.Buffs.BuffTable)..'; Buffs['..sIncomeBuff..'].Affects.EnergyProduction.Mult='..((Buffs[sIncomeBuff] and Buffs[sIncomeBuff].Affects and Buffs[sIncomeBuff].Affects.EnergyProduction and Buffs[sIncomeBuff].Affects.EnergyProduction.Mult) or 'nil'))
                 end
-                if M28Utilities.IsTableEmpty(oUnit.Buffs.BuffTable) == false then
+                if oUnit.Buffs and M28Utilities.IsTableEmpty(oUnit.Buffs.BuffTable) == false then
                     for sBuffType, tBuffInfo in oUnit.Buffs.BuffTable do
                         for sBuffRef, tBuffValues in tBuffInfo do
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering sBuffType='..sBuffType..'; sBuffRef='..sBuffRef..'; tBuffValues='..repru(tBuffValues)) end
-                            if sBuffRef == 'CheatIncome' or sBuffRef == 'CheatIncome'..iIndex then
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Revoving buff '..sBuffRef) end
+                            if sBuffRef == 'CheatIncome' or sBuffRef == sIncomeBuff then
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Removing buff '..sBuffRef) end
                                 FAFBuffs.RemoveBuff(oUnit, sBuffRef, true)
                             end
                         end
                     end
                 end
-                --FAFBuffs.RemoveBuff(oUnit, 'CheatIncome'..iIndex, true)
-                FAFBuffs.ApplyBuff(oUnit, 'CheatIncome'..iIndex)
-                --FAFBuffs.RemoveBuff(oUnit, 'CheatBuildRate'..iIndex, true)
-                oUnit:SetProductionPerSecondMass((iBaseMassPerSec + iUpgradeMassPerSec) * iResourceModifier)
-                oUnit:SetProductionPerSecondEnergy((iBaseEnergyPerSec + iUpgradeEnergyPerSec) * iResourceModifier)
-                --FAFBuffs.RemoveBuff(oUnit, 'CheatBuildRate', true)
-                --FAFBuffs.ApplyBuff(oUnit, 'CheatBuildRate')
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished setting build and resource cheat modifiers for unit '..oUnit.UnitId..GetUnitLifetimeCount(oUnit)..', iBaseMassPerSec='..iBaseMassPerSec..'; iUpgradeMassPerSec='..iUpgradeMassPerSec..'; iResourceModifier='..iResourceModifier..'; Brain='..oUnit:GetAIBrain().Nickname..'; Buffs[CheatIncome].Affects.MassProduction.Mult='..(Buffs['CheatIncome'..iIndex].Affects.MassProduction.Mult or 'nil')) end
+                -- P7-A1: Apply CheatIncome buff via Buff.lua so adjacency bonuses compose multiplicatively without clobbering or double-multiplying.
+                FAFBuffs.ApplyBuff(oUnit, sIncomeBuff)
+                -- Only patch enhancement-added RAS production (ACUs/SACUs have no building adjacency) if Buff.lua did not multiply enhancement income.
+                if iUpgradeMassPerSec > 0 then
+                    local iExpectedMass = (iBaseMassPerSec + iUpgradeMassPerSec) * iResourceModifier
+                    local iCurMass = oUnit.GetProductionPerSecondMass and oUnit:GetProductionPerSecondMass() or 0
+                    if iCurMass < iExpectedMass * 0.99 then
+                        oUnit:SetProductionPerSecondMass(iExpectedMass)
+                    end
+                end
+                if iUpgradeEnergyPerSec > 0 then
+                    local iExpectedEnergy = (iBaseEnergyPerSec + iUpgradeEnergyPerSec) * iResourceModifier
+                    local iCurEnergy = oUnit.GetProductionPerSecondEnergy and oUnit:GetProductionPerSecondEnergy() or 0
+                    if iCurEnergy < iExpectedEnergy * 0.99 then
+                        oUnit:SetProductionPerSecondEnergy(iExpectedEnergy)
+                    end
+                end
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished setting resource cheat modifiers for unit '..oUnit.UnitId..GetUnitLifetimeCount(oUnit)..', iBaseMassPerSec='..iBaseMassPerSec..'; iUpgradeMassPerSec='..iUpgradeMassPerSec..'; iResourceModifier='..iResourceModifier..'; Brain='..aiBrain.Nickname) end
             end
         end
         if iBuildModifier > 0 then
             if oBP.Economy.BuildRate then
-                local iIndex = oUnit:GetAIBrain():GetArmyIndex()
-                if not(Buffs['CheatBuildRate'..iIndex]) then
+                local iIndex = aiBrain:GetArmyIndex()
+                local sBuildBuff = 'CheatBuildRate'..iIndex
+                if not(Buffs[sBuildBuff]) then
                     local M28Overseer = import('/mods/M28AI/lua/AI/M28Overseer.lua')
-                    M28Overseer.SetBuildAndResourceCheatModifiers(oUnit:GetAIBrain(), iBuildModifier, iResourceModifier, true, nil, true, false)
+                    M28Overseer.SetBuildAndResourceCheatModifiers(aiBrain, iBuildModifier, iResourceModifier, true, nil, true, false)
                     if bDebugMessages == true then
-                        LOG(sFunctionRef..': unit.Buffs.BuffTable='..reprs(oUnit.Buffs.BuffTable)..'; Buffs[\'BuildRate\'..iIndex].Affects.BuildRate.Mult='..(Buffs['BuildRate'..iIndex].Affects.BuildRate.Mult or 'nil'))
+                        LOG(sFunctionRef..': unit.Buffs.BuffTable='..reprs(oUnit.Buffs and oUnit.Buffs.BuffTable)..'; Buffs['..sBuildBuff..'].Affects.BuildRate.Mult='..((Buffs[sBuildBuff] and Buffs[sBuildBuff].Affects and Buffs[sBuildBuff].Affects.BuildRate and Buffs[sBuildBuff].Affects.BuildRate.Mult) or 'nil'))
                     end
                 end
-                if M28Utilities.IsTableEmpty(oUnit.Buffs.BuffTable) == false then
+                if oUnit.Buffs and M28Utilities.IsTableEmpty(oUnit.Buffs.BuffTable) == false then
                     for sBuffType, tBuffInfo in oUnit.Buffs.BuffTable do
                         for sBuffRef, tBuffValues in tBuffInfo do
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering sBuffType='..sBuffType..'; sBuffRef='..sBuffRef..'; tBuffValues='..repru(tBuffValues)) end
-                            if sBuffRef == 'CheatBuildRate' or sBuffRef == 'CheatBuildRate'..iIndex then
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Revoving buff '..sBuffRef) end
+                            if sBuffRef == 'CheatBuildRate' or sBuffRef == sBuildBuff then
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Removing buff '..sBuffRef) end
                                 FAFBuffs.RemoveBuff(oUnit, sBuffRef, true)
                             end
                         end
                     end
                 end
-                if not(Buffs['BuildRate'..iIndex].Affects.BuildRate.Mult == nil) or iBuildModifier < 0.99 or iBuildModifier > 1.01 then
-                    FAFBuffs.ApplyBuff(oUnit, 'CheatBuildRate'..iIndex)
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Applied build rate buff of '..(Buffs['BuildRate'..iIndex].Affects.BuildRate.Mult or 'nil value')..' to the unit, iBuildModifier='..iBuildModifier..'; Is mult nil='..tostring(Buffs['BuildRate'..iIndex].Affects.BuildRate.Mult == nil)..'; <0.99='..tostring(iBuildModifier < 0.99)..'; >1.01='..tostring(iBuildModifier > 1.01)..'; iBuildModifier=1.0='..tostring(iBuildModifier == 1.0)) end
+                local iBuildBuffMult = Buffs[sBuildBuff] and Buffs[sBuildBuff].Affects and Buffs[sBuildBuff].Affects.BuildRate and Buffs[sBuildBuff].Affects.BuildRate.Mult
+                if iBuildBuffMult ~= nil or iBuildModifier < 0.99 or iBuildModifier > 1.01 then
+                    FAFBuffs.ApplyBuff(oUnit, sBuildBuff)
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Applied build rate buff of '..(iBuildBuffMult or 'nil value')..' to the unit, iBuildModifier='..iBuildModifier) end
                 elseif bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont have a build rate buff for this brain so wont apply a build rate buff at all')
                 end
             end
@@ -3716,6 +4008,11 @@ function FixUnitResourceCheatModifiers(oUnit)
     end
 end
 
+-- @intent Return true iff `aiBrain` currently sees `oUnit` (own unit, blip, or visual sight when `bRequireVisualNotJustBlipToReturnTrue` is set), using per-tick per-brain memo tables and safe teardown guards.
+-- @verify L2
+-- @param aiBrain : Brain?
+-- @param oUnit : Unit?
+-- @param bRequireVisualNotJustBlipToReturnTrue : Bool?
 function CanSeeUnit(aiBrain, oUnit, bRequireVisualNotJustBlipToReturnTrue)
     --returns true if aiBrain can see oUnit
     -- Visual-only queries require current sight, not a previously identified blip.
@@ -3755,6 +4052,9 @@ function CanSeeUnit(aiBrain, oUnit, bRequireVisualNotJustBlipToReturnTrue)
     return bResult
 end
 
+-- @intent Put `oUnit` on Hold Fire (`SetFireState(1)`), set `refbWeaponDisabled = true`, stamp `refiTimeLastDisabledWeapon`, and register it in `reftoUnitsWithDisabledWeapons`.
+-- @verify L2
+-- @param oUnit : Unit
 function DisableUnitWeapon(oUnit)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
 
@@ -3774,6 +4074,9 @@ function DisableUnitWeapon(oUnit)
     end
 end
 
+-- @intent Restore `oUnit` to Return Fire (`SetFireState(0)`), clear `refbWeaponDisabled`/`refiTimeLastDisabledWeapon`, and remove it from `reftoUnitsWithDisabledWeapons`.
+-- @verify L2
+-- @param oUnit : Unit
 function EnableUnitWeapon(oUnit)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         local iReturnFireState = 0
@@ -3796,6 +4099,9 @@ function EnableUnitWeapon(oUnit)
     end
 end
 
+-- @intent Return `(iWeaponDamage, iAOE, tWeapon)` for the first `FireOnDeath` or `'Death'` weapon on `oUnit`, or nil if none exists.
+-- @verify L2
+-- @param oUnit : Unit
 function GetDeathWeaponDamageAOEAndTable(oUnit)
     --Returns nothing (i.e. nil) if unit doesnt have a death weapon
     local oBP = oUnit:GetBlueprint()
@@ -3811,12 +4117,19 @@ function GetDeathWeaponDamageAOEAndTable(oUnit)
     end
 end
 
+-- @intent Trigger manual shield discharge on `oShield` via `/lua/sim/commands/discharge-shields.lua` when allowed by Combined Armies ownership.
+-- @verify L2
+-- @param oShield : Unit
 function DischargeShield(oShield)
     if bDontConsiderCombinedArmy or oShield.M28Active then
         import("/lua/sim/commands/discharge-shields.lua").DischargeShields({ oShield }, true)
     end
 end
 
+-- @intent Return cached `oUnit[refiUnitMassCost]` (populating via `RecordUnitRange` or blueprint `BuildCostMass` if missing), or 0 for invalid/dead units; always >= 0.
+-- @verify L2
+-- @param oUnit : Unit
+-- @ensures result >= 0
 function GetUnitMassCost(oUnit)
     if not(oUnit[refiUnitMassCost]) then
         if IsUnitValid(oUnit) then
@@ -3831,6 +4144,9 @@ function GetUnitMassCost(oUnit)
     return (oUnit[refiUnitMassCost] or 0)
 end
 
+-- @intent Return seconds remaining until `oUnit`'s bomb weapon is off cooldown (negative if already overdue), assuming 20s for experimental air or 10s otherwise when `refiTimeBetweenBombs` is unset.
+-- @verify L2
+-- @param oUnit : Unit
 function GetTimeUntilReadyToFireBomb(oUnit)
     --Returns the time since we are ready to fire, or a negative number if we have been ready to fire for a while
 
@@ -3847,17 +4163,18 @@ function GetTimeUntilReadyToFireBomb(oUnit)
     end
 end
 
+-- @intent Return approximate horizontal speed `(|vx| + |vz|) * 10` for `oUnit`; always >= 0.
+-- @verify L2
+-- @param oUnit : Unit
+-- @ensures result >= 0
 function GetUnitSpeed(oUnit)
     local iVelocityX, iVelocityY, iVelocityZ = oUnit:GetVelocity()
     return (math.abs(iVelocityX) + math.abs(iVelocityZ)) * 10 --approximate value - e.g. based on this a fatboy moving diagonally at full speed would cover roughly 2.5 vs a max speed of 1.75
 end
 
---LOUD will reference a different function to check if a unit is restricted; this is so we can just reference M28UnitInfo.IsUnitRestricted(unit, index)
-IsUnitRestricted = function(sUnitID, iArmyIndex)
-end
-
---if not(M28Utilities.bLoudModActive) and not(M28Utilities.bFAFActive) and not(M28Utilities.bSteamActive) then M28Utilities.
+--P7-A5: Keep global UnitRestricted(nil, sUnitID) without dead empty stub
 local oCachedGameModule
+-- @intent Lazily import and cache `/lua/game.lua` in `oCachedGameModule` and return the module table.
 local function GetGameModule()
     if not(oCachedGameModule) then
         oCachedGameModule = import('/lua/game.lua')
@@ -3865,10 +4182,49 @@ local function GetGameModule()
     return oCachedGameModule
 end
 
+-- @intent Delegate directly to `/lua/game.lua`'s `UnitRestricted(nil, sUnitID)` with no dead stub (P7-A5); returns boolean.
+-- @verify L2
+-- @param sUnitID : String
 IsUnitRestricted = function(sUnitID)
     return GetGameModule().UnitRestricted(nil, sUnitID)
 end
 
+--P12-A2: Unified verified QUIET BlackOps EX* ACU enhancement capability table & helper
+tQuietACUEnhancementCategories = {
+    Teleporter = { 'Teleporter', 'EXPersonalTeleporter' },
+    Shield = { 'Shield', 'ShieldHeavy', 'EXShieldBubble', 'EXActiveSkinShield', 'EXAdvancedSkinShield', 'EXTyphoonBubble', 'EXL1Lambda', 'EXL2Lambda' },
+    AdvancedShield = { 'ShieldHeavy', 'EXAdvancedSkinShield', 'EXTyphoonBubble', 'EXL2Lambda' },
+    Gun = { 'HeavyAntiMatterCannon', 'HeatSink', 'CrysalisBeam', 'RateOfFire', 'EXDisruptorrBooster', 'EXZephyrBooster', 'EXRipperBooster', 'EXChronotronBooster', 'EXAntiMatterCannon', 'EXGattlingEnergyCannon', 'EXBeamPhason', 'EXMasor', 'EXEMPArray', 'EXStormCannon', 'EXStormCannonII', 'EXStormCannonIII', 'EXRapidCannon', 'EXRapidCannonII', 'EXRapidCannonIII', 'EXMaelstromQuantum', 'EXMaelstromQuantumII', 'EXMaelstromQuantumIII' },
+    AdvancedGun = { 'EXAntiMatterCannon', 'EXGattlingEnergyCannon', 'EXBeamPhason', 'EXMasor', 'EXEMPArray', 'EXStormCannonII', 'EXStormCannonIII', 'EXRapidCannonII', 'EXRapidCannonIII', 'EXMaelstromQuantumII', 'EXMaelstromQuantumIII' },
+    Artillery = { 'EXArtilleryMiasma', 'EXArtilleryMiasmaII', 'EXArtilleryMiasmaIII', 'BlastAttack' },
+    Missile = { 'TacticalMissile', 'TacticalNukeMissile', 'Missile', 'EXTacticalMisslePack', 'EXTacticalNukeSubstitution', 'EXClusterMisslePack', 'EXClusterMissleII', 'EXClusterMissleIII' },
+    Engineering = { 'AdvancedEngineering', 'T3Engineering', 'EXImprovedEngineering', 'EXAdvancedEngineering', 'EXExperimentalEngineering', 'EXCombatEngineering', 'EXAssaultEngineering', 'EXApocalypticEngineering' },
+    Intel = { 'EnhancedSensors', 'EXIntelEnhancementT2', 'EXIntelEnhancementT3', 'EXPerimeterOptics' },
+    Stealth = { 'StealthGenerator', 'CloakingGenerator', 'EXStealthField', 'EXCloakingSubsystems' },
+    Cloak = { 'CloakingGenerator', 'EXCloakingSubsystems' },
+    Defense = { 'DamageStabilization', 'DamageStabilizationAdvanced', 'RegenAura', 'AdvancedRegenAura', 'EXArmorPlating', 'EXRegenPackage', 'EXAgilityPackage', 'EXDeviatorField' },
+    Satellite = { 'EXSatelliteSystem' },
+}
+
+-- @intent Check whether `oUnit` has any enhancement listed under `tQuietACUEnhancementCategories[sCategory]` (covering stock and BlackOps `EX*` ACU upgrades, P12-A2); returns boolean.
+-- @verify L2
+-- @param oUnit : Unit?
+-- @param sCategory : String?
+function HasQuietACUEnhancementCategory(oUnit, sCategory)
+    if not(oUnit and oUnit.HasEnhancement and sCategory) then return false end
+    local tNames = tQuietACUEnhancementCategories[sCategory]
+    if not(tNames) then return false end
+    for _, sName in tNames do
+        if oUnit:HasEnhancement(sName) then return true end
+    end
+    return false
+end
+
+-- @intent Optionally clear orders and activate cloaking/hiding on `oUnit` using FAF `HideUnit`, LOUD/QUIET `EnableUnitStealth`, or `InvisState`, optionally setting `refbUnitGivenCloakOrder`.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param bDontClearExistingOrders : Bool?
+-- @param bUpdateTracking : Bool?
 function CloakUnit(oUnit, bDontClearExistingOrders, bUpdateTracking)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         if not(bDontClearExistingOrders) then import('/mods/M28AI/lua/AI/M28Orders.lua').IssueTrackedClearCommands(oUnit) end
@@ -3886,6 +4242,9 @@ function CloakUnit(oUnit, bDontClearExistingOrders, bUpdateTracking)
     end
 end
 
+-- @intent Return false if `oUnit`'s primary bomb/direct-fire/anti-navy weapon has `MuzzleSalvoSize == 1`, true if it fires a multi-shot salvo, or nil if no matching weapon is found.
+-- @verify L2
+-- @param oUnit : Unit
 function DoesBomberFireSalvo(oUnit)
     local oBP = oUnit:GetBlueprint()
     for sWeaponRef, tWeapon in oBP.Weapon do
@@ -3898,6 +4257,11 @@ function DoesBomberFireSalvo(oUnit)
     end
 end
 
+-- @intent Return the maximum sensor/vision radius (>= 0) from `oUnit`'s blueprint `Intel` table, selecting sonar/water/omni (and optionally vision/radar) for water zones or vision/radar/omni for land.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param bWaterZone : Bool?
+-- @param bSonarAndVisionOnly : Bool?
 function GetUnitMaxIntelOrVisualRange(oUnit, bWaterZone, bSonarAndVisionOnly)
     local tIntel = oUnit:GetBlueprint().Intel
     if bWaterZone then
@@ -3912,14 +4276,18 @@ function GetUnitMaxIntelOrVisualRange(oUnit, bWaterZone, bSonarAndVisionOnly)
 end
 
 
+-- @intent Monotonically raise `iLandThreatJustConsiderHealthThreshold` (up to cap 900) and `iLandThreatIgnoreHealthThreshold` (up to cap 600) as `iConstructedCount` grows to simplify low-value unit threat math in late game.
+-- @verify L2
+-- @param iConstructedCount : Int
+-- @requires iConstructedCount >= 0
 function AdjustThreatThresholdsForConstructedExperimental(iConstructedCount)
     if iLandThreatJustConsiderHealthThreshold < 900 then --e.g. ilshie is 360, so this means T2 and below get simpler logic applied
         if iLandThreatJustConsiderHealthThreshold < 400 then
             iLandThreatJustConsiderHealthThreshold = 400
             iLandThreatIgnoreHealthThreshold = math.max(iLandThreatIgnoreHealthThreshold, 100)
         elseif iConstructedCount >= 3 then
-            iLandThreatJustConsiderHealthThreshold = 400 + (iConstructedCount - 2) * 500 / 8
-            iLandThreatIgnoreHealthThreshold = 100 + (iConstructedCount - 2) * 500 / 8
+            iLandThreatJustConsiderHealthThreshold = math.min(900, 400 + (iConstructedCount - 2) * 500 / 8)
+            iLandThreatIgnoreHealthThreshold = math.min(600, 100 + (iConstructedCount - 2) * 500 / 8)
         end
     end
 end

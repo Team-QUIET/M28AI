@@ -29,6 +29,7 @@ local resumedCalls = 0
 local anomalies = {}
 local waitFunctions = {}
 
+-- @intent Performs Kahan compensated summation of value into row[field] using row[correctionField] to preserve sub-millisecond wall-clock accuracy in 32-bit LuaPlus floats.
 local function Add(row,field,correctionField,value)
     -- FA numbers are floats. Preserve sub-millisecond contributions even when
     -- a startup pass accumulates many seconds of work in a single sim tick.
@@ -38,10 +39,12 @@ local function Add(row,field,correctionField,value)
     row[field]=total
 end
 
+-- @intent Computes Kahan-compensated elapsed active milliseconds for frame relative to thread state.
 local function Elapsed(state,frame)
     return (state.active_ms-frame.start_ms)-(state.active_error-frame.start_error)
 end
 
+-- @intent Resolves and caches M28AI profiling metadata ({row, internal, wait}) for a debug.getinfo record, creating an aggregate row only for non-M28Timing files under /m28ai/.
 local function RowFor(info)
     local fn = info and info.func
     local cached = fn and metadata[fn]
@@ -66,6 +69,7 @@ local function RowFor(info)
     return cached
 end
 
+-- @intent Attributes non-negative wall-clock milliseconds since lastClock to the previously active unsuspended thread frame's exclusive and active totals, tracking backward clock jumps.
 local function Charge(now)
     if lastClock then
         local delta = (now-lastClock)*1000
@@ -78,6 +82,7 @@ local function Charge(now)
     end
 end
 
+-- @intent Pushes a call frame onto a coroutine's shadow call stack, updating depth, current exclusive owner row, call/open counts, wait-suspension flag, and maximumDepth.
 local function Push(state, fn, meta, partial)
     local depth = state.depth+1
     local frame = state.frames[depth]
@@ -98,6 +103,7 @@ local function Push(state, fn, meta, partial)
     if depth > maximumDepth then maximumDepth=depth end
 end
 
+-- @intent Pops the top frame from a coroutine's shadow call stack, attributing inclusive time and max_ms for completed non-partial frames, clearing suspension on wait returns, and restoring parentOwner.
 local function Pop(state, completed)
     local frame=state.frames[state.depth]
     if frame.meta.row then
@@ -118,6 +124,7 @@ local function Pop(state, completed)
     state.depth=state.depth-1
 end
 
+-- @intent Native debug.sethook('cr') callback maintaining per-thread shadow stacks, reconstructing pre-existing callers, reconciling FA yield-resume calls, and tracking exclusive/inclusive timings plus anomalies.
 local function NativeHook(event)
     local entered=clock()
     Charge(entered)
@@ -155,41 +162,49 @@ local function NativeHook(event)
     local resumeCaller=state.resumeCaller
     state.resumeCaller=false
     if event=='call' then
-        -- Native FA returns from yield, then emits an extra call for the same
-        -- caller frame before executing its next instruction (not recursion).
-        local resumed=resumeCaller==info.func and state.depth>0 and state.frames[state.depth].fn==info.func
-        if resumed then resumedCalls=resumedCalls+1 end
-        if state.suspended then
-            -- Also tolerate a scheduler resume without a native wait return.
-            -- A real recursive call cannot originate from a suspended frame.
+        if info then
+            -- Native FA returns from yield, then emits an extra call for the same
+            -- caller frame before executing its next instruction (not recursion).
+            local resumed=resumeCaller==info.func and state.depth>0 and state.frames[state.depth].fn==info.func
+            if resumed then resumedCalls=resumedCalls+1 end
+            if not(resumed) and state.suspended then
+                -- Also tolerate a scheduler resume without a native wait return.
+                -- A real recursive call cannot originate from a suspended frame.
+                local found=state.depth
+                while found>0 and state.frames[found].fn~=info.func do found=found-1 end
+                if found>0 then
+                    while state.depth>found do Pop(state,false) end
+                    state.suspended=false
+                    resumed=true
+                    resumedCalls=resumedCalls+1
+                end
+            end
+            if not(resumed) then Push(state,info.func,RowFor(info),false) end
+        end
+    elseif event=='return' then
+        if info then
+            if newState then Push(state,info.func,RowFor(info),true) end
             local found=state.depth
             while found>0 and state.frames[found].fn~=info.func do found=found-1 end
-            if found>0 then
-                while state.depth>found do Pop(state,false) end
-                state.suspended=false
-                resumed=true
-                resumedCalls=resumedCalls+1
-            end
-        end
-        if not(resumed) then Push(state,info.func,RowFor(info),false) end
-    elseif event=='return' then
-        if newState then Push(state,info.func,RowFor(info),true) end
-        local found=state.depth
-        while found>0 and state.frames[found].fn~=info.func do found=found-1 end
-        if found==0 then
-            unmatchedReturns=unmatchedReturns+1
-            if table.getn(anomalies)<8 then
-                anomalies[table.getn(anomalies)+1]='unmatched-return|'..(info.source or '?')..':'..(info.linedefined or 0)..':'..(info.name or '?')
-            end
-        else
-            while state.depth>found do
+            if found==0 then
+                unmatchedReturns=unmatchedReturns+1
                 if table.getn(anomalies)<8 then
-                    local abandoned=getinfo(state.frames[state.depth].fn,'S') or {}
-                    anomalies[table.getn(anomalies)+1]='unwound-frame|'..(abandoned.source or '?')..':'..(abandoned.linedefined or 0)..'|returning='..(info.name or '?')
+                    anomalies[table.getn(anomalies)+1]='unmatched-return|'..(info.source or '?')..':'..(info.linedefined or 0)..':'..(info.name or '?')
                 end
-                Pop(state,false) abandonedFrames=abandonedFrames+1
+            else
+                while state.depth>found do
+                    if table.getn(anomalies)<8 then
+                        local abandoned=getinfo(state.frames[state.depth].fn,'S') or {}
+                        anomalies[table.getn(anomalies)+1]='unwound-frame|'..(abandoned.source or '?')..':'..(abandoned.linedefined or 0)..'|returning='..(info.name or '?')
+                    end
+                    Pop(state,false) abandonedFrames=abandonedFrames+1
+                end
+                Pop(state,true)
             end
-            Pop(state,true)
+        elseif state.depth>0 then
+            Pop(state,false) abandonedFrames=abandonedFrames+1
+        else
+            unmatchedReturns=unmatchedReturns+1
         end
     elseif event=='tail return' then
         if state.depth>0 then Pop(state,true) else unmatchedReturns=unmatchedReturns+1 end
@@ -203,10 +218,12 @@ local function NativeHook(event)
     lastClock=finished
 end
 
+-- @intent Returns true iff the native M28Timing debug hook profiler is currently running.
 function IsRunning()
     return running
 end
 
+-- @intent Resets all profiling tables/counters, detects yield/wait functions, installs NativeHook via debug.sethook('cr'), and returns true on success or false if thread identity is unavailable or another hook is active.
 function Start()
     if running then return true end
     if not(currentThread) then LOG('M28PROFILE|error|reason=no-thread-identity') return false end
@@ -242,6 +259,7 @@ function Start()
     return true
 end
 
+-- @intent Snapshots open frames and accumulated per-function timing rows into a fresh array while zeroing live row accumulators for the next reporting window.
 local function CaptureRows()
     for state in retainedStates do
         for index=1,state.depth do
@@ -269,6 +287,7 @@ local function CaptureRows()
     return result
 end
 
+-- @intent Suspends the debug hook, charges final elapsed time, deterministically sorts and logs M28PROFILE window/anomaly/function lines, and either tears down state (when stop is true) or resumes profiling; returns the sorted row list or false if not running.
 function Flush(stop)
     if not(running) then return false end
     sethook()
@@ -276,7 +295,7 @@ function Flush(stop)
     local finish=GetGameTimeSeconds()
     local wallMilliseconds=(clock()-windowWallStart)*1000
     local result=CaptureRows()
-    table.sort(result,function(a,b) return a.exclusive_ms>b.exclusive_ms end)
+    table.sort(result,function(a,b) return a.exclusive_ms>b.exclusive_ms or (a.exclusive_ms==b.exclusive_ms and a.key<b.key) end)
     local total=0
     for _,row in result do total=total+row.exclusive_ms end
     local events=eventMillions>0 and (eventMillions..string.format('%06d',eventCount)) or tostring(eventCount)

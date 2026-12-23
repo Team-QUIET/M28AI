@@ -11,27 +11,34 @@ local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
 
 NewAIBrain = Class(StandardBrain) {
 
+    -- @intent Chains StandardBrain.OnBeginSession and sets M28Overseer.bBeginSessionTriggered = true so M28AI knows the match session has begun.
     OnBeginSession = function(self)
         StandardBrain.OnBeginSession(self)
         import('/mods/M28AI/lua/AI/M28Overseer.lua').bBeginSessionTriggered = true
     end,
 
+    -- @intent Policy P1-A3: sets self.M28IsDefeated = true immediately before StandardBrain.OnDefeat and forks M28Events.OnPlayerDefeated once via _m28OnPlayerDefeatedFired.
     OnDefeat = function(self)
         -- Stop shared assignments before native defeat retires the brain.
         self.M28IsDefeated = true
         StandardBrain.OnDefeat(self)
-        ForkThread(M28Events.OnPlayerDefeated, self)
+        if not(self._m28OnPlayerDefeatedFired) then
+            self._m28OnPlayerDefeatedFired = true
+            ForkThread(M28Events.OnPlayerDefeated, self)
+        end
 
     end,
 
+    -- @intent Chains StandardBrain.OnCreateAI(self, planName), flags self.M28AI and M28Utilities.bM28AIInGame = true, and forks M28Events.OnCreateBrain for an M28 AI brain.
     OnCreateAI = function(self, planName)
-        StandardBrain.OnCreateAI(self)
+        StandardBrain.OnCreateAI(self, planName)
         --LOG('M28AI brain class OnCreateAI triggered, brain nickname='..self.Nickname)
         self.M28AI = true
         import('/mods/M28AI/lua/AI/M28Utilities.lua').bM28AIInGame = true
         ForkThread(M28Events.OnCreateBrain, self, planName, false)
     end,
 
+    -- @intent Chains StandardBrain.OnCreateHuman(self, planName) and forks M28Events.OnCreateBrain(..., true) for human brain registration.
     OnCreateHuman = function(self, planName) --This doenst actually trigger; instead need a hook of simInit.lua
         StandardBrain.OnCreateHuman(self, planName)
         ForkThread(M28Events.OnCreateBrain, self, planName, true)
