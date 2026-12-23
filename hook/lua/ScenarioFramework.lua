@@ -6,11 +6,13 @@
 
 
 local M28OldSetPlayableArea = SetPlayableArea
+-- @intent Non-destructively chains SetPlayableArea and forks ForkedPlayableAreaChange so M28AI updates its playable-rect map bounds after campaign/skirmish area changes.
 SetPlayableArea = function(rect, voFlag)
     M28OldSetPlayableArea(rect, voFlag)
     ForkThread(ForkedPlayableAreaChange, rect, voFlag)
 end
 
+-- @intent Waits until game time >= 3s for M28 initialization, then if M28AI is active dispatches M28Events.OnPlayableAreaChange(rect, voFlag) on a forked thread.
 function ForkedPlayableAreaChange(rect, voFlag)
     --If run too early M28 code wont have loaded
     if GetGameTimeSeconds() < 3 then
@@ -28,6 +30,7 @@ function ForkedPlayableAreaChange(rect, voFlag)
 end
 
 local M28OldCreatePlatoonDeathTrigger = CreatePlatoonDeathTrigger
+-- @intent Non-destructively chains CreatePlatoonDeathTrigger and notifies M28Events.DeathTriggerAdded for each unit in the platoon so campaign death triggers are tracked.
 CreatePlatoonDeathTrigger = function(callback, platoon)
     M28OldCreatePlatoonDeathTrigger(callback, platoon)
     local tUnits = platoon:GetPlatoonUnits()

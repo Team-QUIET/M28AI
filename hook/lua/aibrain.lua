@@ -10,18 +10,21 @@ local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
 --Superceded from the June 2023 changes by M28Brain.lua and index.lua
     --V24 - removed the below as couldn't get the new appraoch (which requires map to be generated later than OnCreateAI triggers) to work with this code still here
 
-M28AIBrainClass = AIBrain
+local M28AIBrainClass = AIBrain
 AIBrain = Class(M28AIBrainClass) {
 
+    -- @intent Policy P1-A3: marks M28/Steam brains M28IsDefeated = true immediately before chaining AIBrain.OnDefeat and dispatches M28Events.OnPlayerDefeated exactly once via _m28OnPlayerDefeatedFired deduplication.
     OnDefeat = function(self)
-        -- Only mark the lifecycle owned here; FAF M28 brains have their own override.
-        if M28Utilities.bSteamActive then self.M28IsDefeated = true end
+        -- Mark M28/Steam brains defeated immediately under QUIET/LOUD/Steam and guard against double-fire.
+        if self.M28AI or M28Utilities.bSteamActive then self.M28IsDefeated = true end
         M28AIBrainClass.OnDefeat(self)
-        if M28Utilities.bSteamActive then
+        if (self.M28AI or M28Utilities.bSteamActive) and not(self._m28OnPlayerDefeatedFired) then
+            self._m28OnPlayerDefeatedFired = true
             ForkThread(M28Events.OnPlayerDefeated, self)
         end
     end,
 
+    -- @intent Hooks AIBrain.OnCreateAI: under Steam attaches M28AI to non-civilian easy/medium AI brains (setting M28AI, M28Easy, bM28AIInGame and forking M28Events.OnCreateBrain), otherwise chains base OnCreateAI.
     OnCreateAI = function(self, planName)
         if M28Utilities.bSteamActive then
             local M28Conditions = import('/mods/M28AI/lua/AI/M28Conditions.lua')
@@ -57,6 +60,7 @@ AIBrain = Class(M28AIBrainClass) {
         import("/lua/sim/NavUtils.lua").Generate()
     end,--]]
 
+    -- @intent Chains AIBrain.OnCreateHuman and under Steam forks M28Events.OnCreateBrain(..., true) so human brains are registered for M28 tracking.
     OnCreateHuman = function(self, planName)
         M28AIBrainClass.OnCreateHuman(self, planName)
         if M28Utilities.bSteamActive then
@@ -65,6 +69,7 @@ AIBrain = Class(M28AIBrainClass) {
     end,
 
     --Redundancy - make sure base AI doesnt run for M28AI
+    -- @intent Suppresses base skirmish system initialization on M28AI brains while chaining AIBrain.InitializeSkirmishSystems for non-M28 brains.
     InitializeSkirmishSystems = function(self)
         if self.M28AI then
             --Do nothing
@@ -74,6 +79,7 @@ AIBrain = Class(M28AIBrainClass) {
             M28AIBrainClass.InitializeSkirmishSystems(self)
         end
     end,
+    -- @intent Suppresses base attack manager initialization on M28AI brains while chaining AIBrain.InitializeAttackManager for non-M28 brains.
     InitializeAttackManager = function(self, attackDataTable)
         if self.M28AI then
             --Do nothing
@@ -83,6 +89,7 @@ AIBrain = Class(M28AIBrainClass) {
             M28AIBrainClass.InitializeAttackManager(self, attackDataTable)
         end
     end,
+    -- @intent Suppresses base platoon build manager initialization on M28AI brains while chaining AIBrain.InitializePlatoonBuildManager for non-M28 brains.
     InitializePlatoonBuildManager = function(self)
         if self.M28AI then
             --Do nothing
@@ -92,6 +99,7 @@ AIBrain = Class(M28AIBrainClass) {
             M28AIBrainClass.InitializePlatoonBuildManager(self)
         end
     end,
+    -- @intent Suppresses base monitor initialization on M28AI brains while chaining AIBrain.BaseMonitorInitialization for non-M28 brains.
     BaseMonitorInitialization = function(self, spec)
         if self.M28AI then
             --Do nothing
@@ -101,6 +109,7 @@ AIBrain = Class(M28AIBrainClass) {
             M28AIBrainClass.BaseMonitorInitialization(self, spec)
         end
     end,
+    -- @intent Suppresses Sorian base monitor initialization on M28AI brains while chaining AIBrain.BaseMonitorInitializationSorian for non-M28 brains.
     BaseMonitorInitializationSorian = function(self, spec)
         if self.M28AI then
             --Do nothing

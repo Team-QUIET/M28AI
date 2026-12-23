@@ -3,10 +3,17 @@
 --- Created by maudlin27.
 --- DateTime: 02/12/2022 09:09
 ---
+local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
 
 local M28CalculateBallisticAcceleration = CalculateBallisticAcceleration
+-- @intent Fallback bomb-fired hook: gates on bM28AIInGame and deduplicates via _m28BombFiredDispatched against defaultweapons.lua before dispatching M28Events.DispatchOnBombFired and chaining base CalculateBallisticAcceleration.
 function CalculateBallisticAcceleration(weapon, projectile)
-    ForkThread(M28Events.OnBombFired, weapon, projectile)
+    -- DefaultProjectileWeapon.CalculateBallisticAcceleration already dispatches OnBombFired;
+    -- only emit here as a fallback if that hook didn't run on this projectile this tick.
+    if M28Utilities.bM28AIInGame and projectile and not(projectile._m28BombFiredDispatched) then
+        projectile._m28BombFiredDispatched = true
+        M28Events.DispatchOnBombFired(weapon, projectile)
+    end
     return M28CalculateBallisticAcceleration(weapon, projectile)
 end

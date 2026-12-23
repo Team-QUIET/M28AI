@@ -6,13 +6,16 @@
 --WARNING: CAREFUL with below hooks - caused spamming of error messages when T1 arti fired despite the event code being commented out
 local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
 
-M28DefaultProjectileWeapon = DefaultProjectileWeapon
+local M28DefaultProjectileWeapon = DefaultProjectileWeapon
 
 DefaultProjectileWeapon = Class(M28DefaultProjectileWeapon) {
+    -- @intent Marks projectile._m28BombFiredDispatched to prevent fallback double-fire, dispatches M28Events.DispatchOnBombFired, and chains base CalculateBallisticAcceleration.
     CalculateBallisticAcceleration = function(self, projectile)
+        if projectile then projectile._m28BombFiredDispatched = true end
         M28Events.DispatchOnBombFired(self, projectile)
         return M28DefaultProjectileWeapon.CalculateBallisticAcceleration(self, projectile)
     end,
+    -- @intent Dispatches M28Events.DispatchOnWeaponFired on muzzle projectile creation and chains base DefaultProjectileWeapon.CreateProjectileAtMuzzle.
     CreateProjectileAtMuzzle = function(self, muzzle)
         M28Events.DispatchOnWeaponFired(self)
         return M28DefaultProjectileWeapon.CreateProjectileAtMuzzle(self, muzzle)

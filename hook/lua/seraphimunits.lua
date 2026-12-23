@@ -4,23 +4,36 @@
 --- DateTime: 04/08/2024 09:55
 ---
 local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
+local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 --Needed for LOUD as for some reason callbacks dont trigger for Seraphim (e.g. when building a shield); although expected to be fixed in LOUD, want to leave in in case steam has the same issue
 local M28OldUnit = SConstructionUnit
 if M28OldUnit then
     SConstructionUnit = Class(M28OldUnit) {
+        -- @intent Policy P1-A4: fallback hook for Seraphim construction units; gates on bM28AIInGame, deduplicates per (tick, builder) on the built unit, forks M28Events.OnConstructionStarted, and chains base OnStartBuild if present.
         OnStartBuild = function(self, built, order, ...)
-            ForkThread(M28Events.OnConstructionStarted, self, built, order)
+            local iTick = (rawget(_G, 'GetGameTick') and GetGameTick()) or (rawget(_G, 'GetGameTimeSeconds') and GetGameTimeSeconds()) or 0
+            if M28Utilities.bM28AIInGame and built and not(built._m28StartBuildTick == iTick and built._m28StartBuilder == self) then
+                built._m28StartBuildTick = iTick
+                built._m28StartBuilder = self
+                ForkThread(M28Events.OnConstructionStarted, self, built, order)
+            end
             if M28OldUnit.OnStartBuild then return M28OldUnit.OnStartBuild(self, built, order, unpack(arg)) end
         end,
+        -- @intent Policy P1-A4: fallback hook for Seraphim construction units; gates on bM28AIInGame and completed non-dead target, deduplicates via _m28OnConstructedFired, forks M28Events.OnConstructed, and chains base OnStopBuild if present.
         OnStopBuild = function(self, unit)
-            if unit and not(unit.Dead) and unit.GetFractionComplete and unit:GetFractionComplete() == 1 then
+            if M28Utilities.bM28AIInGame and unit and not(unit.Dead) and unit.GetFractionComplete and unit:GetFractionComplete() == 1 and not(unit._m28OnConstructedFired) then
+                unit._m28OnConstructedFired = true
                 ForkThread(M28Events.OnConstructed, self, unit)
             end
             if M28OldUnit.OnStopBuild then return M28OldUnit.OnStopBuild(self, unit) end
         end,
+        -- @intent Policy P1-A4: chains base SConstructionUnit.OnCreate if present, then dispatches M28Events.DispatchOnCreate once via _m28OnCreateDispatched when bM28AIInGame is set.
         OnCreate = function(self)
-            M28OldUnit.OnCreate(self)
-            if M28OldUnit.OnCreate then M28Events.DispatchOnCreate(self) end
+            if M28OldUnit.OnCreate then M28OldUnit.OnCreate(self) end
+            if M28Utilities.bM28AIInGame and not(self._m28OnCreateDispatched) then
+                self._m28OnCreateDispatched = true
+                M28Events.DispatchOnCreate(self)
+            end
         end,
 
     }

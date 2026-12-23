@@ -12,6 +12,7 @@ function CreateWreckage(bp, position, orientation, mass, energy, time, deathHitB
 end--]]
 
 
+-- @intent Safely reads a global variable from _G inside pcall, returning its value or nil when unavailable.
 local function safeGetGlobal(varName)
     local success, value = pcall(function() return _G[varName] end)
     if success then
@@ -24,17 +25,22 @@ end
 local M28CreateWreckage = safeGetGlobal('CreateWreckage') or function() end
 
 if safeGetGlobal('CreateWreckage') then
+    -- @intent Policy P1-A5: FAF/function-based wreckage creation hook; skips zero-reclaim wrecks, dispatches M28Events.DispatchOnCreateWreck, and chains M28CreateWreckage.
     function CreateWreckage(bp, position, orientation, mass, energy, time, deathHitBox)
-        M28Events.DispatchOnCreateWreck(position, mass, energy)
+        if (mass or 0) > 0 or (energy or 0) > 0 then
+            M28Events.DispatchOnCreateWreck(position, mass, energy)
+        end
         return M28CreateWreckage(bp, position, orientation, mass, energy, time, deathHitBox)
     end
 else
     local M28Wreckage = Wreckage
     Wreckage = Class(M28Wreckage) {
+        IsWreckage = true,
+        -- @intent Policy P1-A5: QUIET/LOUD class-based Wreckage.OnCreate hook; chains base OnCreate and dispatches M28Events.DispatchOnCreateWreck for wrecks with positive mass or energy reclaim.
         OnCreate = function(self)
             --LOG('M28OnCreate triggering from unit.lua')
             M28Wreckage.OnCreate(self)
-            if self.CachePosition and (self.MaxMassReclaim or self.MaxEnergyReclaim) then
+            if self.CachePosition and ((self.MaxMassReclaim or 0) > 0 or (self.MaxEnergyReclaim or 0) > 0) then
                 M28Events.DispatchOnCreateWreck(self.CachePosition, self.MaxMassReclaim, self.MaxEnergyReclaim, self)
             end
         end,

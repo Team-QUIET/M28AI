@@ -8,10 +8,12 @@ local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
 do --Per Balthazaar - encasing the code in do .... end means that you dont have to worry about using unique variables
     local M28OldShield = Shield
     Shield = Class(M28OldShield) {
+        -- @intent Chains Shield.OnDamage and notifies M28Events.DispatchOnShieldBubbleDamaged so M28AI tracks shield-bubble damage and instigators.
         OnDamage = function(self, instigator, amount, vector, dmgType)
             M28OldShield.OnDamage(self, instigator, amount, vector, dmgType)
             M28Events.DispatchOnShieldBubbleDamaged(self, instigator)
         end,
+        -- @intent Delegates to base Shield.IsUp when defined (e.g., FAF), otherwise falls back to (self:IsOn() and self.Enabled) for QUIET/LOUD shield compatibility.
         IsUp = function(self)
             if M28OldShield.IsUp then return M28OldShield.IsUp(self)
             else

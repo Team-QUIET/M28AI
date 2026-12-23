@@ -6,6 +6,7 @@
 local M28Config = import('/mods/M28AI/lua/M28Config.lua')
 
 local M28OnFirstUpdate = OnFirstUpdate
+-- @intent Chains UI OnFirstUpdate and, when M28Config.M28RunVeryFast is true, sets WLD_GameSpeed 15 and raises pathing budgets after 3 seconds.
 function OnFirstUpdate()
     M28OnFirstUpdate()
     if M28Config.M28RunVeryFast == true then

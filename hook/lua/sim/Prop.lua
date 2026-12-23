@@ -3,14 +3,14 @@
 --- Created by maudlin27.
 --- DateTime: 02/12/2022 09:12
 ---
-local Entity = import('/lua/sim/Entity.lua').Entity
 local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
 
 local M28OldProp = Prop
 Prop = Class(M28OldProp) {
+    -- @intent Policy P1-A5: chains Prop.OnCreate, skips wreckages (handled by wreckage.lua) and zero-reclaim props, and dispatches M28Events.DispatchOnCreateWreck for reclaimable map props.
     OnCreate = function(self)
         M28OldProp.OnCreate(self)
-        if self.CachePosition then
+        if not(self.IsWreckage) and not(self.AssociatedBP) and self.CachePosition and ((self.MaxMassReclaim or 0) > 0 or (self.MaxEnergyReclaim or 0) > 0) then
             M28Events.DispatchOnCreateWreck(self.CachePosition, self.MaxMassReclaim, self.MaxEnergyReclaim, self)
         end
     end,

@@ -3,8 +3,13 @@
 --- Created by maudlin27.
 --- DateTime: 12/03/2025 08:32
 ---
+local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 local M28OldSpawnPing = SpawnPing
+-- @intent Chains SpawnPing, forks M28Events.PingCreated when bM28AIInGame is true, and returns the original SpawnPing result.
 SpawnPing = function(data)
-    M28OldSpawnPing(data)
-    ForkThread(import('/mods/M28AI/lua/AI/M28Events.lua').PingCreated, data)
+    local result = M28OldSpawnPing(data)
+    if M28Utilities.bM28AIInGame then
+        ForkThread(import('/mods/M28AI/lua/AI/M28Events.lua').PingCreated, data)
+    end
+    return result
 end

@@ -6,11 +6,13 @@
 local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
 local M28OldWeapon = Weapon
 Weapon = Class(M28OldWeapon) {
+    -- @intent Chains Weapon.ChangeMaxRadius and caches self.M28CurrentMaxRadius so M28AI sees runtime enhancement range changes not reflected in static blueprints.
     ChangeMaxRadius = function(self, radius)
         M28OldWeapon.ChangeMaxRadius(self, radius)
         -- Blueprint ranges do not reflect runtime enhancement changes.
         self.M28CurrentMaxRadius = radius
     end,
+    -- @intent Chains Weapon.OnWeaponFired and notifies M28Events.DispatchOnWeaponFired for shot-dodging, SMD, and weapon-activity tracking.
     OnWeaponFired = function(self, target)
         M28OldWeapon.OnWeaponFired(self, target)
         M28Events.DispatchOnWeaponFired(self)

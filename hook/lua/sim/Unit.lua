@@ -241,19 +241,26 @@ do --Per Balthazaar - encasing the code in do .... end means that you dont have 
     --REVISED HOOKS FOR v104 WHICH APPEAR TO WORK FOR BOTH FAF AND LOUD:
     local M28OldUnit = Unit
     Unit = Class(M28OldUnit) {
+        -- @intent Policy P1-A4: deduplicates via _m28OnKilledFired, notifies M28Events.OnKilled once per unit death, and chains base Unit.OnKilled if present.
         OnKilled = function(self, instigator, type, overkillRatio) --NOTE: For some reason this doesnt run a lot of the time; onkilledunit is more reliable
-            M28Events.OnKilled(self, instigator, type, overkillRatio)
+            if not(self._m28OnKilledFired) then
+                self._m28OnKilledFired = true
+                M28Events.OnKilled(self, instigator, type, overkillRatio)
+            end
             if M28OldUnit.OnKilled then M28OldUnit.OnKilled(self, instigator, type, overkillRatio) end
         end,
+        -- @intent Notifies M28Events.OnKilled when a unit is reclaimed and chains base Unit.OnReclaimed if present.
         OnReclaimed = function(self, reclaimer)
             M28Events.OnKilled(self, reclaimer)
             if M28OldUnit.OnReclaimed then M28OldUnit.OnReclaimed(self, reclaimer) end
         end,
+        -- @intent Notifies M28Events.OnUnitDeath when a unit decays and chains base Unit.OnDecayed if present.
         OnDecayed = function(self)
             --LOG('OnDecayed: Time='..GetGameTimeSeconds()..'; self.UnitId='..(self.UnitId or 'nil'))
             M28Events.OnUnitDeath(self)
             if M28OldUnit.OnDecayed then M28OldUnit.OnDecayed(self) end
         end,
+        -- @intent Notifies M28Events.OnKilled(unitKilled, self) when this unit kills another unit and chains base Unit.OnKilledUnit if present.
         OnKilledUnit = function(self, unitKilled, massKilled)
             M28Events.OnKilled(unitKilled, self)
             if M28OldUnit.OnKilledUnit then M28OldUnit.OnKilledUnit(self, unitKilled, massKilled) end
@@ -262,122 +269,178 @@ do --Per Balthazaar - encasing the code in do .... end means that you dont have 
             LOG('OnFailedToBeBuilt: Time='..GetGameTimeSeconds()..'; self.UnitId='..(self.UnitId or 'nil'))
             M28OldUnit.OnFailedToBeBuilt(self)
         end,--]]
+        -- @intent Notifies M28Events.OnUnitDeath when a unit is destroyed and chains base Unit.OnDestroy if present.
         OnDestroy = function(self)
             M28Events.OnUnitDeath(self) --Any custom code we want to run
             if M28OldUnit.OnDestroy then M28OldUnit.OnDestroy(self) end --Normal code end
         end,
+        -- @intent Chains Unit.OnWorkBegin and notifies M28Events.OnEnhancementStarted when work succeeds (result ~= false) and matches a blueprint enhancement.
         OnWorkBegin = function(self, work)
-            local result = M28OldUnit.OnWorkBegin(self, work)
+            local result = M28OldUnit.OnWorkBegin and M28OldUnit.OnWorkBegin(self, work)
             -- QUIET returns nil on success, false when the slot/prerequisite rejects work.
-            local enhancements = self:GetBlueprint().Enhancements
+            local bp = self.GetBlueprint and self:GetBlueprint()
+            local enhancements = bp and bp.Enhancements
             if result ~= false and enhancements and enhancements[work] then
                 M28Events.OnEnhancementStarted(self, work)
             end
             return result
         end,
+        -- @intent Notifies M28Events.OnEnhancementWorkEnded when unit enhancement work ends and chains base Unit.OnWorkEnd.
         OnWorkEnd = function(self, work)
             M28Events.OnEnhancementWorkEnded(self, work)
             return M28OldUnit.OnWorkEnd(self, work)
         end,
+        -- @intent Notifies M28Events.OnEnhancementWorkEnded when unit enhancement work fails/cancels and chains base Unit.OnWorkFail.
         OnWorkFail = function(self, work)
             M28Events.OnEnhancementWorkEnded(self, work)
             return M28OldUnit.OnWorkFail(self, work)
         end,
+        -- @intent Chains base Unit.OnDamage if present and dispatches M28Events.DispatchOnDamaged(self, instigator) afterward for reactive micro and threat tracking.
         OnDamage = function(self, instigator, amount, vector, damageType)
             if M28OldUnit.OnDamage then M28OldUnit.OnDamage(self, instigator, amount, vector, damageType) end
             M28Events.DispatchOnDamaged(self, instigator) --Want this after just incase our code messes things up
         end,
+        -- @intent Chains base Unit.OnSiloBuildEnd if present and notifies M28Events.OnMissileBuilt when bM28AIInGame is set.
         OnSiloBuildEnd = function(self, weapon)
             --LOG('OnSiloBuildEnd triggered')
             if M28OldUnit.OnSiloBuildEnd then M28OldUnit.OnSiloBuildEnd(self, weapon) end
             if M28Utilities.bM28AIInGame then M28Events.OnMissileBuilt(self, weapon) end
         end,
+        -- @intent Policy P1-A4: gates on bM28AIInGame, deduplicates per (tick, builder) on built unit, forks M28Events.OnConstructionStarted, and chains base Unit.OnStartBuild if present.
         OnStartBuild = function(self, built, order, ...)
-            if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnConstructionStarted, self, built, order) end
+            local iTick = (rawget(_G, 'GetGameTick') and GetGameTick()) or (rawget(_G, 'GetGameTimeSeconds') and GetGameTimeSeconds()) or 0
+            if M28Utilities.bM28AIInGame and built and not(built._m28StartBuildTick == iTick and built._m28StartBuilder == self) then
+                built._m28StartBuildTick = iTick
+                built._m28StartBuilder = self
+                ForkThread(M28Events.OnConstructionStarted, self, built, order)
+            end
             if M28OldUnit.OnStartBuild then return M28OldUnit.OnStartBuild(self, built, order, unpack(arg)) end
         end,
+        -- @intent Forks M28Events.OnReclaimStarted when bM28AIInGame is set and chains base Unit.OnStartReclaim if present.
         OnStartReclaim = function(self, target)
             if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnReclaimStarted, self, target) end
             if M28OldUnit.OnStartReclaim then return M28OldUnit.OnStartReclaim(self, target) end
         end,
+        -- @intent Forks M28Events.OnReclaimFinished when bM28AIInGame is set and chains base Unit.OnStopReclaim if present.
         OnStopReclaim = function(self, target)
             if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnReclaimFinished, self, target) end
             if M28OldUnit.OnStopReclaim then return M28OldUnit.OnStopReclaim(self, target) end
         end,
 
+        -- @intent Policy P1-A4: gates on bM28AIInGame and completed non-dead target, deduplicates via _m28OnConstructedFired, forks M28Events.OnConstructed, and chains base Unit.OnStopBuild if present.
         OnStopBuild = function(self, unit)
-            if M28Utilities.bM28AIInGame and unit and not(unit.Dead) and unit.GetFractionComplete and unit:GetFractionComplete() == 1 then
+            if M28Utilities.bM28AIInGame and unit and not(unit.Dead) and unit.GetFractionComplete and unit:GetFractionComplete() == 1 and not(unit._m28OnConstructedFired) then
+                unit._m28OnConstructedFired = true
                 ForkThread(M28Events.OnConstructed, self, unit)
             end
             if M28OldUnit.OnStopBuild then return M28OldUnit.OnStopBuild(self, unit) end
         end,
 
+        -- @intent Policy P1-A6: cargo-side transport load hook; deduplicates per tick via _m28LastTransportLoadTick against OnTransportAttach, forks M28Events.OnTransportLoad when bM28AIInGame, and chains base OnAttachedToTransport.
         OnAttachedToTransport = function(self, transport, bone)
-            if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnTransportLoad, self, transport, bone) end
+            local iTick = (rawget(_G, 'GetGameTick') and GetGameTick()) or (rawget(_G, 'GetGameTimeSeconds') and GetGameTimeSeconds()) or 0
+            if M28Utilities.bM28AIInGame and self._m28LastTransportLoadTick ~= iTick then
+                self._m28LastTransportLoadTick = iTick
+                ForkThread(M28Events.OnTransportLoad, self, transport, bone)
+            end
             if M28OldUnit.OnAttachedToTransport then return M28OldUnit.OnAttachedToTransport(self, transport, bone) end
         end,
+        -- @intent Policy P1-A6: cargo-side transport unload hook; deduplicates per tick via _m28LastTransportUnloadTick against OnTransportDetach, forks M28Events.OnTransportUnload when bM28AIInGame, and chains base OnDetachedFromTransport.
         OnDetachedFromTransport = function(self, transport, bone)
-            if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnTransportUnload, self, transport, bone) end
+            local iTick = (rawget(_G, 'GetGameTick') and GetGameTick()) or (rawget(_G, 'GetGameTimeSeconds') and GetGameTimeSeconds()) or 0
+            if M28Utilities.bM28AIInGame and self._m28LastTransportUnloadTick ~= iTick then
+                self._m28LastTransportUnloadTick = iTick
+                ForkThread(M28Events.OnTransportUnload, self, transport, bone)
+            end
             if M28OldUnit.OnDetachedFromTransport then return M28OldUnit.OnDetachedFromTransport(self, transport, bone) end
         end,
 
+        -- @intent Policy P1-A6: QUIET/LOUD transport-side load hook; chains base OnTransportAttach and forks M28Events.OnTransportLoad once per tick per attachedUnit when bM28AIInGame.
+        OnTransportAttach = function(self, attachBone, attachedUnit)
+            if M28OldUnit.OnTransportAttach then M28OldUnit.OnTransportAttach(self, attachBone, attachedUnit) end
+            local iTick = (rawget(_G, 'GetGameTick') and GetGameTick()) or (rawget(_G, 'GetGameTimeSeconds') and GetGameTimeSeconds()) or 0
+            if M28Utilities.bM28AIInGame and attachedUnit and attachedUnit._m28LastTransportLoadTick ~= iTick then
+                attachedUnit._m28LastTransportLoadTick = iTick
+                ForkThread(M28Events.OnTransportLoad, attachedUnit, self, attachBone)
+            end
+        end,
 
+        -- @intent Policy P1-A6: QUIET/LOUD transport-side unload hook; chains base OnTransportDetach and forks M28Events.OnTransportUnload once per tick per detachedUnit when bM28AIInGame.
         OnTransportDetach = function(self, attachBone, detachedUnit)
-            M28OldUnit.OnTransportDetach(self, attachBone, detachedUnit)
-            if M28Utilities.bM28AIInGame and not(M28OldUnit.OnDetachedFromTransport) then
+            if M28OldUnit.OnTransportDetach then M28OldUnit.OnTransportDetach(self, attachBone, detachedUnit) end
+            local iTick = (rawget(_G, 'GetGameTick') and GetGameTick()) or (rawget(_G, 'GetGameTimeSeconds') and GetGameTimeSeconds()) or 0
+            if M28Utilities.bM28AIInGame and detachedUnit and detachedUnit._m28LastTransportUnloadTick ~= iTick then
+                detachedUnit._m28LastTransportUnloadTick = iTick
                 ForkThread(M28Events.OnTransportUnload, detachedUnit, self, attachBone)
             end
         end,
 
+        -- @intent Dispatches M28Events.DispatchOnDetectedBy(self, index) when this unit is detected by an enemy army and chains base Unit.OnDetectedBy if present.
         OnDetectedBy = function(self, index)
 
             M28Events.DispatchOnDetectedBy(self, index)
             if M28OldUnit.OnDetectedBy then return M28OldUnit.OnDetectedBy(self, index) end
         end,
+        -- @intent Policy P1-A4: chains base Unit.OnCreate if present, then dispatches M28Events.DispatchOnCreate exactly once via _m28OnCreateDispatched.
         OnCreate = function(self)
-            M28OldUnit.OnCreate(self)
-            if M28OldUnit.OnCreate then M28Events.DispatchOnCreate(self) end
+            if M28OldUnit.OnCreate then M28OldUnit.OnCreate(self) end
+            if not(self._m28OnCreateDispatched) then
+                self._m28OnCreateDispatched = true
+                M28Events.DispatchOnCreate(self)
+            end
         end,
+        -- @intent Policy P1-A4: ends enhancement work tracking (since QUIET WorkingState bypasses OnWorkEnd), deduplicates per (tick, enh), forks M28Events.OnEnhancementComplete when bM28AIInGame, and chains base CreateEnhancement.
         CreateEnhancement = function(self, enh)
             -- WorkingState.OnWorkEnd bypasses Unit.OnWorkEnd in native QUIET.
             M28Events.OnEnhancementWorkEnded(self, enh)
-            if M28Utilities.bM28AIInGame then
+            local iTick = (rawget(_G, 'GetGameTick') and GetGameTick()) or (rawget(_G, 'GetGameTimeSeconds') and GetGameTimeSeconds()) or 0
+            if M28Utilities.bM28AIInGame and not(self._m28LastEnhancementTick == iTick and self._m28LastEnhancementName == enh) then
+                self._m28LastEnhancementTick = iTick
+                self._m28LastEnhancementName = enh
                 ForkThread(M28Events.OnEnhancementComplete, self, enh)
             end
             if M28OldUnit.CreateEnhancement then return M28OldUnit.CreateEnhancement(self, enh) end
         end,
+        -- @intent Forks M28Events.OnMissileImpactTerrain when bM28AIInGame is set and chains base Unit.OnMissileImpactTerrain if present.
         OnMissileImpactTerrain = function(self, target, position)
             if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnMissileImpactTerrain, self, target, position) end
             if M28OldUnit.OnMissileImpactTerrain then return M28OldUnit.OnMissileImpactTerrain(self, target, position) end
         end,
+        -- @intent Chains base Unit.OnMissileIntercepted and synchronously calls M28Events.OnMissileIntercepted while the projectile object is still live.
         OnMissileIntercepted = function(self, target, defense, position, projectile)
             --LOG('OnMissileIntercepted triggered')
             if M28OldUnit.OnMissileIntercepted then M28OldUnit.OnMissileIntercepted(self, target, defense, position, projectile) end
             if M28Utilities.bM28AIInGame then M28Events.OnMissileIntercepted(self, target, defense, position, projectile) end --Cant do via forked thread if want to reference projectile values, so wont do as return, and wont do as forked thread
         end,
+        -- @intent Forks M28Events.OnTeleportComplete when bM28AIInGame is set and chains base Unit.OnTeleportUnit if present.
         OnTeleportUnit = function(self, teleporter, location, orientation)
             if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnTeleportComplete, self, teleporter, location, orientation) end
             if M28OldUnit.OnTeleportUnit then return M28OldUnit.OnTeleportUnit(self, teleporter, location, orientation) end
         end,
                                     --function(self, teleporter, bp, location, teledistance, teleRange, orientation, telecostpaid)
+        -- @intent Forks M28Events.OnStartTeleport with variadic QUIET/LOUD/FAF args when bM28AIInGame is set and chains base Unit.InitiateTeleportThread if present.
         InitiateTeleportThread = function(self, teleporter, ...) --LOUD uses different variables
             if M28Utilities.bM28AIInGame then ForkThread(M28Events.OnStartTeleport, self, teleporter, unpack(arg)) end
             if M28OldUnit.InitiateTeleportThread then return M28OldUnit.InitiateTeleportThread(self, teleporter, unpack(arg)) end
         end,
         --LOUD specific
+        -- @intent Forks M28Events.ShieldRechargeStarted when bM28AIInGame is set and chains base Unit.OnShieldIsCharging if present.
         OnShieldIsCharging = function(self)
             if M28Utilities.bM28AIInGame then ForkThread(M28Events.ShieldRechargeStarted, self) end
             if M28OldUnit.OnShieldIsCharging then return M28OldUnit.OnShieldIsCharging(self) end
         end,
+        -- @intent Forks M28Events.ShieldEnabled when bM28AIInGame is set and chains base Unit.OnShieldEnabled if present.
         OnShieldEnabled = function(self)
             if M28Utilities.bM28AIInGame then ForkThread(M28Events.ShieldEnabled, self) end
             if M28OldUnit.OnShieldEnabled then return M28OldUnit.OnShieldEnabled(self) end
         end,
+        -- @intent Forks M28Events.ShieldDisabled when bM28AIInGame is set and chains base Unit.OnShieldDisabled if present.
         OnShieldDisabled = function(self)
             if M28Utilities.bM28AIInGame then ForkThread(M28Events.ShieldDisabled, self) end
             if M28OldUnit.OnShieldDisabled then return M28OldUnit.OnShieldDisabled(self) end
         end,
 
+        -- @intent Chains base Unit.UpdateStat when present; otherwise falls back to moho.unit_methods GetStat+SetStat initialization so QUIET/LOUD unit stats never crash on first write.
         UpdateStat = function(self, key, value)
             --LOG('Running UpdateStat, is M28OldUnit.UpdateStat nil='..tostring(M28OldUnit.UpdateStat == nil))
             if M28OldUnit.UpdateStat then M28OldUnit.UpdateStat(self, key, value)

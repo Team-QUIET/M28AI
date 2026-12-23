@@ -4,31 +4,23 @@
 --- DateTime: 23/08/2024 22:16
 ---
 
-local defaultOrdersTable = defaultOrdersTable or { }
-
+local M28OldGetOrderBitmapNames = GetOrderBitmapNames
+-- @intent Policy P2-A6: non-destructively chains GetOrderBitmapNames, returning M28AI custom button textures for 'M28*'-prefixed bitmapIds and delegating all other IDs to the previous hook.
 GetOrderBitmapNames = function(bitmapId)
-    --LOG('GetOrderBitmapNames: Start')
-    if bitmapId == nil then
-        LOG("Error - nil bitmap passed to GetOrderBitmapNames")
-        bitmapId = "basic-empty"    -- TODO do I really want to default it?
+    if bitmapId ~= nil and string.sub(bitmapId, 1, 3) == 'M28' then
+        local button_prefix = "/mods/M28AI/textures/"..bitmapId.."_btn_"
+        return UIUtil.SkinnableFile(button_prefix .. "up.dds")
+        ,  UIUtil.SkinnableFile(button_prefix .. "up_sel.dds")
+        ,  UIUtil.SkinnableFile(button_prefix .. "over.dds")
+        ,  UIUtil.SkinnableFile(button_prefix .. "over_sel.dds")
+        ,  UIUtil.SkinnableFile(button_prefix .. "dis.dds")
+        ,  UIUtil.SkinnableFile(button_prefix .. "dis_sel.dds")
+        , "UI_Action_MouseDown", "UI_Action_Rollover"
     end
-
-    local button_prefix
-    --LOG('bitmapId='..(bitmapId or 'nil')..'; string.sub(bitmapId, 1, 3)='..string.sub(bitmapId, 1, 3))
-    if string.sub(bitmapId, 1, 3) == 'M28' then
-        button_prefix = "/mods/M28AI/textures/"..bitmapId.."_btn_"
-    else
-        button_prefix = "/game/orders/" .. bitmapId .. "_btn_"
-    end
-    return UIUtil.SkinnableFile(button_prefix .. "up.dds")
-    ,  UIUtil.SkinnableFile(button_prefix .. "up_sel.dds")
-    ,  UIUtil.SkinnableFile(button_prefix .. "over.dds")
-    ,  UIUtil.SkinnableFile(button_prefix .. "over_sel.dds")
-    ,  UIUtil.SkinnableFile(button_prefix .. "dis.dds")
-    ,  UIUtil.SkinnableFile(button_prefix .. "dis_sel.dds")
-    , "UI_Action_MouseDown", "UI_Action_Rollover"   -- sets click and rollover cues
+    return M28OldGetOrderBitmapNames(bitmapId)
 end
 
+-- @intent UI click handler for the M28Toggle combined-armies order button: clears any mixed-state icon, toggles script bit 7, updates checkbox state, and sends the M28SharedArmiesCallback SimCallback.
 local function M28AIToggle(self, modifiers, subState)
     --This runs when the user clicks on the button to toggle whether M28 is enabled on the unit or not
     local state
@@ -37,9 +29,7 @@ local function M28AIToggle(self, modifiers, subState)
     else
         state = self:IsChecked()
     end
-    local mixed = false
     if self._mixedIcon then --If we had selected mixture of units that are enabled and not-enabled, then get rid of the quesiton mark icon created on selecting the units
-        mixed = true
         self._mixedIcon:Destroy()
         self._mixedIcon = nil
     end
@@ -56,6 +46,7 @@ local function M28AIToggle(self, modifiers, subState)
     SimCallback({Func = 'M28SharedArmiesCallback', Args = {Enable = not(state)} }, true) --Runs function that updates a variable against the unit, as well as updating variable that can be accessed from UI (via GetStat('M28Active, 0)) so we can track in the SIM whether the button is enabled or not
 end
 
+-- @intent Initializes the M28Toggle UI order button check state from selected units' M28Active stat, adding a question-mark overlay icon when selection is mixed.
 local function M28ScriptButtonInitFunction(control, unitList, subCheck)
     --This runs when units are selected; it includes logic for checking if the button should be enabled or disabled (or if we have a mixture in our selection such that a question mark should be shown)
     local result = nil
@@ -63,7 +54,6 @@ local function M28ScriptButtonInitFunction(control, unitList, subCheck)
     local bHaveTrueValue = false
     local bHaveFalseValue = false
     for i, v in unitList do
-        --LOG('Considering unit with entityID='..v:GetEntityId()..'; GetStat='..reprs(v:GetStat('M28Active', 0).Value or 0))
         local iUnitStatus = (v:GetStat('M28Active', 0).Value or 0)
         if iUnitStatus == 0 then
             bHaveFalseValue = true
@@ -86,9 +76,12 @@ local function M28ScriptButtonInitFunction(control, unitList, subCheck)
 end
 
 --extraInfo == 7 - this is used by blacksun only, so wouldn't expect it to cause issues more generally
-defaultOrdersTable['M28Toggle'] = {                       helpText = "M28Toggle",  bitmapId = 'M28charge',                 preferredSlot = 10,  behavior = M28AIToggle, initialStateFunc = M28ScriptButtonInitFunction, extraInfo = 7}
+local M28ToggleOrderDef = { helpText = "M28Toggle", bitmapId = 'M28charge', preferredSlot = 10, behavior = M28AIToggle, initialStateFunc = M28ScriptButtonInitFunction, extraInfo = 7 }
+if defaultOrdersTable then defaultOrdersTable['M28Toggle'] = M28ToggleOrderDef end
+if standardOrdersTable then standardOrdersTable['M28Toggle'] = M28ToggleOrderDef end
 
 local iM28ToggleCategories
+-- @intent Lazily builds and caches the selectable-unit category mask eligible for the M28Toggle combined-armies UI button (excluding UNSELECTABLE and blacklisted campaign entities).
 local function GetM28ToggleCategories()
     if not(iM28ToggleCategories) and categories then
         iM28ToggleCategories = categories.ALLUNITS - categories.UNSELECTABLE
@@ -98,221 +91,23 @@ local function GetM28ToggleCategories()
     return iM28ToggleCategories
 end
 
-local function M28AddAbilityButtons(standardOrdersTable, availableOrders, units)
-    if units and categories.ABILITYBUTTON and EntityCategoryFilterDown(categories.ABILITYBUTTON, units) then
-        local oAbilityDefs
-        for index, unit in units do
-            local tempBP = UnitData[unit:GetEntityId()]
-            if tempBP and tempBP.Abilities then
-                for abilityIndex, ability in tempBP.Abilities do
-                    if ability.Active ~= false then
-                        if not(oAbilityDefs) then oAbilityDefs = import("/lua/abilitydefinition.lua").abilities end
-                        table.insert(availableOrders, abilityIndex)
-                        standardOrdersTable[abilityIndex] = table.merged(ability, oAbilityDefs[abilityIndex])
-                        standardOrdersTable[abilityIndex].behavior = AbilityButtonBehavior
-                    end
-                end
-            end
-        end
-    end
-end
-
+local M28OldCreateAltOrders = CreateAltOrders
+-- @intent Policy P2-A6: non-destructively chains CreateAltOrders, ensuring M28Toggle is registered and appended to availableOrders once when selected units have M28CombinedArmiesShowUI == 1.
 function CreateAltOrders(availableOrders, availableToggles, units)
-    if not(categories.xnl0001) then
-        M28AddAbilityButtons(standardOrdersTable, availableOrders, units)
-    end
-
-    local assistingUnitList = {}
-
-    --- Pods (QUIET/LOUD layout)
-    local podUnits = {}
-    local podStagingPlatforms = EntityCategoryFilterDown(categories.PODSTAGINGPLATFORM, units)
-    local pods = EntityCategoryFilterDown(categories.POD, units)
-    if not table.empty(units) and (not table.empty(podStagingPlatforms) or not table.empty(pods)) then
-        local assistingUnits = {}
-        if table.getn(podStagingPlatforms) == 0 and table.getn(pods) == 1 then
-            assistingUnits[1] = pods[1]:GetCreator()
-            podUnits['DroneL'] = pods[1]
-            podUnits['DroneR'] = pods[2]
-        elseif table.getn(podStagingPlatforms) == 1 then
-            assistingUnits = GetAssistingUnitsList(podStagingPlatforms)
-            podUnits['DroneL'] = assistingUnits[1]
-            podUnits['DroneR'] = assistingUnits[2]
-        end
-        if assistingUnits[1] then
-            table.insert(availableOrders, 'DroneL')
-            assistingUnitList['DroneL'] = assistingUnits[1]
-        end
-        if assistingUnits[2] then
-            table.insert(availableOrders, 'DroneR')
-            assistingUnitList['DroneR'] = assistingUnits[2]
-        end
-    end
-
-    --- External factories
-    local exFacs = EntityCategoryFilterDown(categories.EXTERNALFACTORY + categories.EXTERNALFACTORYUNIT, units)
-    if not table.empty(exFacs) and table.getn(exFacs) == table.getn(units) then
-        -- make sure we've selected all external factories, or all external factory units
-        if table.getn(EntityCategoryFilterDown(categories.EXTERNALFACTORY, exFacs)) == table.getn(units) or
-                table.getn(EntityCategoryFilterDown(categories.EXTERNALFACTORYUNIT, exFacs)) == table.getn(units) then
-            assistingUnitList['ExFac'] = {}
-            -- finally, make sure our units are all of the same type
-            local bp = exFacs[1]:GetUnitId()
-            if table.getn(EntityCategoryFilterDown(categories[bp], exFacs)) == table.getn(exFacs) then
-                for _, exFac in exFacs do
-                    table.insert(assistingUnitList['ExFac'], exFac:GetCreator())
-                end
-                table.insert(availableOrders, 'ExFac')
-            end
-        end
-    end
-
-    --M28AI toggle
+    if defaultOrdersTable and not(defaultOrdersTable['M28Toggle']) then defaultOrdersTable['M28Toggle'] = M28ToggleOrderDef end
+    if standardOrdersTable and not(standardOrdersTable['M28Toggle']) then standardOrdersTable['M28Toggle'] = M28ToggleOrderDef end
     local iCategoriesToSearch = GetM28ToggleCategories()
-    local M28Units = iCategoriesToSearch and EntityCategoryFilterDown(iCategoriesToSearch, units) or {}
+    local M28Units = (units and iCategoriesToSearch) and EntityCategoryFilterDown(iCategoriesToSearch, units) or {}
     if not table.empty(M28Units) then
         if (M28Units[1]:GetStat('M28CombinedArmiesShowUI', 0).Value or 0) == 1 then
-            assistingUnitList['M28Toggle'] = {}
-            for _, Unit in M28Units do
-                table.insert(assistingUnitList['M28Toggle'], Unit:GetCreator())
+            local bAlreadyAdded = false
+            for _, sOrder in availableOrders do
+                if sOrder == 'M28Toggle' then bAlreadyAdded = true break end
             end
-            table.insert(availableOrders, 'M28Toggle')
-        end
-    end
-
-    -- Determine what slots to put alt orders
-    -- We first want a table of slots we want to fill, and what orders want to fill them
-    local desiredSlot = {}
-    local usedSpecials = {}
-    for index, availOrder in availableOrders do
-        if standardOrdersTable[availOrder] then
-            local preferredSlot = standardOrdersTable[availOrder].preferredSlot
-            if not desiredSlot[preferredSlot] then
-                desiredSlot[preferredSlot] = {}
-            end
-            table.insert(desiredSlot[preferredSlot], availOrder)
-        else
-            if specialOrdersTable[availOrder] ~= nil then
-                specialOrdersTable[availOrder].behavior()
-                usedSpecials[availOrder] = true
+            if not(bAlreadyAdded) then
+                table.insert(availableOrders, 'M28Toggle')
             end
         end
     end
-
-    for index, availToggle in availableToggles do
-        if standardOrdersTable[availToggle] then
-            local preferredSlot = standardOrdersTable[availToggle].preferredSlot
-            if not desiredSlot[preferredSlot] then
-                desiredSlot[preferredSlot] = {}
-            end
-            table.insert(desiredSlot[preferredSlot], availToggle)
-        else
-            if specialOrdersTable[availToggle] ~= nil then
-                specialOrdersTable[availToggle].behavior()
-                usedSpecials[availToggle] = true
-            end
-        end
-    end
-
-    for i, specialOrder in specialOrdersTable do
-        if not usedSpecials[i] and specialOrder.notAvailableBehavior then
-            specialOrder.notAvailableBehavior()
-        end
-    end
-
-    -- Now go through that table and determine what doesn't fit and look for slots that are empty
-    -- Since this is only alt orders, just deal with slots 7-12
-    local orderInSlot = {}
-
-    -- Go through first time and add all the first entries to their preferred slot
-    for slot = firstAltSlot, numSlots do
-        if desiredSlot[slot] then
-            orderInSlot[slot] = desiredSlot[slot][1]
-        end
-    end
-
-    -- Now put any additional entries wherever they will fit
-    for slot = firstAltSlot, numSlots do
-        if desiredSlot[slot] and table.getn(desiredSlot[slot]) > 1 then
-            for index, item in desiredSlot[slot] do
-                if index > 1 then
-                    local foundFreeSlot = false
-                    for newSlot = firstAltSlot, numSlots do
-                        if not orderInSlot[newSlot] then
-                            orderInSlot[newSlot] = item
-                            foundFreeSlot = true
-                            break
-                        end
-                    end
-                    if not foundFreeSlot then
-                        SPEW("No free slot for order: " .. item)
-                        -- Could break here, but don't, then you'll know how many extra orders you have
-                    end
-                end
-            end
-        end
-    end
-
-    -- Now map it the other direction so it's order to slot
-    local slotForOrder = {}
-    for slot, order in orderInSlot do
-        slotForOrder[order] = slot
-    end
-
-    -- Create the alt order buttons
-    for index, availOrder in availableOrders do
-        if not standardOrdersTable[availOrder] then continue end -- Skip any orders we don't have in our table
-        if not commonOrders[availOrder] and slotForOrder[availOrder] ~= nil then
-            local orderInfo = standardOrdersTable[availOrder] or AbilityInformation[availOrder]
-            local orderCheckbox = AddOrder(orderInfo, slotForOrder[availOrder], true)
-
-            orderCheckbox._order = availOrder
-
-            if standardOrdersTable[availOrder].script then
-                orderCheckbox._script = standardOrdersTable[availOrder].script
-            end
-
-            if standardOrdersTable[availOrder].cursor then
-                orderCheckbox._cursor = standardOrdersTable[availOrder].cursor
-            end
-
-            if assistingUnitList[availOrder] then
-                orderCheckbox._unit = assistingUnitList[availOrder]
-            end
-
-            if podUnits[availOrder] then
-                orderCheckbox._pod = podUnits[availOrder]
-            end
-
-            if orderInfo.initialStateFunc then
-                orderInfo.initialStateFunc(orderCheckbox, currentSelection)
-            end
-
-            orderCheckboxMap[availOrder] = orderCheckbox
-        end
-    end
-
-    for index, availToggle in availableToggles do
-        if not standardOrdersTable[availToggle] then continue end -- Skip any orders we don't have in our table
-        if not commonOrders[availToggle] and slotForOrder[availToggle] ~= nil then
-            local orderInfo = standardOrdersTable[availToggle] or AbilityInformation[availToggle]
-            local orderCheckbox = AddOrder(orderInfo, slotForOrder[availToggle], true)
-
-            orderCheckbox._order = availToggle
-
-            if standardOrdersTable[availToggle].script then
-                orderCheckbox._script = standardOrdersTable[availToggle].script
-            end
-
-            if assistingUnitList[availToggle] then
-                orderCheckbox._unit = assistingUnitList[availToggle]
-            end
-
-            if orderInfo.initialStateFunc then
-                orderInfo.initialStateFunc(orderCheckbox, currentSelection)
-            end
-
-            orderCheckboxMap[availToggle] = orderCheckbox
-        end
-    end
+    return M28OldCreateAltOrders(availableOrders, availableToggles, units)
 end

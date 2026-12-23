@@ -3,9 +3,13 @@
 --- Created by maudlin27.
 --- DateTime: 20/06/2023 07:19
 ---
+local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 local M28OldTransferUnitsOwnership = TransferUnitsOwnership
+-- @intent Non-destructively chains TransferUnitsOwnership, forks M28Events.OnCaptured when bM28AIInGame is true, and returns the transferred unit list.
 TransferUnitsOwnership = function(units, toArmy, captured)
     local tCaptured = M28OldTransferUnitsOwnership(units, toArmy, captured)
-    ForkThread(import('/mods/M28AI/lua/AI/M28Events.lua').OnCaptured, tCaptured, toArmy, captured)
+    if M28Utilities.bM28AIInGame then
+        ForkThread(import('/mods/M28AI/lua/AI/M28Events.lua').OnCaptured, tCaptured, toArmy, captured)
+    end
     return tCaptured
 end

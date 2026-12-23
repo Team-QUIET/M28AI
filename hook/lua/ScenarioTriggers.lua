@@ -5,18 +5,21 @@
 ---
 
 local M28OldCreateUnitCapturedTrigger = CreateUnitCapturedTrigger
+-- @intent Non-destructively chains CreateUnitCapturedTrigger and forks M28Events.CaptureTriggerAdded so M28AI records campaign capture-objective units.
 CreateUnitCapturedTrigger = function(cbOldUnit, cbNewUnit, unit)
     M28OldCreateUnitCapturedTrigger(cbOldUnit, cbNewUnit, unit)
     ForkThread(import('/mods/M28AI/lua/AI/M28Events.lua').CaptureTriggerAdded, cbOldUnit, cbNewUnit, unit)
 end
 
 local M28OldCreateUnitDeathTrigger = CreateUnitDeathTrigger
+-- @intent Non-destructively chains CreateUnitDeathTrigger and forks M28Events.DeathTriggerAdded so M28AI tracks units tied to scenario death triggers.
 CreateUnitDeathTrigger = function(callback, unit)
     M28OldCreateUnitDeathTrigger(callback, unit)
     ForkThread(import('/mods/M28AI/lua/AI/M28Events.lua').DeathTriggerAdded, unit)
 end
 
 local M28OldCreateUnitReclaimedTrigger = CreateUnitReclaimedTrigger
+-- @intent Non-destructively chains CreateUnitReclaimedTrigger and forks M28Events.CreateUnitReclaimedTrigger so M28AI tracks scenario reclaim-trigger units.
 CreateUnitReclaimedTrigger = function(callback, unit)
     M28OldCreateUnitReclaimedTrigger(callback, unit)
     local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')

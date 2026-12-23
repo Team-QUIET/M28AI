@@ -4,29 +4,35 @@
 ---
 ---
 local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
+local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 local M28Economy
+-- @intent Lazily imports and caches the M28Economy module to avoid circular import order issues during defaultunits hook loading.
 local function GetM28Economy()
     if not(M28Economy) then M28Economy = import('/mods/M28AI/lua/AI/M28Economy.lua') end
     return M28Economy
 end
 local M28OldMassFabricationUnit = MassFabricationUnit
 MassFabricationUnit = Class(M28OldMassFabricationUnit) {
+    -- @intent Tracks native pause state (M28FabNativePaused = true) on mass fabricators, chains MassFabricationUnit.OnPaused, and refreshes M28 gross income if owned by an M28AI brain.
     OnPaused = function(self)
         self.M28FabNativePaused = true
         M28OldMassFabricationUnit.OnPaused(self)
         if self:GetAIBrain().M28AI then GetM28Economy().UpdateGrossIncomeForUnit(self) end
     end,
+    -- @intent Clears native pause state (M28FabNativePaused = false) on mass fabricators, chains MassFabricationUnit.OnUnpaused, and refreshes M28 gross income if owned by an M28AI brain.
     OnUnpaused = function(self)
         self.M28FabNativePaused = false
         M28OldMassFabricationUnit.OnUnpaused(self)
         if self:GetAIBrain().M28AI then GetM28Economy().UpdateGrossIncomeForUnit(self) end
     end,
+    -- @intent Deduplicates repeated production-pause callbacks for M28AI mass fabricators, marks M28FabProductionPaused = true, chains base OnProductionPaused, and updates gross income.
     OnProductionPaused = function(self)
         if self:GetAIBrain().M28AI and self.M28FabProductionPaused == true then return end
         self.M28FabProductionPaused = true
         M28OldMassFabricationUnit.OnProductionPaused(self)
         if self:GetAIBrain().M28AI then GetM28Economy().UpdateGrossIncomeForUnit(self) end
     end,
+    -- @intent Prevents QUIET automatic mass-fabricator restart while M28FabEnergyPaused is set, deduplicates repeated unpause calls, chains base OnProductionUnpaused, and refreshes gross income.
     OnProductionUnpaused = function(self)
         -- QUIET's automatic converter restart must respect an M28 energy pause.
         if self:GetAIBrain().M28AI and self.M28FabEnergyPaused then return end
@@ -38,6 +44,7 @@ MassFabricationUnit = Class(M28OldMassFabricationUnit) {
 }
 
 --safeGetGlobal provided by chatGPT
+-- @intent Safely reads a global from _G inside pcall, returning its value or nil when missing or protected by strict globals.
 local function safeGetGlobal(varName)
     local success, value = pcall(function() return _G[varName] end)
     if success then
@@ -50,13 +57,24 @@ end
 local M28OldACUUnit = safeGetGlobal('ACUUnit') or function()  end
 if safeGetGlobal('ACUUnit') then
     _G.ACUUnit = Class(M28OldACUUnit) {
+        -- @intent Policy P1-A4: chains ACUUnit.OnKilled and dispatches M28Events.OnKilled when bM28AIInGame is set, deduplicated via _m28OnKilledFired so base Unit and ACU hooks never double-fire.
         OnKilled = function(self, instigator, type, overkillRatio)
-            M28Events.OnKilled(self, instigator, type, overkillRatio)
             M28OldACUUnit.OnKilled(self, instigator, type, overkillRatio)
+            if M28Utilities.bM28AIInGame and not(self._m28OnKilledFired) then
+                self._m28OnKilledFired = true
+                M28Events.OnKilled(self, instigator, type, overkillRatio)
+            end
         end,
+        -- @intent Policy P1-A4: chains ACUUnit.CreateEnhancement and forks M28Events.OnEnhancementComplete once per (tick, enhancement) when bM28AIInGame is set, returning the base result.
         CreateEnhancement = function(self, enh)
-            ForkThread(M28Events.OnEnhancementComplete, self, enh)
-            return M28OldACUUnit.CreateEnhancement(self, enh)
+            local result = M28OldACUUnit.CreateEnhancement(self, enh)
+            local iTick = (rawget(_G, 'GetGameTick') and GetGameTick()) or (rawget(_G, 'GetGameTimeSeconds') and GetGameTimeSeconds()) or 0
+            if M28Utilities.bM28AIInGame and not(self._m28LastEnhancementTick == iTick and self._m28LastEnhancementName == enh) then
+                self._m28LastEnhancementTick = iTick
+                self._m28LastEnhancementName = enh
+                ForkThread(M28Events.OnEnhancementComplete, self, enh)
+            end
+            return result
         end
     }
 end

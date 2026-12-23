@@ -4,6 +4,7 @@
 --- DateTime: 25/08/2024 17:35
 ---
 ---
+-- @intent Handles the UI combined-armies toggle callback: when M28CombinedArmy == 1 toggles unit.M28Active and updates the M28Active unit stat on valid entities; otherwise notifies the owning brain why the toggle is unavailable.
 Callbacks.M28SharedArmiesCallback = function(data, units)
     if not(tonumber(ScenarioInfo.Options.M28CombinedArmy or 2) == 1) then --i.e. option 1 enables; 2 and 4 disable (shouldnt be able to get here if are option 4), and 3 is moba mode
         local M28Chat = import('/mods/M28AI/lua/AI/M28Chat.lua')

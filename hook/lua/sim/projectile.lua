@@ -5,19 +5,20 @@
 ---
 local M28Events = import('/mods/M28AI/lua/AI/M28Events.lua')
 local M28HookChainGuards = import('/mods/M28AI/lua/AI/guards/hook_chain_guards.lua')
-local refM28CatStaticTMD
 local refM28CatCybranMobileAM
 
 do --Per Balthazaar - encasing the code in do .... end means that you dont have to worry about using unique variables
     local M28OldProjectile = Projectile
     Projectile = Class(M28OldProjectile) {
 
+        -- @intent Shared M28 impact handler invoked directly or via QCE chaining: dispatches M28Events.DispatchOnImpactTerrain when targetType == 'Terrain'.
         OnM28Impact = function(self, targetType, targetEntity)
             if targetType == 'Terrain' then
                 M28Events.DispatchOnImpactTerrain(self, targetType, targetEntity)
             end
         end,
 
+        -- @intent Chains Projectile.OnImpact while invoking self:OnM28Impact exactly once via M28QCEOnImpactChainsM28 and hook_chain_guards.ShouldM28RunOwnOnImpact.
         OnImpact = function(self, targetType, targetEntity)
             if not(self.M28QCEOnImpactChainsM28) then
                 if not(M28HookChainGuards and M28HookChainGuards.ShouldM28RunOwnOnImpact) or M28HookChainGuards.ShouldM28RunOwnOnImpact(self) then
@@ -27,31 +28,28 @@ do --Per Balthazaar - encasing the code in do .... end means that you dont have 
             M28OldProjectile.OnImpact(self, targetType, targetEntity)
         end,
 
+        -- @intent Chains Projectile.OnCreate and notifies M28Events.DispatchProjectileCreated for active projectile tracking.
         OnCreate = function(self, inWater)
             M28OldProjectile.OnCreate(self, inWater)
             M28Events.DispatchProjectileCreated(self, inWater)
         end,
 
+        -- @intent Policy P1-A1: notifies non-destroyed launcher.OnMissileIntercepted for TMD/TML awareness, chains M28OldProjectile.OnKilled without mutating KILLS stats, and falls back to impact effects plus Destroy if no base OnKilled exists.
         OnKilled = function(self, instigator, type, overkillRatio)
             -- Callbacks for launcher to track intercepted missiles for AI TMD/TML awareness.
             local launcher = self.Launcher
-            if not IsDestroyed(launcher) then
-                if launcher.OnMissileIntercepted then
-                    launcher:OnMissileIntercepted(self:GetCurrentTargetPosition(), instigator, self:GetPosition(), self)
-                end
-
-                if not(refM28CatStaticTMD) then
-                    refM28CatStaticTMD = categories.ANTIMISSILE * categories.STRUCTURE - categories.DIRECTFIRE
-                end
-                if not IsDestroyed(instigator) and instigator.GetStat and instigator.UnitId and EntityCategoryContains(refM28CatStaticTMD, instigator.UnitId) then
-                    instigator:UpdateStat('KILLS', instigator:GetStat('KILLS', 0).Value + 1)
-                end
+            if not IsDestroyed(launcher) and launcher.OnMissileIntercepted then
+                launcher:OnMissileIntercepted(self:GetCurrentTargetPosition(), instigator, self:GetPosition(), self)
             end
 
+            if M28OldProjectile.OnKilled then
+                return M28OldProjectile.OnKilled(self, instigator, type, overkillRatio)
+            end
             self:CreateImpactEffects(self.Army, self.FxOnKilled, self.FxOnKilledScale)
             self:Destroy()
         end,
 
+        -- @intent Detects Cybran mobile anti-missile redirection of mobile launcher missiles, forks M28Events.MissileReflected, and chains base OnTrackTargetGround if present.
         OnTrackTargetGround = function(self)
             if self.OriginalTarget and self.OriginalTarget.IsRedirected then
                 local target = self.OriginalTarget or self:GetTrackingTarget() or (self.Launcher and self.Launcher:GetTargetEntity())

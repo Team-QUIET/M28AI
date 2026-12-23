@@ -13,6 +13,7 @@ local M28HookChainGuards = import('/mods/M28AI/lua/AI/guards/hook_chain_guards.l
 local M28Env = getfenv(1)
 local M28OldCreateArmyGroupAsPlatoon = rawget(M28Env, 'CreateArmyGroupAsPlatoon')
 if M28OldCreateArmyGroupAsPlatoon then
+    -- @intent Non-destructively chains CreateArmyGroupAsPlatoon and forks M28Events.ScenarioPlatoonCreated so campaign platoon spawns are tracked by M28AI.
     CreateArmyGroupAsPlatoon = function(strArmy, strGroup, formation, tblNode, platoon, balance)
         local oPlatoon = M28OldCreateArmyGroupAsPlatoon(strArmy, strGroup, formation, tblNode, platoon, balance)
         ForkThread(M28Events.ScenarioPlatoonCreated, oPlatoon, strArmy, strGroup, formation, tblNode, platoon, balance)
@@ -21,6 +22,7 @@ if M28OldCreateArmyGroupAsPlatoon then
 end
 
 local M28OldInitializeSkirmishSystems = rawget(M28Env, 'InitializeSkirmishSystems')
+-- @intent Policy P1-A2: initializes QUIET/LOUD compatibility, activates M28AI/M28Easy/CheatEnabled (only treating CheatValue > 1.0 as AIx) on eligible brains, sets upgrade limits from OutnumberedRatio, and delegates non-M28 brains to M28OldInitializeSkirmishSystems via hook_chain_guards.
 InitializeSkirmishSystems = function(self)
     local bDebugMessages = false
     local sFunctionRef = 'InitializeSkirmishSystems'
@@ -32,19 +34,21 @@ InitializeSkirmishSystems = function(self)
     LoudCompatibility.UpdateOtherLOUDInformation()
 
     local oBrain = self
-    if (oBrain.BrainType == 'AI' and not(ArmyIsCivilian(oBrain:GetArmyIndex()))) or (oBrain.BrainType == 'Human' and not(tonumber(ScenarioInfo.Options.M28CombinedArmy or 2) == 2) and not(ScenarioInfo.Options.M28CombinedArmy == 4)) then
-        local iTeam = oBrain.Team or ScenarioInfo.ArmySetup[oBrain.Name].Team or -1
+    local iCombinedArmy = tonumber(ScenarioInfo.Options.M28CombinedArmy or 2) or 2
+    if (oBrain.BrainType == 'AI' and not(ArmyIsCivilian(oBrain:GetArmyIndex()))) or (oBrain.BrainType == 'Human' and iCombinedArmy ~= 2 and iCombinedArmy ~= 4) then
+        local tArmySetup = ScenarioInfo.ArmySetup and oBrain.Name and ScenarioInfo.ArmySetup[oBrain.Name]
+        local iTeam = oBrain.Team or (tArmySetup and tArmySetup.Team) or -1
         if M28Utilities.DoesAINicknameContainM28(oBrain.Nickname) or tonumber(ScenarioInfo.Options.M28Teams) == 3 or (tonumber(ScenarioInfo.Options.M28Teams) == 2 and (iTeam <= 0 or iTeam == 1 or iTeam == 3 or iTeam == 5 or iTeam == 7)) then
             oBrain.M28AI = true
-            if ScenarioInfo.Options.CmM28CampPers == 1 or M28Utilities.DoesAINicknameContainM28(oBrain.Nickname, true) then
+            if tonumber(ScenarioInfo.Options.CmM28CampPers) == 1 or M28Utilities.DoesAINicknameContainM28(oBrain.Nickname, true) then
                 oBrain.M28Easy = true
             end
             M28Utilities.bM28AIInGame = true
-            if ScenarioInfo.Options.CmApplyAIx == 1 then
+            if tonumber(ScenarioInfo.Options.CmApplyAIx) == 1 then
                 oBrain.CheatEnabled = true
             elseif M28Utilities.DoesAINicknameContainM28(oBrain.Nickname, false, true) then
                 oBrain.CheatEnabled = true
-            elseif oBrain.CheatValue and not(math.round(oBrain.CheatValue * 10) * 0.1 == 1.0) then
+            elseif oBrain.CheatValue and oBrain.CheatValue > 1.0 then
                 local M28Chat = import('/mods/M28AI/lua/AI/M28Chat.lua')
                 if not(M28Chat.bSentCheatMessage) then
                     M28Chat.bSentCheatMessage = true
@@ -68,13 +72,14 @@ InitializeSkirmishSystems = function(self)
         self.UpgradeIssued = 0
         self.UpgradeIssuedLimit = 1
         self.UpgradeIssuedPeriod = 225
-        if self.OutnumberedRatio > 1.0 then
+        local iOutnumberedRatio = self.OutnumberedRatio or 0
+        if iOutnumberedRatio > 1.0 then
             self.UpgradeIssuedLimit = self.UpgradeIssuedLimit + 1
             self.UpgradeIssuedPeriod = self.UpgradeIssuedPeriod - 20
-            if self.OutnumberedRatio > 1.5 then
+            if iOutnumberedRatio > 1.5 then
                 self.UpgradeIssuedLimit = self.UpgradeIssuedLimit + 1
                 self.UpgradeIssuedPeriod = self.UpgradeIssuedPeriod - 20
-                if self.OutnumberedRatio > 2.0 then
+                if iOutnumberedRatio > 2.0 then
                     self.UpgradeIssuedLimit = self.UpgradeIssuedLimit + 1
                     self.UpgradeIssuedPeriod = self.UpgradeIssuedPeriod - 20
                 end

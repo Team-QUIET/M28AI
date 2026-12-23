@@ -5,6 +5,7 @@
 ---
 
 
+-- @intent Safely reads a global variable from _G via rawget without triggering strict-global lookup errors, returning its value or nil.
 local function safeGetGlobal(varName)
     local value = rawget(_G, varName)
     if value then
@@ -14,34 +15,22 @@ local function safeGetGlobal(varName)
     end
 end
 
-if safeGetGlobal('MakeListFromTarget') then
-    local M28OldACreateArmyGroupAsPlatoon = MakeListFromTarget
+local M28OldMakeListFromTarget = safeGetGlobal('MakeListFromTarget')
+if M28OldMakeListFromTarget then
+    -- @intent Policy P2-A5: non-destructively chains MakeListFromTarget and augments Target.Armies 'HumanPlayers' entries with M28AI brains (and campaign_coop Player* brains) so campaign objectives include M28AI.
     MakeListFromTarget = function(Target)
-        --Destructive hook - want to replace normal approach so that M28 is treated as a 'human'
-        --LOG('MakeListFromTarget: Start of hook')
-        local resultList = {}
-        if Target.Army then
-            resultList[GetArmyBrain(Target.Army)] = true
-        end
-
-        if Target.Armies then
+        local resultList = M28OldMakeListFromTarget(Target) or {}
+        if Target and Target.Armies then
             local tblArmy = ListArmies()
             for _, armyName in Target.Armies do
                 if armyName == "HumanPlayers" then
                     for iArmy, strArmy in pairs(tblArmy) do
-                        --LOG('MakeListFromTarget: Deciding whether to include army, army brain nickname='..(GetArmyBrain(iArmy).Nickname or 'nil')..'; M28AI='..tostring(GetArmyBrain(iArmy).M28AI or false))
-                        if ScenarioInfo.ArmySetup[strArmy].Human or GetArmyBrain(iArmy).M28AI then
-                            resultList[GetArmyBrain(iArmy)] = true
-                        end
-                    end
-                else
-                    for iArmy, strArmy in pairs(tblArmy) do
-                        if strArmy == armyName then
-                            resultList[GetArmyBrain(iArmy)] = true
+                        local oBrain = GetArmyBrain(iArmy)
+                        if oBrain and (oBrain.M28AI or (ScenarioInfo.type == 'campaign_coop' and string.sub(strArmy, 1, 6) == 'Player')) then
+                            resultList[oBrain] = true
                         end
                     end
                 end
-
             end
         end
         return resultList
@@ -50,6 +39,7 @@ end
 
 
 local M28OldAddObjective = AddObjective
+-- @intent Non-destructively chains AddObjective, forks M28Events.ObjectiveAdded with the created objective metadata, and returns the original objective object.
 AddObjective = function(Type,         -- 'primary', 'bonus', etc
         Complete,     -- 'complete', 'incomplete'
         Title,        -- e.g. "Destroy Radar Stations"
@@ -67,37 +57,8 @@ AddObjective = function(Type,         -- 'primary', 'bonus', etc
 end
 
 local M28OldReclaim = Reclaim
+-- @intent Non-destructively chains scenario Reclaim objective creation and forks M28Events.ReclaimTargetObjectiveAdded so M28AI tracks reclaim objective targets.
 Reclaim = function(Type, Complete, Title, Description, Target)
     ForkThread(import('/mods/M28AI/lua/AI/M28Events.lua').ReclaimTargetObjectiveAdded, Type, Complete, Title, Description, Target)
     return M28OldReclaim(Type, Complete, Title, Description, Target)
-end
-
-
---Destructive hook:
-MakeListFromTarget = function(Target)
-    local resultList = {}
-    if Target.Army then
-        resultList[GetArmyBrain(Target.Army)] = true
-    end
-
-    if Target.Armies then
-        local tblArmy = ListArmies()
-        for _, armyName in Target.Armies do
-            if armyName == "HumanPlayers" then
-                for iArmy, strArmy in pairs(tblArmy) do
-                    if ScenarioInfo.ArmySetup[strArmy].Human or (ScenarioInfo.type == 'campaign_coop' and string.sub(strArmy, 1, 6)  == 'Player') then
-                        resultList[GetArmyBrain(iArmy)] = true
-                    end
-                end
-            else
-                for iArmy, strArmy in pairs(tblArmy) do
-                    if strArmy == armyName then
-                        resultList[GetArmyBrain(iArmy)] = true
-                    end
-                end
-            end
-
-        end
-    end
-    return resultList
 end
