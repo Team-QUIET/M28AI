@@ -25,6 +25,7 @@ local M28Config = import('/mods/M28AI/lua/M28Config.lua')
 M28SpatialGridGuards = import('/mods/M28AI/lua/AI/guards/spatial_grid_guards.lua')
 
 _m28Cat = false
+-- @intent Lazily build and cache the module's 41 precomposed naval/amphibious category masks once M28UnitInfo categories are ready/finalized; returns the category table or nil if the categories global is unavailable.
 function _m28InitCat()
     if not(categories) then return nil end
     local t = {
@@ -133,6 +134,12 @@ iLongRangeBattleshipThreshold = 80 --Battleships with 80+ range qualify as long-
 iLongRangeCruiserDestroyerThreshold = 60 --Cruisers/destroyers with 60+ range qualify as long-range support
 iLongRangeSupportMaxDistance = 100 --Long-range units must be within this distance of combat zone
 
+-- @intent Partition friendly combat ships across the current and adjacent water zones into long-range support units (battleships >=80 range, cruisers/destroyers >=60 range) and screening frigates; returns (ratio, lrCount, lrUnits, frigates, totalHeavyMass, lrMass).
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPond : Int?
+-- @param iWaterZone : Int?
+-- @requires iTeam >= 1
 function GetLongRangeSupportInfo(tCombatUnits, iTeam, iPond, iWaterZone)
     --[[Returns info about long-range support ships in a combat unit table
     Also checks adjacent water zones for long-range support ships AND frigates
@@ -155,6 +162,7 @@ function GetLongRangeSupportInfo(tCombatUnits, iTeam, iPond, iWaterZone)
     local tProcessedUnits = {} --Track units already processed to avoid duplicates
 
     --Helper function to process a single unit
+    -- @intent Deduplicate and classify one live combat ship as a screening frigate, qualifying long-range support ship, or standard heavy ship, accumulating mass and unit lists for GetLongRangeSupportInfo.
     local function ProcessUnit(oUnit, bFromAdjacentZone)
         if oUnit.Dead or tProcessedUnits[oUnit] then return end
         tProcessedUnits[oUnit] = true
@@ -243,6 +251,13 @@ function GetLongRangeSupportInfo(tCombatUnits, iTeam, iPond, iWaterZone)
     return iLongRangeSupportRatio, iLongRangeSupportCount, tLongRangeSupportUnits, tFrigateUnits, iTotalHeavyShipMass, iLongRangeSupportMass
 end
 
+-- @intent Decide whether frigates should enter aggressive screening mode for heavy long-range ships (requiring >=3 frigates, >=25% LR heavy-ship mass ratio, >=1 LR unit, and at least one LR unit within 150u of the combat midpoint; interacts with P14-A5 air-retreat override).
+-- @verify L2
+-- @param iLongRangeSupportRatio : Scalar
+-- @param iLongRangeSupportCount : Int
+-- @param iFrigateCount : Int?
+-- @param result : Bool
+-- @ensures result => (iLongRangeSupportRatio >= iMinLongRangeSupportRatio and iLongRangeSupportCount >= iMinLongRangeSupportCount and not isNil(iFrigateCount) and iFrigateCount >= 3)
 function ShouldFrigatesScreen(iLongRangeSupportRatio, iLongRangeSupportCount, tLongRangeSupportUnits, tCombatZoneMidpoint, iFrigateCount)
     --[[Determines if frigates should use aggressive screening behavior
     Conditions:
@@ -295,6 +310,12 @@ function ShouldFrigatesScreen(iLongRangeSupportRatio, iLongRangeSupportCount, tL
     return true
 end
 
+-- @intent Return a 3D naval rally position for iPond/iWaterZone on iTeam, preferring the closest core-base water zone (offset 8u from a friendly HQ factory toward midpoint when playable) and refreshing pond rally zones if none are cached.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @requires iTeam >= 1 and iPond >= 1 and iWaterZone >= 1
 function GetNearestWaterRallyPoint(tWZData, iTeam, iPond, iWaterZone)
     local sFunctionRef = 'GetNearestWaterRallyPoint'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -351,6 +372,7 @@ function GetNearestWaterRallyPoint(tWZData, iTeam, iPond, iWaterZone)
     end
 end
 
+-- @intent Lazily resolve and memoize the NavUtils hover-layer plateau label at tWZData's midpoint on tWZData.M28HoverPlateau; returns the plateau label or nil.
 local function GetWaterZoneHoverPlateau(tWZData)
     local vPlateau = tWZData.M28HoverPlateau
     if vPlateau == nil then
@@ -360,6 +382,11 @@ local function GetWaterZoneHoverPlateau(tWZData)
     return vPlateau or nil
 end
 
+-- @intent Rebuild M28Team.tTeamData[iTeam][subrefiRallyPointWaterZonesByPond][iPond] from playable core-base water zones, falling back to the water zone closest to a friendly land rally zone or closest friendly base.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPond : Int
+-- @requires iTeam >= 1 and iPond >= 1
 function RefreshWaterRallyPoints(iTeam, iPond)
     local sFunctionRef = 'RefreshWaterRallyPoints'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -436,6 +463,11 @@ function RefreshWaterRallyPoints(iTeam, iPond)
     end
 end
 
+-- @intent Prune dead units and migrate moved units out of tUnits into their current water zone (or land/pond fallback) in-place, enforcing P14-A2 fog-of-war honesty by using last-known positions for enemy units.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iRecordedWaterZone : Int
+-- @requires iTeam >= 1 and iRecordedWaterZone >= 1
 function UpdateUnitPositionsAndWaterZone(aiBrain, tUnits, iTeam, iRecordedWaterZone, bUseLastKnownPosition, bAreAirUnits, tWZTeamData, bUpdateTimeOfLastEnemyPositionCheck, bAreEnemyUnits)
     bUseLastKnownPosition = bUseLastKnownPosition or bAreEnemyUnits
     --Similar to UpdateUnitPositionsAndLandZone
@@ -454,8 +486,9 @@ function UpdateUnitPositionsAndWaterZone(aiBrain, tUnits, iTeam, iRecordedWaterZ
     for iOrigIndex=1, iTableSize do
         if not(tUnits[iOrigIndex]) or tUnits[iOrigIndex].Dead then
             --Remove the entry
+            local oDeadUnit = tUnits[iOrigIndex]
             tUnits[iOrigIndex] = nil
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit '..(tUnits[iOrigIndex].UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(tUnits[iOrigIndex]) or 'nil')..' is dead so removing') end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit '..((oDeadUnit and oDeadUnit.UnitId) or 'nil')..((oDeadUnit and M28UnitInfo.GetUnitLifetimeCount(oDeadUnit)) or 'nil')..' is dead so removing') end
         else
             --Unit still valid, does it have the right water zone?
             if bAreEnemyUnits or bUseLastKnownPosition then
@@ -510,6 +543,7 @@ function UpdateUnitPositionsAndWaterZone(aiBrain, tUnits, iTeam, iRecordedWaterZ
     end
 end
 
+-- @intent Set subrefbWZWantsSupport on tWZTeamData and classify whether remaining tracked enemies in the water zone are exclusively hover or exclusively underwater submersibles.
 function UpdateIfWaterZoneWantsSupport(tWZTeamData, bWantCombatSupport)
     tWZTeamData[M28Map.subrefbWZWantsSupport] = bWantCombatSupport
     --Flag if the target WZ only has hover, or only has antinavy
@@ -528,6 +562,7 @@ function UpdateIfWaterZoneWantsSupport(tWZTeamData, bWantCombatSupport)
     tWZTeamData[M28Map.subrefbWZOnlySubmersibleEnemies] = bOnlySubmersible
 end
 
+-- @intent Unregister oUnit from the traveling-unit list of any previously targeted water zone (refiWZToMoveTo) or land zone (reftiPlateauAndLZToMoveTo) on its team.
 function RemoveUnitFromAnyExistingLandOrWaterZoneItWasPreviouslyTravelingTo(oUnit, sRefForTableOfTravelingUnits)
     if not(oUnit) then return end
     local iExistingWZ = oUnit[refiWZToMoveTo]
@@ -561,6 +596,11 @@ function RemoveUnitFromAnyExistingLandOrWaterZoneItWasPreviouslyTravelingTo(oUni
     end
 end
 
+-- @intent Assign a valid non-engineer unit to travel to iTargetWaterZone in iTargetPond, updating traveling-unit trackers, clearing stale land-zone travel refs, and issuing a tracked move to the target midpoint.
+-- @verify L2
+-- @param iTargetPond : Int
+-- @param iTargetWaterZone : Int
+-- @requires iTargetPond >= 1 and iTargetWaterZone >= 1
 function GetUnitToTravelToWaterZone(oUnit, iTargetPond, iTargetWaterZone, subrefWZTUnitTypeTravelingHere)
     --Intended for non-engineer units (engineers are handled separately)
     if not(M28UnitInfo.IsUnitValid(oUnit)) then return false end
@@ -587,6 +627,10 @@ function GetUnitToTravelToWaterZone(oUnit, iTargetPond, iTargetWaterZone, subref
     M28Orders.IssueTrackedMove(oUnit, tWZData[M28Map.subrefMidpoint], iOrderReissueDistToUse, false, 'NTWZ'..iTargetWaterZone)
 end
 
+-- @intent Remove oUnit from its target water zone's traveling list (scouts/frigates) and clear oUnit[refiWZToMoveTo].
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function RemoveUnitFromListOfUnitsTravelingToWaterZone(oUnit, iTeam)
     local sFunctionRef = 'RemoveUnitFromListOfUnitsTravelingToWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -618,6 +662,10 @@ function RemoveUnitFromListOfUnitsTravelingToWaterZone(oUnit, iTeam)
 end
 
 
+-- @intent Run one tick-budgeted sweep across all ponds and water zones for iTeam, refreshing active/periodic zones via ManageSpecificWaterZone, pruning stale M28IncomingMAA entries, and dynamically recomputing subrefbUseFrigatesAsScoutsByPond per cycle (P14-A4).
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function ManageAllWaterZones(aiBrain, iTeam)
     local sFunctionRef = 'ManageAllWaterZones'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -638,7 +686,6 @@ function ManageAllWaterZones(aiBrain, iTeam)
     --Cycle through water zones
     for iPond, tPondSubtable in M28Map.tPondDetails do
         RefreshWaterRallyPoints(iTeam, iPond)
-        local bAlreadyUsingFrigatesAsScouts = M28Team.tTeamData[iTeam][M28Team.subrefbUseFrigatesAsScoutsByPond][iPond]
         local bHaveCoreWZWithAdjacentEnemies = false
         if tPondSubtable[M28Map.subrefPondWaterZones] ~= nil and next(tPondSubtable[M28Map.subrefPondWaterZones]) ~= nil then
             for iWaterZone, tWZData in tPondSubtable[M28Map.subrefPondWaterZones] do
@@ -699,23 +746,31 @@ function ManageAllWaterZones(aiBrain, iTeam)
                         end
                     end
                 end
-                if not(bAlreadyUsingFrigatesAsScouts) and not(bHaveCoreWZWithAdjacentEnemies) then
+                if not(bHaveCoreWZWithAdjacentEnemies) then
                     bHaveCoreWZWithAdjacentEnemies = tWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentWZ]
                 end
             end
         else
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Warning - no water zones found for pond '..iPond) end
         end
-        --1-of flag in game where will switch to using frigates as scouts for a pond (done as 1-off as not sure if will cause issues with scout logic if switch between having frigates acting as scouts and then not later; would probably work ok though if after testing decide want to change
-        if not(bAlreadyUsingFrigatesAsScouts) and not(bHaveCoreWZWithAdjacentEnemies) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] >= 25 and M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyNavalFactoryTech] >= 3 and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryNavalSurface) >= 20 then
-            M28Team.tTeamData[iTeam][M28Team.subrefbUseFrigatesAsScoutsByPond][iPond] = true
-        end
+        --Dynamic per-cycle evaluation (P14-A4): drop back to normal thresholds whenever pond is contested
+        local bShouldUseFrigatesAsScouts = not(bHaveCoreWZWithAdjacentEnemies)
+            and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] or 0) >= 25
+            and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyNavalFactoryTech] or 0) >= 3
+            and M28Conditions.GetTeamLifetimeBuildCount(iTeam, M28UnitInfo.refCategoryNavalSurface) >= 20
+        M28Team.tTeamData[iTeam][M28Team.subrefbUseFrigatesAsScoutsByPond][iPond] = bShouldUseFrigatesAsScouts
     end
     iCurRefreshCount = iCurRefreshCount + iCurCycleRefreshCount
     tWZRefreshCountByTeam[iTeam] = iCurRefreshCount
 
 end
 
+-- @intent Recompute air-to-ground (incl. torpedo), air-to-air, and other enemy air threat totals on tWZTeamData from reftWZEnemyAirUnits and update M28Intel air threat tracking.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @requires iTeam >= 1 and iPond >= 1 and iWaterZone >= 1
 function RecordAirThreatForWaterZone(tWZTeamData, iTeam, iPond, iWaterZone)
     --NOTE: M28Navy uses similar logic for RecordAirThreatForWaterZone
     local sFunctionRef = 'RecordAirThreatForWaterZone'
@@ -744,6 +799,12 @@ function RecordAirThreatForWaterZone(tWZTeamData, iTeam, iPond, iWaterZone)
 
 end
 
+-- @intent Recompute enemy/allied surface, submersible, anti-navy, ground-AA, shield-adjusted, and best-range threat metrics for tWZTeamData, update M28Intel surprise/type tracking, and set combat/MAA demand flags.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @requires iTeam >= 1 and iPond >= 1 and iWaterZone >= 1
 function RecordGroundThreatForWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone)
     --Records the different types of threat for the water zone
 
@@ -907,7 +968,7 @@ function RecordGroundThreatForWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWat
                 if (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) >  tWZTeamData[M28Map.subrefWZBestAlliedSubmersibleRange] and EntityCategoryContains(M28UnitInfo.refCategorySubmarine, oUnit.UnitId) then
                     tWZTeamData[M28Map.subrefWZBestAlliedSubmersibleRange] = oUnit[M28UnitInfo.refiAntiNavyRange]
                 end
-                if ((oUnit[M28UnitInfo.refiDFRange] or 0) > 0 or (oUnit[M28UnitInfo.refiAntiNavyRange] or 0)) and not(EntityCategoryContains(categories.MOBILE, oUnit.UnitId)) then
+                if ((oUnit[M28UnitInfo.refiDFRange] or 0) > 0 or (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) > 0) and not(EntityCategoryContains(categories.MOBILE, oUnit.UnitId)) then
                     table.insert(toFriendlyDefences, oUnit)
                 end
             elseif bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Unit isnt yet complete, fraction complete='..oUnit:GetFractionComplete()..'; Unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; DF range='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; Combat threat rating='..M28UnitInfo.GetCombatThreatRating({ oUnit }, true)..'; Antinavy range='..(oUnit[M28UnitInfo.refiAntiNavyRange] or 0)..'; Is this a sub='..tostring(EntityCategoryContains(M28UnitInfo.refCategorySubmarine, oUnit.UnitId))..'; AA threat level of this unit='..M28UnitInfo.GetAirThreatLevel({ oUnit }, true,           false,          true,                   false,              false,              false,              false))
@@ -1028,6 +1089,10 @@ function RecordGroundThreatForWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWat
     tWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentWZ] = bNearbyEnemies
 end
 
+-- @intent Position a mobile naval shield behind its assigned target unit relative to tEnemyBase at a speed- and shield-radius-adjusted standoff distance.
+-- @verify L2
+-- @param oShield : Unit
+-- @param tEnemyBase : Array<Scalar, 3>
 function MoveToShieldTarget(oShield, tEnemyBase)
     local oBP = oShield:GetBlueprint()
     local iShieldDistanceWanted = math.max(3, oBP.Defense.Shield.ShieldSize * 0.5 - 1 - oBP.Physics.MaxSpeed - (oShield[M28Land.refoMobileShieldTarget]:GetBlueprint().Physics.MaxSpeed or 0))
@@ -1045,6 +1110,10 @@ function MoveToShieldTarget(oShield, tEnemyBase)
     M28Orders.IssueTrackedMove(oShield, M28Utilities.MoveInDirection(oShield[M28Land.refoMobileShieldTarget]:GetPosition(), M28Utilities.GetAngleFromAToB(tEnemyBase,oShield[M28Land.refoMobileShieldTarget]:GetPosition()), iShieldDistanceWanted, true, false, true), math.min(4, iShieldDistanceWanted - 1), false, 'WShU'..oShield[M28Land.refoMobileShieldTarget].UnitId..M28UnitInfo.GetUnitLifetimeCount(oShield[M28Land.refoMobileShieldTarget]))
 end
 
+-- @intent Position a mobile naval stealth boat behind its assigned target unit relative to tEnemyBase within its radar-stealth field radius.
+-- @verify L2
+-- @param oStealth : Unit
+-- @param tEnemyBase : Array<Scalar, 3>
 function MoveToStealthTarget(oStealth, tEnemyBase)
     local oBP = oStealth:GetBlueprint()
     local iStealthDistanceWanted = math.max(8, oBP.Intel.RadarStealthFieldRadius - 1 - oBP.Physics.MaxSpeed - (oStealth[M28Land.refoMobileStealthTarget]:GetBlueprint().Physics.MaxSpeed or 0))
@@ -1052,6 +1121,7 @@ function MoveToStealthTarget(oStealth, tEnemyBase)
     M28Orders.IssueTrackedMove(oStealth, M28Utilities.MoveInDirection(oStealth[M28Land.refoMobileStealthTarget]:GetPosition(), M28Utilities.GetAngleFromAToB(tEnemyBase,oStealth[M28Land.refoMobileStealthTarget]:GetPosition()), iStealthDistanceWanted, true, false, true), math.min(4, iStealthDistanceWanted - 1), false, 'StU'..oStealth[M28Land.refoMobileStealthTarget].UnitId..M28UnitInfo.GetUnitLifetimeCount(oStealth[M28Land.refoMobileStealthTarget]))
 end
 
+-- @intent Pair available mobile shields in tShieldsToAssign with closest unshielded high-value targets in tTeamTargetWZData (with temporary fallback escort when bAssignAllShields is set) and clear refbWZWantsMobileShield once satisfied.
 function ShieldUnitsInWaterZone(tTeamTargetWZData, tShieldsToAssign, bAssignAllShields)
     local sFunctionRef = 'ShieldUnitsInWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -1079,13 +1149,14 @@ function ShieldUnitsInWaterZone(tTeamTargetWZData, tShieldsToAssign, bAssignAllS
                                 iClosestDist = iCurDist
                                 iClosestRef = iShield
                             end
-                            break
                         end
-                        tShieldsToAssign[iClosestRef][M28Land.refoMobileShieldTarget] = oTarget
-                        oTarget[M28Land.refoAssignedMobileShield] = tShieldsToAssign[iClosestRef]
-                        MoveToShieldTarget(tShieldsToAssign[iClosestRef], tTeamTargetWZData[M28Map.reftClosestEnemyBase])
-                        table.remove(tShieldsToAssign, iClosestRef)
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have just removed shield with iClosestRef='..iClosestRef..' from the table of tShieldsToAssign; is table empty='..tostring(M28Utilities.IsTableEmpty(tShieldsToAssign))..'; size of table='..table.getn(tShieldsToAssign)) end
+                        if iClosestRef then
+                            tShieldsToAssign[iClosestRef][M28Land.refoMobileShieldTarget] = oTarget
+                            oTarget[M28Land.refoAssignedMobileShield] = tShieldsToAssign[iClosestRef]
+                            MoveToShieldTarget(tShieldsToAssign[iClosestRef], tTeamTargetWZData[M28Map.reftClosestEnemyBase])
+                            table.remove(tShieldsToAssign, iClosestRef)
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have just removed shield with iClosestRef='..iClosestRef..' from the table of tShieldsToAssign; is table empty='..tostring(M28Utilities.IsTableEmpty(tShieldsToAssign))..'; size of table='..table.getn(tShieldsToAssign)) end
+                        end
                     end
                 end
             end
@@ -1109,14 +1180,15 @@ function ShieldUnitsInWaterZone(tTeamTargetWZData, tShieldsToAssign, bAssignAllS
                                     iClosestDist = iCurDist
                                     iClosestRef = iShield
                                 end
-                                break
                             end
-                            --Dont record the shield as helpin this unit, instead just have it move to the unit temporarily - so only change the variable so movetoshieldtarget works
-                            tShieldsToAssign[iClosestRef][M28Land.refoMobileShieldTarget] = oTarget
-                            MoveToShieldTarget(tShieldsToAssign[iClosestRef], tTeamTargetWZData[M28Map.reftClosestEnemyBase])
-                            tShieldsToAssign[iClosestRef][M28Land.refoMobileShieldTarget] = nil
-                            table.remove(tShieldsToAssign, iClosestRef)
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Backup shield assignment - Have removed shield with iClosestRef='..iClosestRef..' from the table of tShieldsToAssign; is table empty='..tostring(M28Utilities.IsTableEmpty(tShieldsToAssign))..'; size of table='..table.getn(tShieldsToAssign)) end
+                            if iClosestRef then
+                                --Dont record the shield as helpin this unit, instead just have it move to the unit temporarily - so only change the variable so movetoshieldtarget works
+                                tShieldsToAssign[iClosestRef][M28Land.refoMobileShieldTarget] = oTarget
+                                MoveToShieldTarget(tShieldsToAssign[iClosestRef], tTeamTargetWZData[M28Map.reftClosestEnemyBase])
+                                tShieldsToAssign[iClosestRef][M28Land.refoMobileShieldTarget] = nil
+                                table.remove(tShieldsToAssign, iClosestRef)
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Backup shield assignment - Have removed shield with iClosestRef='..iClosestRef..' from the table of tShieldsToAssign; is table empty='..tostring(M28Utilities.IsTableEmpty(tShieldsToAssign))..'; size of table='..table.getn(tShieldsToAssign)) end
+                            end
                             if M28Utilities.IsTableEmpty(tShieldsToAssign) then break end
                         end
                     end
@@ -1160,6 +1232,7 @@ function ShieldUnitsInWaterZone(tTeamTargetWZData, tShieldsToAssign, bAssignAllS
     end
 end
 
+-- @intent Pair available mobile stealth boats in tStealthsToAssign with closest unstealthed priority targets in tTeamTargetWZData (with temporary fallback escort when bAssignAllStealths is set) and clear refbWZWantsMobileStealth once satisfied.
 function StealthUnitsInWaterZone(tTeamTargetWZData, tStealthsToAssign, bAssignAllStealths)
     local sFunctionRef = 'StealthUnitsInWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -1188,13 +1261,14 @@ function StealthUnitsInWaterZone(tTeamTargetWZData, tStealthsToAssign, bAssignAl
                                 iClosestDist = iCurDist
                                 iClosestRef = iStealth
                             end
-                            break
                         end
-                        tStealthsToAssign[iClosestRef][M28Land.refoMobileStealthTarget] = oTarget
-                        oTarget[M28Land.refoAssignedMobileStealth] = tStealthsToAssign[iClosestRef]
-                        MoveToStealthTarget(tStealthsToAssign[iClosestRef], tTeamTargetWZData[M28Map.reftClosestEnemyBase])
-                        table.remove(tStealthsToAssign, iClosestRef)
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have just removed Stealth with iClosestRef='..iClosestRef..' from the table of tStealthsToAssign; is table empty='..tostring(M28Utilities.IsTableEmpty(tStealthsToAssign))..'; size of table='..table.getn(tStealthsToAssign)) end
+                        if iClosestRef then
+                            tStealthsToAssign[iClosestRef][M28Land.refoMobileStealthTarget] = oTarget
+                            oTarget[M28Land.refoAssignedMobileStealth] = tStealthsToAssign[iClosestRef]
+                            MoveToStealthTarget(tStealthsToAssign[iClosestRef], tTeamTargetWZData[M28Map.reftClosestEnemyBase])
+                            table.remove(tStealthsToAssign, iClosestRef)
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have just removed Stealth with iClosestRef='..iClosestRef..' from the table of tStealthsToAssign; is table empty='..tostring(M28Utilities.IsTableEmpty(tStealthsToAssign))..'; size of table='..table.getn(tStealthsToAssign)) end
+                        end
                     end
                 end
             end
@@ -1217,14 +1291,15 @@ function StealthUnitsInWaterZone(tTeamTargetWZData, tStealthsToAssign, bAssignAl
                                 iClosestDist = iCurDist
                                 iClosestRef = iStealth
                             end
-                            break
                         end
-                        --Dont record the Stealth as helpin this unit, instead just have it move to the unit temporarily - so only change the variable so movetoStealthtarget works
-                        tStealthsToAssign[iClosestRef][M28Land.refoMobileStealthTarget] = oTarget
-                        MoveToStealthTarget(tStealthsToAssign[iClosestRef], tTeamTargetWZData[M28Map.reftClosestEnemyBase])
-                        tStealthsToAssign[iClosestRef][M28Land.refoMobileStealthTarget] = nil
-                        table.remove(tStealthsToAssign, iClosestRef)
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Backup Stealth assignment - Have removed Stealth with iClosestRef='..iClosestRef..' from the table of tStealthsToAssign; is table empty='..tostring(M28Utilities.IsTableEmpty(tStealthsToAssign))..'; size of table='..table.getn(tStealthsToAssign)) end
+                        if iClosestRef then
+                            --Dont record the Stealth as helpin this unit, instead just have it move to the unit temporarily - so only change the variable so movetoStealthtarget works
+                            tStealthsToAssign[iClosestRef][M28Land.refoMobileStealthTarget] = oTarget
+                            MoveToStealthTarget(tStealthsToAssign[iClosestRef], tTeamTargetWZData[M28Map.reftClosestEnemyBase])
+                            tStealthsToAssign[iClosestRef][M28Land.refoMobileStealthTarget] = nil
+                            table.remove(tStealthsToAssign, iClosestRef)
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Backup Stealth assignment - Have removed Stealth with iClosestRef='..iClosestRef..' from the table of tStealthsToAssign; is table empty='..tostring(M28Utilities.IsTableEmpty(tStealthsToAssign))..'; size of table='..table.getn(tStealthsToAssign)) end
+                        end
                         if M28Utilities.IsTableEmpty(tStealthsToAssign) then break end
                     end
                 end
@@ -1267,6 +1342,12 @@ function StealthUnitsInWaterZone(tTeamTargetWZData, tStealthsToAssign, bAssignAl
     end
 end
 
+-- @intent Retreat depleted mobile naval shields, maintain active shield escorts, and dispatch unassigned shields to threatened or combat-bearing water zones (or adjacent land zones for hover/amphibious shields), falling back to the water rally point.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @requires iTeam >= 1 and iPond >= 1 and iWaterZone >= 1
 function ManageMobileShieldsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tMobileShields)
     local sFunctionRef = 'ManageMobileShieldsInWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -1289,7 +1370,7 @@ function ManageMobileShieldsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWat
                 oClosestBrain = oBrain
             end
         end
-        tEnemyBase = M28Map.PlayerStartPoints[oClosestBrain:GetArmyIndex()]
+        tEnemyBase = (oClosestBrain and M28Map.PlayerStartPoints[oClosestBrain:GetArmyIndex()]) or tWZData[M28Map.subrefMidpoint]
     end
 
     for iUnit, oUnit in tMobileShields do
@@ -1297,7 +1378,7 @@ function ManageMobileShieldsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWat
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering what to do with unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iCurShield='..iCurShield..'; iMaxShield='..iMaxShield) end
         if not(oUnit[M28UnitInfo.refbEasyBrain]) and iCurShield < iMaxShield * 0.5 and
         --Want to avoid shield leaving cruiser defenceless
-        (tWZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ] or iCurShield < iMaxShield * 0.3 or not(oUnit[M28Land.refoMobileShieldTarget].UnitId) or not(EntityCategoryContains(M28UnitInfo.refCategoryCruiser, oUnit[M28Land.refoMobileShieldTarget].UnitId))) then
+        (tWZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ] or iCurShield < iMaxShield * 0.3 or not(oUnit[M28Land.refoMobileShieldTarget]) or not(oUnit[M28Land.refoMobileShieldTarget].UnitId) or not(EntityCategoryContains(M28UnitInfo.refCategoryCruiser, oUnit[M28Land.refoMobileShieldTarget].UnitId))) then
             --Retreat
             table.insert(tShieldsToRetreat, oUnit)
         elseif oUnit[M28Land.refoMobileShieldTarget] and M28UnitInfo.IsUnitValid(oUnit[M28Land.refoMobileShieldTarget]) then
@@ -1416,6 +1497,12 @@ function ManageMobileShieldsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWat
     end
 end
 
+-- @intent Maintain active mobile stealth escorts and dispatch unassigned stealth boats to threatened or combat-bearing water zones on iPond, falling back to the nearest water rally point when no targets exist.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @requires iTeam >= 1 and iPond >= 1 and iWaterZone >= 1
 function ManageMobileStealthsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tMobileStealths)
     local sFunctionRef = 'ManageMobileStealthsInWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -1436,7 +1523,7 @@ function ManageMobileStealthsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWa
                 oClosestBrain = oBrain
             end
         end
-        tEnemyBase = M28Map.PlayerStartPoints[oClosestBrain:GetArmyIndex()]
+        tEnemyBase = (oClosestBrain and M28Map.PlayerStartPoints[oClosestBrain:GetArmyIndex()]) or tWZData[M28Map.subrefMidpoint]
     end
 
     for iUnit, oUnit in tMobileStealths do
@@ -1512,6 +1599,12 @@ function ManageMobileStealthsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWa
     end
 end
 
+-- @intent Stamp oUnit's active water-zone assignment ID, priority value, and timestamp while clearing any prior land-zone assignment.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param iWaterZone : Int
+-- @param iCurWZValue : Scalar
+-- @requires iWaterZone >= 1
 function RecordUnitAsReceivingWaterZoneAssignment(oUnit, iWaterZone, iCurWZValue)
     oUnit[refiCurrentWZAssignmentValue] = iCurWZValue
     oUnit[refiCurrentAssignmentWaterZone] = iWaterZone
@@ -1521,12 +1614,17 @@ function RecordUnitAsReceivingWaterZoneAssignment(oUnit, iWaterZone, iCurWZValue
     end
 end
 
+-- @intent Return the NavUtils pathing layer constant (refPathingTypeHover or refPathingTypeAmphibious) for hover/amphibious units transiting between water and land, or nil for pure naval/land motion types.
 function GetWaterLandMovementLayer(oUnit)
     local sMotion = __blueprints[oUnit.UnitId].Physics.MotionType
     if sMotion == 'RULEUMT_Hover' or sMotion == 'RULEUMT_AmphibiousFloating' then return M28Map.refPathingTypeHover end
     if sMotion == 'RULEUMT_Amphibious' then return M28Map.refPathingTypeAmphibious end
 end
 
+-- @intent Compute a playable, same-label NavUtils path on sLayer from tStart to tDestination (rejecting paths crossing pacifist zones when pacifist mode is active); returns waypoint array or nil.
+-- @verify L2
+-- @param sLayer : String
+-- @param tStart : Array<Scalar, 3>
 function GetWaterTransitPath(sLayer, tStart, tDestination)
     if not(tDestination and tDestination[1] and tDestination[3]) or not(M28Conditions.IsLocationInPlayableArea(tDestination)) then return nil end
     local iLabel = NavUtils.GetLabel(sLayer, tStart)
@@ -1552,10 +1650,16 @@ end
 
 local refCatWaterTransitAllies = M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryAntiNavy
 
+-- @intent Gather deduplicated, EntityId-sorted friendly/enemy units and playable coastal land-zone exit candidates across iPond and adjacent land zones for amphibious/hover water-to-land transit evaluation.
+-- @verify L2
+-- @param iPond : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iTeam >= 1
 function GetWaterTransitContext(tWZData, tWZTeamData, iPond, iTeam)
     local tContext = {candidates = {}, enemies = {}, allies = {}, team = iTeam, water = tWZTeamData}
     local tSeenZones, tSeenTeamData, tSeenEnemies, tSeenAllies = {}, {}, {}, {}
     local iEnemyCount, iAllyCount = 0, 0
+    -- @intent Deduplicate and append live enemy units and completed land/anti-navy allied units from a single zone team-data table into tContext.
     local function AddTeamData(tData)
         if not(tData) or tSeenTeamData[tData] then return end
         tSeenTeamData[tData] = true
@@ -1581,6 +1685,7 @@ function GetWaterTransitContext(tWZData, tWZTeamData, iPond, iTeam)
             end
         end
     end
+    -- @intent Register a coastal land zone (iPlateau, iZone) once into tContext, ingesting its and its adjacent land zones' combat units and adding non-pacifist midpoints as exit candidates.
     local function AddLand(iPlateau, iZone)
         local sKey = tostring(iPlateau)..':'..tostring(iZone)
         if tSeenZones[sKey] then return end
@@ -1615,6 +1720,13 @@ function GetWaterTransitContext(tWZData, tWZTeamData, iPond, iTeam)
     return tContext
 end
 
+-- @intent Evaluate whether tUnits can safely traverse tPath on sLayer against fog-of-war-filtered ground and anti-navy threats along each wet/dry path segment, comparing nearby pathable allied threat against enemy threat (or requiring zero threat when bRegroup is true).
+-- @verify L2
+-- @param tContext.enemies : Table
+-- @param sLayer : String
+-- @param bRegroup : Bool
+-- @param result : Bool
+-- @ensures len(tContext.enemies) == 0 => result
 function IsWaterTransitRouteSafe(tContext, tUnits, sLayer, tPath, bRegroup)
     if table.getn(tContext.enemies) == 0 then return true end
     local tGroundEnemies, tNavalEnemies, tNearbyAllies, tSeen = {}, {}, {}, {}
@@ -1723,6 +1835,12 @@ function IsWaterTransitRouteSafe(tContext, tUnits, sLayer, tPath, bRegroup)
         and M28UnitInfo.GetCombatThreatRating(tNearbyAllies, false, false, false, true) >= iEnemyNavy * 1.25
 end
 
+-- @intent Track remaining path distance for oUnit moving toward tDestination on sLayer every 5s; returns false and blacklists the exit for 40s (M28WaterBlockedExit) if no path exists or no >=5u progress occurs within 25s.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param tDestination : Array<Scalar, 3>
+-- @param sLayer : String
+-- @param bRegroup : Bool
 function UpdateWaterTransitProgress(oUnit, tDestination, sLayer, bRegroup)
     local iNow, tPosition = GetGameTimeSeconds(), oUnit:GetPosition()
     local sState = bRegroup and 'M28WaterRegroupProgress' or 'M28WaterTransit'
@@ -1751,6 +1869,13 @@ function UpdateWaterTransitProgress(oUnit, tDestination, sLayer, bRegroup)
     return true
 end
 
+-- @intent Compute a deterministic ring-spaced regroup position around tAnchor on sLayer that has a safe regroup transit path for oUnit, falling back to oUnit's current position if all 4 quadrants fail.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param tAnchor : Array<Scalar, 3>
+-- @param sLayer : String
+-- @param iIndex : Int
+-- @requires iIndex >= 1
 function GetWaterTransitSpread(oUnit, tAnchor, sLayer, iIndex, tContext, tUnits)
     local iSpacing = math.max(6, (__blueprints[oUnit.UnitId].SizeX or 2)*1.5)
     local iRing = 1 + math.floor((iIndex-1)/8)
@@ -1764,6 +1889,12 @@ function GetWaterTransitSpread(oUnit, tAnchor, sLayer, iIndex, tContext, tUnits)
     return oUnit:GetPosition()
 end
 
+-- @intent Cluster unassigned amphibious/hover units stranded in iWaterZone by movement layer and nav label, select safe coastal land-zone exits (or preserve live land-route transits), and regroup blocked units at safe spread anchors.
+-- @verify L2
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iWaterZone >= 1 and iTeam >= 1
 function MoveUnassignedLandUnits(tWZData, tWZTeamData, iPond, iWaterZone, iTeam, tAmphibiousUnits)
     local tAvailable, tGroups, tSeenUnits = {}, {}, {}
     for _, oUnit in tAmphibiousUnits do
@@ -1809,6 +1940,7 @@ function MoveUnassignedLandUnits(tWZData, tWZTeamData, iPond, iWaterZone, iTeam,
             return a.candidate.zone < b.candidate.zone
         end)
         local tRouteCache = {}
+        -- @intent Memoize per-group pathability and safety checks from tStart to tDestination for the given regroup flag in MoveUnassignedLandUnits.
         local function Route(tDestination, bRegroup)
             local sKey = tostring(tDestination[1])..':'..tostring(tDestination[3])..':'..tostring(bRegroup or false)
             if tRouteCache[sKey] == nil then
@@ -1817,6 +1949,7 @@ function MoveUnassignedLandUnits(tWZData, tWZTeamData, iPond, iWaterZone, iTeam,
             end
             return tRouteCache[sKey]
         end
+        -- @intent Return true if oUnit has an unexpired M28WaterBlockedExit blacklist within 20u of tPosition.
         local function Blocked(oUnit,tPosition)
             local tBlocked = oUnit.M28WaterBlockedExit
             return tBlocked and tBlocked.untilTime > GetGameTimeSeconds() and M28Utilities.GetDistanceBetweenPositions(tBlocked.position,tPosition) <= 20
@@ -1904,6 +2037,12 @@ function MoveUnassignedLandUnits(tWZData, tWZTeamData, iPond, iWaterZone, iTeam,
     end
 end
 
+-- @intent Run full per-zone naval management for iPond/iWaterZone on iTeam: refresh unit positions and air/ground threats, apply low-intel submarine caution, dispatch shields/stealth/combat/MAA/amphibious/SACU/engineer/scout subsystems, and update support flags.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @requires iTeam >= 1 and iPond >= 1 and iWaterZone >= 1
 function ManageSpecificWaterZone(aiBrain, iTeam, iPond, iWaterZone)
     local sFunctionRef = 'ManageSpecificWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -2017,6 +2156,7 @@ function ManageSpecificWaterZone(aiBrain, iTeam, iPond, iWaterZone)
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Difference between surface height and terrain height for pond midpoint='..GetSurfaceHeight(M28Map.tPondDetails[iPond][M28Map.subrefPondMidpoint][1],  M28Map.tPondDetails[iPond][M28Map.subrefPondMidpoint][3]) - GetTerrainHeight(M28Map.tPondDetails[iPond][M28Map.subrefPondMidpoint][1],  M28Map.tPondDetails[iPond][M28Map.subrefPondMidpoint][3])) end
 
+        -- @intent Queue oUnit into reftoWZUnitsWantingMobileShield and/or reftoWZUnitsWantingMobileStealth based on mass thresholds, enemy air threat, unit class, and enemy omni coverage (<=20).
         local function RecordIfUnitWantsShieldOrStealth(oUnit)
             iUnitMassCost = (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit))
             if iUnitMassCost >= iMobileShieldMassThreshold and (iUnitMassCost >= iMobileShieldHigherMAAMassThreshold or iMobileShieldHigherMAAMassThreshold == iMobileShieldMassThreshold or not(EntityCategoryContains(M28UnitInfo.refCategoryMAA, oUnit.UnitId))) then
@@ -2108,8 +2248,8 @@ function ManageSpecificWaterZone(aiBrain, iTeam, iPond, iWaterZone)
                                 end
                                 --Is this a land unit traveling from 1 island to another island? In which case also want to consider
                             elseif oUnit[refiCurrentAssignmentWaterZone] == nil and oUnit[M28Land.refiCurrentAssignmentPlateauAndLZ] and oUnit[M28Land.refiCurrentAssignmentPlateauAndLZ][2] then
-                                local tLastOrder = oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]]
-                                if tLastOrder and tLastOrder[M28Orders.subrefiOrderType] == M28Orders.refiOrderIssueMove then
+                                local tLastOrder = oUnit[M28Orders.reftiLastOrders] and oUnit[M28Orders.refiOrderCount] and oUnit[M28Orders.reftiLastOrders][oUnit[M28Orders.refiOrderCount]]
+                                if tLastOrder and tLastOrder[M28Orders.subrefiOrderType] == M28Orders.refiOrderIssueMove and tLastOrder[M28Orders.subreftOrderPosition] then
                                     local tAssignmentLZData = M28Map.tAllPlateaus[oUnit[M28Land.refiCurrentAssignmentPlateauAndLZ][1]][M28Map.subrefPlateauLandZones][oUnit[M28Land.refiCurrentAssignmentPlateauAndLZ][2]]
 
                                     iLZIslandGivingOrder = NavUtils.GetLabel(M28Map.refPathingTypeLand, tAssignmentLZData[M28Map.subrefMidpoint])
@@ -2121,6 +2261,18 @@ function ManageSpecificWaterZone(aiBrain, iTeam, iPond, iWaterZone)
 
                                 end
                                 if bIncludeUnit then
+                                    if EntityCategoryContains((_m28Cat and _m28Cat[16] or _m28InitCat and _m28InitCat()[16] or (M28UnitInfo.refCategorySubmarine - M28UnitInfo.refCategorySeraphimDestroyer - categories.uas0401)), oUnit.UnitId) then
+                                        table.insert(tAvailableSubmarines, oUnit)
+                                    elseif EntityCategoryContains((_m28Cat and _m28Cat[8] or _m28InitCat and _m28InitCat()[8] or (M28UnitInfo.refCategoryMAA + M28UnitInfo.refCategoryNavalAA)), oUnit.UnitId) then
+                                        table.insert(tAvailableMAA, oUnit)
+                                    elseif ((oUnit[M28UnitInfo.refiDFRange] or 0) > 0 or (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) > 0) and EntityCategoryContains((_m28Cat and _m28Cat[17] or _m28InitCat and _m28InitCat()[17] or (M28UnitInfo.refCategoryNavalSurface + categories.HOVER - M28UnitInfo.refCategoryLandExperimental * M28UnitInfo.refCategoryAmphibious - M28UnitInfo.refCategoryLandCombat * categories.AMPHIBIOUS + M28UnitInfo.refCategorySeraphimDestroyer + categories.uas0401)), oUnit.UnitId) then
+                                        table.insert(tAvailableCombatUnits, oUnit)
+                                        table.insert(tWZTeamData[M28Map.subrefWZTAlliedCombatUnits], oUnit)
+                                    elseif EntityCategoryContains(M28UnitInfo.refCategoryMissileShip, oUnit.UnitId) then
+                                        table.insert(tMissileShips, oUnit)
+                                    else
+                                        table.insert(tAmphibiousUnits, oUnit)
+                                    end
                                     RecordUnitAsReceivingWaterZoneAssignment(oUnit, iWaterZone, iCurWZValue)
                                 else
                                     table.insert(tUnavailableUnitsInThisWZ, oUnit)
@@ -2281,6 +2433,10 @@ function ManageSpecificWaterZone(aiBrain, iTeam, iPond, iWaterZone)
 
 end
 
+-- @intent Mark subrefWZbContainsNavalBuildLocation on every water zone containing a friendly active M28 brain's naval build location across all ponds.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function FlagWaterZoneStartPositions(iTeam)
     local sFunctionRef = 'FlagWaterZoneStartPositions'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -2315,6 +2471,10 @@ function FlagWaterZoneStartPositions(iTeam)
     end
 end
 
+-- @intent Long-running team thread that periodically recomputes defensive zone priority values (subrefWZTValue), refreshes naval economic objectives, and updates core-base flags (subrefWZbCoreBase) across all ponds.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function AssignValuesToWaterZones(iTeam)
     --Periodically cycles through every water zone and refreshes the unit details
     local sFunctionRef = 'AssignValuesToWaterZones'
@@ -2376,6 +2536,10 @@ function AssignValuesToWaterZones(iTeam)
     end
 end
 
+-- @intent Main per-team naval coordinator thread that waits for map/team init and campaign AI delay, forks AssignValuesToWaterZones, and loops ManageAllWaterZones while active friendly M28 brains remain.
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function WaterZoneOverseer(iTeam)
     --Periodically cycles through every water zone and refreshes the unit details
     local sFunctionRef = 'WaterZoneOverseer'
@@ -2388,9 +2552,11 @@ function WaterZoneOverseer(iTeam)
     WaitSeconds(1) --make sure other code such as team initialisation has run
 
     local aiBrain = M28Team.GetFirstActiveM28Brain(iTeam)
+    if not(aiBrain) then return end
 
-    if aiBrain.HostileCampaignAI and tonumber(ScenarioInfo.Options.CmpAIDelay) > GetGameTimeSeconds() + 1 then
-        WaitSeconds(tonumber(ScenarioInfo.Options.CmpAIDelay) - GetGameTimeSeconds()-1.0)
+    local iCmpAIDelay = ScenarioInfo and ScenarioInfo.Options and tonumber(ScenarioInfo.Options.CmpAIDelay)
+    if aiBrain.HostileCampaignAI and iCmpAIDelay and iCmpAIDelay > GetGameTimeSeconds() + 1 then
+        WaitSeconds(iCmpAIDelay - GetGameTimeSeconds() - 1.0)
     end
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to start the main loop for water zones provided we have friendly M28 brains in the team '..iTeam..'; is table empty='..tostring(((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil or next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) == nil))) end
@@ -2424,6 +2590,12 @@ function WaterZoneOverseer(iTeam)
     end
 end
 
+-- @intent Populate tWZTeamData[reftoNearestCombatEnemies] from this zone, adjacent water zones, and long-range adjacent shore threats using P14-A2 fog-of-war-honest positions; returns (bestAntiNavyRange, bestCombatRange, bestUnderwaterRange).
+-- @verify L2
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iWaterZone >= 1 and iTeam >= 1
 function RecordClosestAdjacentRangesAndEnemies(tWZData, tWZTeamData, iPond, iWaterZone, iTeam)
     local sFunctionRef = 'RecordClosestAdjacentRangesAndEnemies'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -2473,9 +2645,10 @@ function RecordClosestAdjacentRangesAndEnemies(tWZData, tWZTeamData, iPond, iWat
                 if ((tAltWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tAltWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) and tAltWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] >= 10 then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iDistThresholdToAlwaysInclude='..iDistThresholdToAlwaysInclude..'; Adj WZ segX size='..(tAltWZData[M28Map.subrefWZMaxSegX] - tAltWZData[M28Map.subrefWZMinSegX])..'; Base WZ segX size='..(tWZData[M28Map.subrefWZMaxSegX] - tWZData[M28Map.subrefWZMinSegX])..'; Adj WZ segZ size='..(tAltWZData[M28Map.subrefWZMaxSegZ] - tAltWZData[M28Map.subrefWZMinSegZ])..'; Base WZ segZ size='..(tWZData[M28Map.subrefWZMaxSegZ] - tWZData[M28Map.subrefWZMinSegZ])..'; Land zone seg size='..M28Map.iLandZoneSegmentSize) end
                     for iUnit, oUnit in tAltWZTeamData[M28Map.subrefTEnemyUnits] do
-                        if M28UnitInfo.IsUnitValid(oUnit) and ((oUnit[M28UnitInfo.refiDFRange] or 0) > 0 or (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) > 0) and oUnit:GetFractionComplete() >= 0.95 then
-                            iCurDistUntilInRange = M28Utilities.GetDistanceBetweenPositions((oUnit[M28UnitInfo.reftLastKnownPositionByTeam][iTeam] or oUnit:GetPosition()), tMidpoint) - math.max((oUnit[M28UnitInfo.refiDFRange] or 0), (oUnit[M28UnitInfo.refiAntiNavyRange] or 0))
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering enemy unit in adj zone='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iCurDistUntilInRange='..iCurDistUntilInRange..'; iLowestDistUntilInRange='..iLowestDistUntilInRange..'; Actual dist to midpoint ignoring range='..M28Utilities.GetDistanceBetweenPositions((oUnit[M28UnitInfo.reftLastKnownPositionByTeam][iTeam] or oUnit:GetPosition()), tMidpoint)..'; AdjWZ X segment size='..(M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWaterZone][M28Map.subrefWZMaxSegX] - M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWaterZone][M28Map.subrefWZMinSegX])*M28Map.iLandZoneSegmentSize..'; Base WZ Xsize='..(tWZData[M28Map.subrefWZMaxSegX] - tWZData[M28Map.subrefWZMinSegX])*M28Map.iLandZoneSegmentSize..'; iDistThresholdToAlwaysInclude='..iDistThresholdToAlwaysInclude ) end
+                        local tKnownPos = GetNavalKnownPosition(oUnit, iTeam, M28Team.GetFirstActiveM28Brain(iTeam))
+                        if tKnownPos and ((oUnit[M28UnitInfo.refiDFRange] or 0) > 0 or (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) > 0) and oUnit:GetFractionComplete() >= 0.95 then
+                            iCurDistUntilInRange = M28Utilities.GetDistanceBetweenPositions(tKnownPos, tMidpoint) - math.max((oUnit[M28UnitInfo.refiDFRange] or 0), (oUnit[M28UnitInfo.refiAntiNavyRange] or 0))
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering enemy unit in adj zone='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iCurDistUntilInRange='..iCurDistUntilInRange..'; iLowestDistUntilInRange='..iLowestDistUntilInRange..'; Actual dist to midpoint ignoring range='..M28Utilities.GetDistanceBetweenPositions(tKnownPos, tMidpoint)..'; AdjWZ X segment size='..(M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWaterZone][M28Map.subrefWZMaxSegX] - M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWaterZone][M28Map.subrefWZMinSegX])*M28Map.iLandZoneSegmentSize..'; Base WZ Xsize='..(tWZData[M28Map.subrefWZMaxSegX] - tWZData[M28Map.subrefWZMinSegX])*M28Map.iLandZoneSegmentSize..'; iDistThresholdToAlwaysInclude='..iDistThresholdToAlwaysInclude ) end
                             if iCurDistUntilInRange < iLowestDistUntilInRange then
                                 if iCurDistUntilInRange < iDistThresholdToAlwaysInclude then
                                     if iLowestDistUntilInRange > iDistThresholdToAlwaysInclude then
@@ -2508,17 +2681,19 @@ function RecordClosestAdjacentRangesAndEnemies(tWZData, tWZTeamData, iPond, iWat
     end
     --Consider adding enemy shore based long ranged DF units here
     if ((tWZData[M28Map.subrefAdjacentLandZones]) ~= nil and next(tWZData[M28Map.subrefAdjacentLandZones]) ~= nil) and tWZData[M28Map.subrefMidpoint] then
-        oLowestDFDistUntilInRange = nil
+        local aiBrainForPos = M28Team.GetFirstActiveM28Brain(iTeam)
         local iRangeThresholdToInclude = math.min(64, iEnemyBestCombatRange + 1)
         for iEntry, tSubtable in tWZData[M28Map.subrefAdjacentLandZones] do
             iLowestDistUntilInRange = 10000
+            oLowestDFDistUntilInRange = nil
             local tAdjLZTeamData = M28Map.tAllPlateaus[tSubtable[M28Map.subrefWPlatAndLZNumber][1]][M28Map.subrefPlateauLandZones][tSubtable[M28Map.subrefWPlatAndLZNumber][2]][M28Map.subrefLZTeamData][iTeam]
             if tAdjLZTeamData[M28Map.subrefLZThreatEnemyBestMobileDFRange] >= iRangeThresholdToInclude or tAdjLZTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange] >= iRangeThresholdToInclude then
                 if ((tAdjLZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil and next(tAdjLZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil) then
                     for iUnit, oUnit in tAdjLZTeamData[M28Map.reftoNearestDFEnemies] do
-                        if (oUnit[M28UnitInfo.refiDFRange] or 0) > iRangeThresholdToInclude and not(oUnit.Dead) then
-                            iCurDistUntilInRange = M28Utilities.GetDistanceBetweenPositions((oUnit[M28UnitInfo.reftLastKnownPositionByTeam][iTeam] or oUnit:GetPosition()), tWZData[M28Map.subrefMidpoint]) - (oUnit[M28UnitInfo.refiDFRange] or 0)
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering enemy DF unit in adj land zone='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iCurDistUntilInRange='..iCurDistUntilInRange..'; iLowestDistUntilInRange='..iLowestDistUntilInRange..'; Actual dist to midpoint ignoring range='..M28Utilities.GetDistanceBetweenPositions((oUnit[M28UnitInfo.reftLastKnownPositionByTeam][iTeam] or oUnit:GetPosition()), tWZData[M28Map.subrefMidpoint])..'; iDistThresholdToAlwaysInclude='..iDistThresholdToAlwaysInclude ) end
+                        local tKnownPos = GetNavalKnownPosition(oUnit, iTeam, aiBrainForPos)
+                        if tKnownPos and (oUnit[M28UnitInfo.refiDFRange] or 0) > iRangeThresholdToInclude and not(oUnit.Dead) then
+                            iCurDistUntilInRange = M28Utilities.GetDistanceBetweenPositions(tKnownPos, tWZData[M28Map.subrefMidpoint]) - (oUnit[M28UnitInfo.refiDFRange] or 0)
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering enemy DF unit in adj land zone='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iCurDistUntilInRange='..iCurDistUntilInRange..'; iLowestDistUntilInRange='..iLowestDistUntilInRange..'; Actual dist to midpoint ignoring range='..M28Utilities.GetDistanceBetweenPositions(tKnownPos, tWZData[M28Map.subrefMidpoint])..'; iDistThresholdToAlwaysInclude='..iDistThresholdToAlwaysInclude ) end
                             if iCurDistUntilInRange < iLowestDistUntilInRange then
                                 if iCurDistUntilInRange < iDistThresholdToAlwaysInclude then
                                     if iLowestDistUntilInRange > iDistThresholdToAlwaysInclude then
@@ -2538,11 +2713,11 @@ function RecordClosestAdjacentRangesAndEnemies(tWZData, tWZTeamData, iPond, iWat
                     end
                 end
             end
+            if oLowestDFDistUntilInRange then
+                table.insert(tWZTeamData[M28Map.reftoNearestCombatEnemies], oLowestDFDistUntilInRange)
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding oLowestDFDistUntilInRange='..oLowestDFDistUntilInRange.UnitId..M28UnitInfo.GetUnitLifetimeCount(oLowestDFDistUntilInRange)..' to nearest combat enemies') end
+            end
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iEnemyBestCombatRange after considering adjacent land zone '..tSubtable[M28Map.subrefWPlatAndLZNumber][2]..'='..iEnemyBestCombatRange..'; tAdjLZTeamData[M28Map.subrefLZThreatEnemyBestMobileDFRange]='..(tAdjLZTeamData[M28Map.subrefLZThreatEnemyBestMobileDFRange] or 'nil')..'; tAdjLZTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange]='..(tAdjLZTeamData[M28Map.subrefLZThreatEnemyBestStructureDFRange] or 'nil')) end
-        end
-        if oLowestDFDistUntilInRange  then
-            table.insert(tWZTeamData[M28Map.reftoNearestCombatEnemies], oLowestDFDistUntilInRange)
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Adding oLowestDFDistUntilInRange='..oLowestDFDistUntilInRange.UnitId..M28UnitInfo.GetUnitLifetimeCount(oLowestDFDistUntilInRange)..' to nearest combat enemies') end
         end
     end
     if iEnemyBestCombatRange > 1000 then M28Utilities.ErrorHandler('Enemy somehow calculated to have more than 1k range, iWaterZone='..iWaterZone) end
@@ -2550,17 +2725,23 @@ function RecordClosestAdjacentRangesAndEnemies(tWZData, tWZTeamData, iPond, iWat
     return iEnemyBestAntiNavyRange, iEnemyBestCombatRange, iBestEnemyUnderwaterRange
 end
 
+-- @intent Enforce P14-A2 fog-of-war honesty for naval queries: return live GetPosition() only if oUnit is valid and visible via CanSeeUnit, else return iTeam's cached reftLastKnownPositionByTeam or nil.
 function GetNavalKnownPosition(oUnit, iTeam, aiBrain)
     if not(M28UnitInfo.IsUnitValid(oUnit)) then return nil end
     if M28UnitInfo.CanSeeUnit(aiBrain, oUnit) then return oUnit:GetPosition() end
     return oUnit[M28UnitInfo.reftLastKnownPositionByTeam] and oUnit[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]
 end
 
+-- @intent Rebuild tData.M28NavalObjectives with fog-of-war-known playable enemy economic and factory structures (1.5x factory weight) in tWZData and non-pacifist adjacent land zones (P14-A2).
+-- @verify L2
+-- @param iTeam : Int
+-- @requires iTeam >= 1
 function RefreshNavalObjectives(tWZData, iTeam)
     -- Economic utility is deliberately not WZTValue: that field is defensive ownership.
     local tData = tWZData[M28Map.subrefWZTeamData][iTeam]
     local aiBrain = M28Team.GetFirstActiveM28Brain(iTeam)
     local tObjectives, tSeen = {}, {}
+    -- @intent Deduplicate and append known playable enemy economic/factory structures from tTeamData into tObjectives for RefreshNavalObjectives (P14-A2).
     local function Include(tTeamData)
         for _, oUnit in tTeamData[M28Map.subrefTEnemyUnits] or {} do
             if not(tSeen[oUnit]) and EntityCategoryContains((_m28Cat and _m28Cat[18] or _m28InitCat and _m28InitCat()[18] or (categories.STRUCTURE * (categories.ECONOMIC + categories.FACTORY))), oUnit.UnitId) then
@@ -2583,6 +2764,7 @@ function RefreshNavalObjectives(tWZData, iTeam)
     tData.M28NavalObjectives = tObjectives
 end
 
+-- @intent Aggregate surface combat threat, anti-navy threat, ground-to-air AA threat, frigate count, and long-range (>=60u) ship count across tUnits into a force-summary table.
 function GetNavalOpportunityForce(tUnits)
     local tForce = {surface = 0, anti = 0, aa = 0, frigates = 0, long = 0}
     local fnUnitThreat = type(M28UnitInfo.GetUnitCombatThreat) == 'function' and M28UnitInfo.GetUnitCombatThreat
@@ -2601,10 +2783,16 @@ function GetNavalOpportunityForce(tUnits)
     return tForce
 end
 
+-- @intent Collect deduplicated, P14-A2 fog-of-war-known armed enemies across all water zones of iPond and their adjacent land zones with weapon reach, mobile response radius, surface threat, and submersible threat.
+-- @verify L2
+-- @param iPond : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iTeam >= 1
 function GetNavalRouteEnemies(iPond, iTeam)
     local tEnemies, tSeen, tLandSeen = {}, {}, {}
     local aiBrain = M28Team.GetFirstActiveM28Brain(iTeam)
     local fnUnitThreat = type(M28UnitInfo.GetUnitCombatThreat) == 'function' and M28UnitInfo.GetUnitCombatThreat
+    -- @intent Extract P14-A2 fog-of-war-known armed enemy records (position, max range, mobile response buffer, max surface/sub threat) from tData[subrefTEnemyUnits] into tEnemies.
     local function Include(tData)
         local tEnemyList = tData[M28Map.subrefTEnemyUnits]
         if not(tEnemyList) then return end
@@ -2650,6 +2838,7 @@ end
 local iNavalEnemyCellSize = 64
 local tNavalEnemyIndexCache = setmetatable({}, {__mode = 'k'})
 
+-- @intent Build and weak-cache a 64-unit spatial cell grid (using M28SpatialGridGuards) with AABB bounds and squared reach/proximity thresholds over tEnemies, or return false if tEnemies is empty.
 local function GetNavalEnemyIndex(tEnemies)
     local tIndex = tNavalEnemyIndexCache[tEnemies]
     if tIndex ~= nil then return tIndex end
@@ -2714,6 +2903,11 @@ local function GetNavalEnemyIndex(tEnemies)
 end
 
 
+-- @intent Evaluate dynamic AA threat, low-intel caution (+150 unknown + priority scout request), pacifist-zone rejection, and spatial-grid enemy surface/sub interception along a precomputed static naval edge.
+-- @verify L2
+-- @param iPond : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iTeam >= 1
 local function EvaluateStaticNavalEdge(tStatic, iPond, iTeam, tEnemies)
     local tPondZones = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones]
     local tRoute = {path = tStatic.path, length = tStatic.length, surface = 0, anti = 0, aa = 0, unknown = 0}
@@ -2780,6 +2974,12 @@ local function EvaluateStaticNavalEdge(tStatic, iPond, iTeam, tEnemies)
     return tRoute
 end
 
+-- @intent Pathfind and validate a single static pond-confined playable naval edge from tStart to tEnd, sampling every <=20u to record traversed zones, segment geometry, and AABB bounds; returns edge table or false.
+-- @verify L2
+-- @param tStart : Array<Scalar, 3>
+-- @param tEnd : Array<Scalar, 3>
+-- @param iPond : Int
+-- @requires iPond >= 1
 local function BuildStaticNavalEdge(tStart, tEnd, iPond)
     local tPath
     local iDx0, iDz0 = tStart[1] - tEnd[1], tStart[3] - tEnd[3]
@@ -2877,6 +3077,13 @@ local function BuildStaticNavalEdge(tStart, tEnd, iPond)
     }
 end
 
+-- @intent Validate a native naval path stays within playable iPond non-pacifist water (sampling <=20u steps) and accumulate length, AA threat, low-intel penalty, and 1.35x spatial-grid enemy surface/sub exposure; returns route table or nil.
+-- @verify L2
+-- @param tStart : Array<Scalar, 3>
+-- @param tEnd : Array<Scalar, 3>
+-- @param iPond : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iTeam >= 1
 function EvaluateNavalOpportunityPath(tStart, tEnd, iPond, iTeam, tEnemies, tPath)
     -- Never infer success from a cached zone list: PathTo must return a real complete path.
     if not(tPath) then
@@ -2998,12 +3205,27 @@ function EvaluateNavalOpportunityPath(tStart, tEnd, iPond, iTeam, tEnemies, tPat
     tRoute.anti = tRoute.anti + tRoute.unknown
     return tRoute
 end
+-- @intent Compute the weighted scalar cost of an evaluated naval route (length + 4*surface + 4*anti + 2*aa) used by bounded Dijkstra route comparison.
+-- @verify L2
+-- @param tRoute.length : Scalar
+-- @param tRoute.surface : Scalar
+-- @param tRoute.anti : Scalar
+-- @param tRoute.aa : Scalar
+-- @requires tRoute.length >= 0 and tRoute.surface >= 0 and tRoute.anti >= 0 and tRoute.aa >= 0
+-- @ensures result >= tRoute.length and result >= tRoute.surface * 4 and result >= tRoute.anti * 4 and result >= tRoute.aa * 2 and result >= 0
 function GetNavalRouteCost(tRoute)
     return tRoute.length + tRoute.surface * 4 + tRoute.anti * 4 + tRoute.aa * 2
 end
 
 local ComputeNavalOpportunityRoute
 
+-- @intent Return an evaluated safest/cheapest naval route from tStart to tEnd in iPond, memoizing results per 4-unit start/end cell in tEdgeCache.routes when caching is enabled.
+-- @verify L2
+-- @param tStart : Array<Scalar, 3>
+-- @param tEnd : Array<Scalar, 3>
+-- @param iPond : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iTeam >= 1
 function GetNavalOpportunityRoute(tStart, tEnd, iPond, iTeam, tEnemies, tEdgeCache)
     -- Nearby starts/ends share one native route per tick (4-unit cells).
     if not(tEdgeCache) then return ComputeNavalOpportunityRoute(tStart, tEnd, iPond, iTeam, tEnemies) end
@@ -3017,6 +3239,12 @@ function GetNavalOpportunityRoute(tStart, tEnd, iPond, iTeam, tEnemies, tEdgeCac
     return vRoute or nil
 end
 
+-- @intent Return or refresh the per-pond, per-team tick route cache holding current route enemies, evaluated midpoint edges, and weak-keyed unit force summaries.
+-- @verify L2
+-- @param iPond : Int
+-- @param iTeam : Int
+-- @param bReuse : Bool
+-- @requires iPond >= 1 and iTeam >= 1
 function GetNavalRouteTickCache(iPond, iTeam, bReuse)
     -- One owner pass (its opportunity and no-target allocations) shares route
     -- threats and evaluated edges; every new pass sees current intel.
@@ -3031,6 +3259,13 @@ function GetNavalRouteTickCache(iPond, iTeam, bReuse)
     return tCache
 end
 
+-- @intent Compute an optimal naval route from tStart to tEnd by evaluating the direct path first and running a 32-expansion binary-heap Dijkstra search over adjacent pond zones when threats exist along the direct path.
+-- @verify L2
+-- @param tStart : Array<Scalar, 3>
+-- @param tEnd : Array<Scalar, 3>
+-- @param iPond : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iTeam >= 1
 ComputeNavalOpportunityRoute = function(tStart, tEnd, iPond, iTeam, tEnemies, tEdgeCache)
     local tDirect = EvaluateNavalOpportunityPath(tStart, tEnd, iPond, iTeam, tEnemies)
     if tDirect and tDirect.surface == 0 and tDirect.anti == 0 and tDirect.aa == 0 then return tDirect end
@@ -3040,6 +3275,11 @@ ComputeNavalOpportunityRoute = function(tStart, tEnd, iPond, iTeam, tEnemies, tE
     local tZones = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones]
     local tCosts, tPrevious, tEdges, tClosed = {[iStart] = 0}, {}, {}, {}
     local tHeapZone, tHeapCost, iHeapSize = {iStart}, {0}, 1
+    -- @intent Insert water zone iZ with route cost iC into the deterministic binary min-heap (tie-broken by smaller zone ID) for naval Dijkstra routing.
+    -- @verify L2
+    -- @param iZ : Int
+    -- @param iC : Scalar
+    -- @requires iZ >= 1 and iC >= 0
     local function HeapPush(iZ, iC)
         iHeapSize = iHeapSize + 1
         local i = iHeapSize
@@ -3053,6 +3293,7 @@ ComputeNavalOpportunityRoute = function(tStart, tEnd, iPond, iTeam, tEnemies, tE
         end
         tHeapCost[i], tHeapZone[i] = iC, iZ
     end
+    -- @intent Pop and return the minimum-cost (zone, cost) pair from the deterministic binary min-heap, or (nil, nil) if the heap is empty.
     local function HeapPop()
         if iHeapSize == 0 then return nil, nil end
         local iTopZ, iTopC = tHeapZone[1], tHeapCost[1]
@@ -3114,8 +3355,14 @@ ComputeNavalOpportunityRoute = function(tStart, tEnd, iPond, iTeam, tEnemies, tE
                 if tEdge == nil then
                     if bCache and rawget(_G, 'GetGameTick') ~= nil then
                         local tPond = M28Map.tPondDetails[iPond]
+                        local rPlay = type(M28Map.rMapPlayableArea) == 'table' and M28Map.rMapPlayableArea or nil
+                        local sPlayKey = rPlay and ((rPlay[1] or 0)..','..(rPlay[2] or 0)..','..(rPlay[3] or 0)..','..(rPlay[4] or 0)) or 'none'
                         local tStaticEdges = tPond.M28StaticNavalEdges
-                        if not(tStaticEdges) then tStaticEdges = {}; tPond.M28StaticNavalEdges = tStaticEdges end
+                        if not(tStaticEdges) or tPond.M28StaticNavalEdgesPlayKey ~= sPlayKey then
+                            tStaticEdges = {}
+                            tPond.M28StaticNavalEdges = tStaticEdges
+                            tPond.M28StaticNavalEdgesPlayKey = sPlayKey
+                        end
                         local tStaticRow = tStaticEdges[iCurrent]
                         if not(tStaticRow) then tStaticRow = {}; tStaticEdges[iCurrent] = tStaticRow end
                         local tStatic = tStaticRow[iAdjacent]
@@ -3147,6 +3394,12 @@ ComputeNavalOpportunityRoute = function(tStart, tEnd, iPond, iTeam, tEnemies, tE
     return tDirect
 end
 
+-- @intent Find the best safe naval route and shoreline firing position (testing 4 cardinal bearings x 0.8/0.4 max-range radii with line-of-sight checks for DF) to engage tObjective with tUnits (P14-A2).
+-- @verify L2
+-- @param tStart : Array<Scalar, 3>
+-- @param iPond : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iTeam >= 1
 function GetNavalObjectiveApproach(tObjective, tStart, iPond, iTeam, tUnits, tEnemies, tEdgeCache)
     if not(tObjective.unit) then return GetNavalOpportunityRoute(tStart, tObjective.position, iPond, iTeam, tEnemies, tEdgeCache), tObjective.position end
     local aiBrain = M28Team.GetFirstActiveM28Brain(iTeam)
@@ -3180,6 +3433,7 @@ function GetNavalObjectiveApproach(tObjective, tStart, iPond, iTeam, tUnits, tEn
     return tBestRoute, tBestPosition
 end
 
+-- @intent Greedily partition tPool into a task detachment meeting tDemand while keeping frigate/long-range screening integrity, ASW/AA balance, and tReserve home defense; returns selected unit array or nil.
 function SelectNavalOpportunityUnits(tPool, tDemand, tReserve)
     local tSelected, tRemaining = {}, {}
     local tForce = {surface = 0, anti = 0, aa = 0, frigates = 0, long = 0}
@@ -3221,6 +3475,7 @@ function SelectNavalOpportunityUnits(tPool, tDemand, tReserve)
     end
     return tSelected
 end
+-- @intent Clear oUnit.M28NavalObjective and cancel any active 'NavObjective*' command if oUnit is valid and not under special micro.
 function ReleaseNavalObjective(oUnit)
     if oUnit.M28NavalObjective and M28UnitInfo.IsUnitValid(oUnit) and not(oUnit[M28UnitInfo.refbSpecialMicroActive]) then
         local tOrders = oUnit[M28Orders.reftiLastOrders]
@@ -3231,6 +3486,12 @@ function ReleaseNavalObjective(oUnit)
     oUnit.M28NavalObjective = nil
 end
 
+-- @intent Dispatch idle unengaged naval units in iWaterZone to the highest-scoring safe economic bombardment or zone-support objective (ranking top 6 candidates, enforcing home reserves and cohesion); returns map of assigned units.
+-- @verify L2
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iWaterZone >= 1 and iTeam >= 1
 function AssignNavalOpportunities(tWZData, iPond, iWaterZone, iTeam, tCombat, tSubs, tMissiles, tAA, bReuseRouteCache)
     local tZones = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones]
     local tHome = tWZData[M28Map.subrefWZTeamData][iTeam]
@@ -3407,7 +3668,7 @@ function AssignNavalOpportunities(tWZData, iPond, iWaterZone, iTeam, tCombat, tS
                 tWaypoint = tPoint
                 if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tPoint) >= 16 then break end
             end
-            M28Orders.IssueTrackedMove(oUnit, tWaypoint, 6, false, 'NavObjective'..iTargetZone)
+            M28Orders.IssueTrackedMove(oUnit, tWaypoint, 6, false, 'NavObjective'..(iTargetZone or 0))
         end
     end
     if table.getn(tBombard) > 0 then
@@ -3416,6 +3677,12 @@ function AssignNavalOpportunities(tWZData, iPond, iWaterZone, iTeam, tCombat, tS
     return tAssigned
 end
 
+-- @intent Reassign idle submarines, surface ships, and missile ships with no local target via AssignNavalOpportunities (reusing the tick route cache) and return any remaining unassigned amphibious combat units.
+-- @verify L2
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iWaterZone >= 1 and iTeam >= 1
 function ConsiderOrdersForUnitsWithNoTarget(tWZData, iPond, iWaterZone, iTeam, tSubmarinesWithNoTarget, tCombatUnitsWithNoTarget, tMissileShips)
     local tAssigned = AssignNavalOpportunities(tWZData, iPond, iWaterZone, iTeam, tCombatUnitsWithNoTarget, tSubmarinesWithNoTarget, tMissileShips, nil, true)
     local tLandUnits = {}
@@ -3425,6 +3692,12 @@ function ConsiderOrdersForUnitsWithNoTarget(tWZData, iPond, iWaterZone, iTeam, t
     return tLandUnits
 end
 
+-- @intent Execute local naval shore-bombardment micro against tObjective using P14-A2 fog-of-war-honest enemy scans: kite shore PD/T2 arti/experimentals, prioritize low shields/TMD, reposition around blocked DF shots, and ground-attack fogged known structures.
+-- @verify L2
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iWaterZone >= 1 and iTeam >= 1
 function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialBombardmentUnits, tObjective, tFiringPosition)
     -- The core allocator owns target and approach; this owner retains local fire/retreat micro.
 
@@ -3516,8 +3789,9 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
             local tCombatSeen = {}
             if tMergedEnemyScan and tMergedEnemyScan[1] then
                 for _, oEnemy in tMergedEnemyScan do
-                    if oEnemy and not(oEnemy.Dead) and oEnemy.UnitId then
-                        local tPos = oEnemy:GetPosition()
+                    local tPos = GetNavalKnownPosition(oEnemy, iTeam, aiBrain)
+                    if tPos and oEnemy.UnitId then
+                        local bEnemyVisible = M28UnitInfo.CanSeeUnit(aiBrain, oEnemy)
                         local dx, dz = tPos[1] - iFrontX, tPos[3] - iFrontZ
                         local iDistSq = dx * dx + dz * dz
                         local sId = oEnemy.UnitId
@@ -3533,7 +3807,7 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
                                 table.insert(tEnemyShieldsAndTMD, oEnemy)
                             end
                         end
-                        if not(tCombatSeen[oEnemy]) and iDistSq <= iExpRangeSq and EntityCategoryContains(iCatExpNonStruct, sId) and oEnemy:GetFractionComplete() < 0.98 then
+                        if not(tCombatSeen[oEnemy]) and iDistSq <= iExpRangeSq and EntityCategoryContains(iCatExpNonStruct, sId) and bEnemyVisible and oEnemy:GetFractionComplete() < 0.98 then
                             tCombatSeen[oEnemy] = true
                             table.insert(tEnemyCombatNearFrontUnit, oEnemy)
                         end
@@ -3546,8 +3820,9 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
             if ((M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals]) ~= nil) then
                 --Probably easier to just cycle through enemy experimentals rather than adjacent land zones
                 for iExperimental, oExperimental in M28Team.tTeamData[iTeam][M28Team.reftEnemyLandExperimentals] do
-                    if bDebugMessages == true then if M28UnitInfo.IsUnitValid(oExperimental) then LOG(sFunctionRef..': Dist from oExperimental to oClosestFriendlyUnitToEnemyBase='..M28Utilities.GetDistanceBetweenPositions(oExperimental:GetPosition(), tFrontPos)..'; iSearchRange='..iSearchRange..'; Fraction complete='..oExperimental:GetFractionComplete()) end end
-                    if M28UnitInfo.IsUnitValid(oExperimental) and oExperimental:GetFractionComplete() >= 0.95 and M28Utilities.GetDistanceBetweenPositions(oExperimental:GetPosition(), tFrontPos) <= iSearchRange + 5 then
+                    local tExpPos = GetNavalKnownPosition(oExperimental, iTeam, aiBrain)
+                    if bDebugMessages == true then if tExpPos then LOG(sFunctionRef..': Dist from oExperimental to oClosestFriendlyUnitToEnemyBase='..M28Utilities.GetDistanceBetweenPositions(tExpPos, tFrontPos)..'; iSearchRange='..iSearchRange..'; Fraction complete='..oExperimental:GetFractionComplete()) end end
+                    if tExpPos and (not(M28UnitInfo.CanSeeUnit(aiBrain, oExperimental)) or oExperimental:GetFractionComplete() >= 0.95) and M28Utilities.GetDistanceBetweenPositions(tExpPos, tFrontPos) <= iSearchRange + 5 then
                         table.insert(tEnemyDefences, oExperimental)
                     end
                 end
@@ -3591,9 +3866,12 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
             local iCurEnemyRange
             local iCurEnemyDist
             local iCurShield,iMaxShield
+            -- @intent Update iDefencesHeadroom against a fog-of-war-known shore defense oDefence and flag bRetreatUnit when oUnit enters or nears oDefence's weapon envelope (with battleship long-range exemption; P14-A2).
             local function ConsiderRetreatingFromDefendingUnit(oUnit, oDefence)
+                local tDefPos = GetNavalKnownPosition(oDefence, iTeam, aiBrain)
+                if not(tDefPos) then return end
                 iCurEnemyRange = math.max((oDefence[M28UnitInfo.refiDFRange] or 0), (oDefence[M28UnitInfo.refiIndirectRange] or 0), (oDefence[M28UnitInfo.refiAntiNavyRange] or 0))
-                iCurEnemyDist = M28Utilities.GetDistanceBetweenPositions(oDefence:GetPosition(), oUnit:GetPosition())
+                iCurEnemyDist = M28Utilities.GetDistanceBetweenPositions(tDefPos, oUnit:GetPosition())
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Considering if oUnit=' .. oUnit.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oUnit) .. ' is in range of oDefence=' .. oDefence.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oDefence) .. '; iCurEnemyRange=' .. (iCurEnemyRange or 'nil') .. '; iCurEnemyDist=' .. iCurEnemyDist .. '; Our DF/Indirect range=' .. math.max((oUnit[M28UnitInfo.refiIndirectRange] or 0), (oUnit[M28UnitInfo.refiDFRange] or 0))) end
 
                 iDefencesHeadroom = math.min((iDefencesHeadroom or iCurEnemyDist), iCurEnemyDist - iCurEnemyRange)
@@ -3609,7 +3887,7 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
 
             --Set the min range for units such as destroyers on high health to be treated as main bombardment units - i.e. be more aggressive with them if have enemy buildings to attack, or are on our side of the map with no nearby enemies in water zones
             local iDFLowerMinRange =  iOurBestDFRange
-            if iOurBestDFRange > 60 and (bCheckForBuildingsToAttack or bCheckForDangerousDefences or (not(tWZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ]) and tWZTeamData[M28Map.refiModDistancePercent] < 0.5) or (oClosestEnemyUnit and NavUtils.GetTerrainLabel(M28Map.refPathingTypeNavy, M28Utilities.MoveInDirection(oClosestEnemyUnit:GetPosition(), M28Utilities.GetAngleFromAToB(oClosestEnemyUnit:GetPosition(), tWZData[M28Map.subrefMidpoint]), 60, true)) == iPond)) then
+            if iOurBestDFRange > 60 and (bCheckForBuildingsToAttack or bCheckForDangerousDefences or (not(tWZTeamData[M28Map.subrefbDangerousEnemiesInAdjacentWZ]) and tWZTeamData[M28Map.refiModDistancePercent] < 0.5) or (tBombardmentMainTarget and NavUtils.GetTerrainLabel(M28Map.refPathingTypeNavy, M28Utilities.MoveInDirection(tBombardmentMainTarget, M28Utilities.GetAngleFromAToB(tBombardmentMainTarget, tWZData[M28Map.subrefMidpoint]), 60, true)) == iPond)) then
                 iDFLowerMinRange = 60
             end
 
@@ -3619,10 +3897,9 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
 
                 if not (M28UnitInfo.IsUnitUnderwater(oUnit)) then
                     bRetreatUnit = false
+                    iDefencesHeadroom = 1000
                     --Are we in range of enemy PD/T2 arti; or experimental that we outrange? If so then retreat
                     if bCheckForDangerousDefences then
-
-                        iDefencesHeadroom = 1000
                         if oUnit:GetHealth() >= 2100 and M28UnitInfo.GetUnitHealthPercent(oUnit) >= 0.35 then
                             if M28Utilities.IsTableEmpty(tDefencesExclT2Arti) == false then
                                 for iDefence, oDefence in tDefencesExclT2Arti do
@@ -3640,17 +3917,19 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
                     if not(bRetreatUnit) and bCheckForSurfaceUnits then
                         local iCurEnemyRange
                         local iCurEnemyDist
-                        iDefencesHeadroom = 1000
                         for iDefence, oDefence in tNearbyOtherSurfaceThreats do
-                            iCurEnemyRange = math.min(iSurfaceUnitRangeCap, math.max((oDefence[M28UnitInfo.refiDFRange] or 0), (oDefence[M28UnitInfo.refiIndirectRange] or 0), (oDefence[M28UnitInfo.refiAntiNavyRange] or 0)))
-                            iCurEnemyDist = M28Utilities.GetDistanceBetweenPositions(oDefence:GetPosition(), oUnit:GetPosition())
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Considering if oUnit=' .. oUnit.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oUnit) .. ' is in range of oDefence=' .. oDefence.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oDefence) .. '; iCurEnemyRange=' .. iCurEnemyRange .. '; iCurEnemyDist=' .. iCurEnemyDist .. '; Our DF/Indirect range=' .. math.max((oUnit[M28UnitInfo.refiIndirectRange] or 0), (oUnit[M28UnitInfo.refiDFRange] or 0))) end
+                            local tDefPos = GetNavalKnownPosition(oDefence, iTeam, aiBrain)
+                            if tDefPos then
+                                iCurEnemyRange = math.min(iSurfaceUnitRangeCap, math.max((oDefence[M28UnitInfo.refiDFRange] or 0), (oDefence[M28UnitInfo.refiIndirectRange] or 0), (oDefence[M28UnitInfo.refiAntiNavyRange] or 0)))
+                                iCurEnemyDist = M28Utilities.GetDistanceBetweenPositions(tDefPos, oUnit:GetPosition())
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef .. ': Considering if oUnit=' .. oUnit.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oUnit) .. ' is in range of oDefence=' .. oDefence.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oDefence) .. '; iCurEnemyRange=' .. iCurEnemyRange .. '; iCurEnemyDist=' .. iCurEnemyDist .. '; Our DF/Indirect range=' .. math.max((oUnit[M28UnitInfo.refiIndirectRange] or 0), (oUnit[M28UnitInfo.refiDFRange] or 0))) end
 
-                            iDefencesHeadroom = math.min(iDefencesHeadroom, iCurEnemyDist - iCurEnemyRange)
-                            if iCurEnemyDist <= iCurEnemyRange + 10 and math.max((oUnit[M28UnitInfo.refiIndirectRange] or 0), (oUnit[M28UnitInfo.refiDFRange] or 0)) < (iCurEnemyRange or 0) then
-                                --Move away unless are a battleship and the enemy is more than 100 away
-                                bRetreatUnit = true
-                                break
+                                iDefencesHeadroom = math.min(iDefencesHeadroom, iCurEnemyDist - iCurEnemyRange)
+                                if iCurEnemyDist <= iCurEnemyRange + 10 and math.max((oUnit[M28UnitInfo.refiIndirectRange] or 0), (oUnit[M28UnitInfo.refiDFRange] or 0)) < (iCurEnemyRange or 0) then
+                                    --Move away unless are a battleship and the enemy is more than 100 away
+                                    bRetreatUnit = true
+                                    break
+                                end
                             end
                         end
                     end
@@ -3720,8 +3999,9 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
                                     local bConsiderImmobile = (oUnit[M28UnitInfo.refiIndirectRange] or 0) > (oUnit[M28UnitInfo.refiDFRange] or 0)
                                     if M28Utilities.IsTableEmpty(tEnemyCombatNearFrontUnit) == false then
                                         for iPriority, oPriority in tEnemyCombatNearFrontUnit do
-                                            if ((oPriority[M28UnitInfo.refiMissileShotBlockedCount] or 0) <= 10 or not(oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId]) or (oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId][oPriority.EntityId] or 0) == 0) and (oPriority[M28UnitInfo.refiTargetShotBlockedCount] or 0) < 15 then
-                                                iDistToPriority = M28Utilities.GetDistanceBetweenPositions(oPriority:GetPosition(), oUnit:GetPosition())
+                                            local tPriPos = GetNavalKnownPosition(oPriority, iTeam, aiBrain)
+                                            if tPriPos and ((oPriority[M28UnitInfo.refiMissileShotBlockedCount] or 0) <= 10 or not(oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId]) or (oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId][oPriority.EntityId] or 0) == 0) and (oPriority[M28UnitInfo.refiTargetShotBlockedCount] or 0) < 15 then
+                                                iDistToPriority = M28Utilities.GetDistanceBetweenPositions(tPriPos, oUnit:GetPosition())
                                                 if iDistToPriority < iClosestDist then
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oPriority='..oPriority.UnitId..M28UnitInfo.GetUnitLifetimeCount(oPriority)..'; iDistToPriority='..iDistToPriority..'; Is unit underwater='..tostring(M28UnitInfo.IsUnitUnderwater(oPriority))..'; refiMissileShotBlockedCount='..(oPriority[M28UnitInfo.refiMissileShotBlockedCount] or 'nil')..'; refiTargetShotBlockedCount='..(oPriority[M28UnitInfo.refiTargetShotBlockedCount] or 'nil')) end
                                                     if bDontCheckIfTargetUnderwater or not(M28UnitInfo.IsUnitUnderwater(oPriority)) then
@@ -3739,8 +4019,8 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
                                                         end
                                                     end
                                                 end
-                                                if bConsiderImmobile and iClosestDist < iClosestImmobileDist and (not(EntityCategoryContains(categories.MOBILE, oPriority.UnitId)) or M28UnitInfo.GetUnitSpeed(oPriority) == 0) then
-                                                    iClosestImmobileDist = iClosestDist
+                                                if bConsiderImmobile and iDistToPriority < iClosestImmobileDist and (not(EntityCategoryContains(categories.MOBILE, oPriority.UnitId)) or M28UnitInfo.GetUnitSpeed(oPriority) == 0) then
+                                                    iClosestImmobileDist = iDistToPriority
                                                     oAlternativeStationeryOnlyUnitToAttack = oPriority
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Recording oAlternativeStationeryOnlyUnitToAttack='..oPriority.UnitId..M28UnitInfo.GetUnitLifetimeCount(oAlternativeStationeryOnlyUnitToAttack)) end
                                                 end
@@ -3748,14 +4028,15 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
                                         end
                                     end
 
+                                    local tBldAttackPos = oBuildingOrPriorityToAttack and GetNavalKnownPosition(oBuildingOrPriorityToAttack, iTeam, aiBrain)
                                     if bDebugMessages == true then
-                                        if oBuildingOrPriorityToAttack then
-                                            LOG(sFunctionRef .. ': Considering whether to attack oBuildingOrPriorityToAttack=' .. oBuildingOrPriorityToAttack.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oBuildingOrPriorityToAttack) .. '; Distance to it=' .. M28Utilities.GetDistanceBetweenPositions(oBuildingOrPriorityToAttack:GetPosition(), oUnit:GetPosition()) .. '; Our DF range=' .. (oUnit[M28UnitInfo.refiDFRange] or 'nil') .. '; Our Indirect range=' .. (oUnit[M28UnitInfo.refiIndirectRange] or 'nil'))
+                                        if oBuildingOrPriorityToAttack and tBldAttackPos then
+                                            LOG(sFunctionRef .. ': Considering whether to attack oBuildingOrPriorityToAttack=' .. oBuildingOrPriorityToAttack.UnitId .. M28UnitInfo.GetUnitLifetimeCount(oBuildingOrPriorityToAttack) .. '; Distance to it=' .. M28Utilities.GetDistanceBetweenPositions(tBldAttackPos, oUnit:GetPosition()) .. '; Our DF range=' .. (oUnit[M28UnitInfo.refiDFRange] or 'nil') .. '; Our Indirect range=' .. (oUnit[M28UnitInfo.refiIndirectRange] or 'nil'))
                                         else
                                             LOG(sFunctionRef..': Dont have a building to attack')
                                         end
                                     end
-                                    if oBuildingOrPriorityToAttack and M28Utilities.GetDistanceBetweenPositions(oBuildingOrPriorityToAttack:GetPosition(), oUnit:GetPosition()) > math.max((oUnit[M28UnitInfo.refiDFRange] or 0), (oUnit[M28UnitInfo.refiIndirectRange] or 0)) then
+                                    if oBuildingOrPriorityToAttack and (not(tBldAttackPos) or M28Utilities.GetDistanceBetweenPositions(tBldAttackPos, oUnit:GetPosition()) > math.max((oUnit[M28UnitInfo.refiDFRange] or 0), (oUnit[M28UnitInfo.refiIndirectRange] or 0))) then
                                         --Not in range so dont give specific attack order
                                         oBuildingOrPriorityToAttack = nil
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Not in range of enemy building so wont attack it') end
@@ -3772,15 +4053,16 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
                                             if M28Utilities.IsTableEmpty(tPriorityTargets) == false then
 
                                                 for iPriority, oPriority in tPriorityTargets do
+                                                    local tPriPos = GetNavalKnownPosition(oPriority, iTeam, aiBrain)
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering shield (or  TMD for missile ships), oPriority='..oPriority.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; oPriority[M28UnitInfo.refiMissileShotBlockedCount]='..(oPriority[M28UnitInfo.refiMissileShotBlockedCount] or 'nil')..'; Is oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId] nil='..tostring(oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId] == nil)..'; oPriority[M28UnitInfo.refiTargetShotBlockedCount]='..(oPriority[M28UnitInfo.refiTargetShotBlockedCount] or 'nil')) end
-                                                    if ((oPriority[M28UnitInfo.refiMissileShotBlockedCount] or 0) <= 10 or not(oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId]) or (oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId][oPriority.EntityId] or 0) == 0) and (oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId] or (oPriority[M28UnitInfo.refiTargetShotBlockedCount] or 0) < 15) then
-                                                        iModDistToPriority = M28Utilities.GetDistanceBetweenPositions(oPriority:GetPosition(), oUnit:GetPosition())
+                                                    if tPriPos and ((oPriority[M28UnitInfo.refiMissileShotBlockedCount] or 0) <= 10 or not(oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId]) or (oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId][oPriority.EntityId] or 0) == 0) and (oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId] or (oPriority[M28UnitInfo.refiTargetShotBlockedCount] or 0) < 15) then
+                                                        iModDistToPriority = M28Utilities.GetDistanceBetweenPositions(tPriPos, oUnit:GetPosition())
                                                         iCurShield, iMaxShield = M28UnitInfo.GetCurrentAndMaximumShield(oPriority, false)
                                                         if iMaxShield > 0 and iCurShield < math.min(iMaxShield * 0.1, 1000) then
                                                             iModDistToPriority = iModDistToPriority - math.min(20, iModDistToPriority * 0.2)
                                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering a low health shield so will reduce dist to make it more likely we attack it') end
                                                         end
-                                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dist between unit and oPriority='..M28Utilities.GetDistanceBetweenPositions(oPriority:GetPosition(), oUnit:GetPosition())..'; iModDistToPriority='..iModDistToPriority..'; iCurShield='..iCurShield..'; iMaxShield='..iMaxShield) end
+                                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dist between unit and oPriority='..M28Utilities.GetDistanceBetweenPositions(tPriPos, oUnit:GetPosition())..'; iModDistToPriority='..iModDistToPriority..'; iCurShield='..iCurShield..'; iMaxShield='..iMaxShield) end
                                                         if iModDistToPriority < iClosestDist then
                                                             if bDontCheckIfTargetUnderwater or not(M28UnitInfo.IsUnitUnderwater(oPriority)) then
                                                                 iClosestDist = iModDistToPriority
@@ -3832,19 +4114,11 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
                                     end
                                 else
                                     if bConsiderGroundAttack then
-                                        --Change back to false if no units at the target
+                                        --Fog-of-war honest ground-attack check against the already-known bombardment objective structure (P14-A2)
                                         bConsiderGroundAttack = false
-                                        local tRect = M28Utilities.GetRectAroundLocation(tBombardmentMainTarget, 1)
-                                        local tUnitsInRect = GetUnitsInRect(tRect)
-                                        if bDebugMessages == true and oClosestEnemyUnit then LOG(sFunctionRef..': oClosestEnemyUnit position='..repru(oClosestEnemyUnit:GetPosition())..'; Is tUnitsInRect empty='..tostring(M28Utilities.IsTableEmpty(tUnitsInRect))..'; tBombardmentMainTarget='..repru(tBombardmentMainTarget)) end
-                                        if M28Utilities.IsTableEmpty(tUnitsInRect) == false then
-                                            for iUnit, oUnit in tUnitsInRect do
-                                                if not(oUnit:GetAIBrain().M28Team == iTeam) and EntityCategoryContains(M28UnitInfo.refCategoryStructure, oUnit.UnitId) and not(M28UnitInfo.CanSeeUnit(aiBrain, oUnit)) then
-                                                    oOptionalBombardLinkedTarget = oUnit
-                                                    bConsiderGroundAttack = true
-                                                    break
-                                                end
-                                            end
+                                        if M28UnitInfo.IsUnitValid(oClosestEnemyUnit) and EntityCategoryContains(M28UnitInfo.refCategoryStructure, oClosestEnemyUnit.UnitId) and not(M28UnitInfo.CanSeeUnit(aiBrain, oClosestEnemyUnit)) then
+                                            oOptionalBombardLinkedTarget = oClosestEnemyUnit
+                                            bConsiderGroundAttack = true
                                         end
                                     end
                                     bEnemyUnitsNearlyInRange = false
@@ -3853,9 +4127,10 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
                                         tPotentialEnemyUnits = aiBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[26] or _m28InitCat and _m28InitCat()[26] or (categories.DIRECTFIRE + categories.INDIRECTFIRE + M28UnitInfo.refCategoryAntiNavy - categories.AIR - M28UnitInfo.refCategoryFixedT3Arti - categories.SILO  - categories.UNSELECTABLE - categories.UNTARGETABLE)), oUnit:GetPosition(), 100, 'Enemy')
                                         if M28Utilities.IsTableEmpty(tPotentialEnemyUnits) == false then
                                             for iEnemy, oEnemy in tPotentialEnemyUnits do
-                                                if math.max((oUnit[M28UnitInfo.refiDFRange] or 0), (oUnit[M28UnitInfo.refiIndirectRange] or 0)) + 5 <= M28Utilities.GetDistanceBetweenPositions(oEnemy:GetPosition(), oUnit:GetPosition()) then
+                                                local tEnemyPos = GetNavalKnownPosition(oEnemy, iTeam, aiBrain)
+                                                if tEnemyPos and M28Utilities.GetDistanceBetweenPositions(tEnemyPos, oUnit:GetPosition()) <= math.max((oUnit[M28UnitInfo.refiDFRange] or 0), (oUnit[M28UnitInfo.refiIndirectRange] or 0)) + 5 then
                                                     bEnemyUnitsNearlyInRange = true
-                                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oEnemy='..oEnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEnemy)..' is only '..M28Utilities.GetDistanceBetweenPositions(oEnemy:GetPosition(), oUnit:GetPosition())..' from us and ourDF  range is '..(oUnit[M28UnitInfo.refiDFRange] or 0)..' and indirect is '..(oUnit[M28UnitInfo.refiIndirectRange] or 0)..' so will use attack move instead of move') end
+                                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oEnemy='..oEnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEnemy)..' is only '..M28Utilities.GetDistanceBetweenPositions(tEnemyPos, oUnit:GetPosition())..' from us and ourDF  range is '..(oUnit[M28UnitInfo.refiDFRange] or 0)..' and indirect is '..(oUnit[M28UnitInfo.refiIndirectRange] or 0)..' so will use attack move instead of move') end
                                                     break
                                                 end
                                             end
@@ -3886,11 +4161,21 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
                                             --Missile ships - issue where they dont actually fire under attackmove in some cases
                                             --If we have a unit order target then 20% chance we will get a random new target, 80% chance we attackmove away
                                             if oUnit[M28UnitInfo.reftoTargetBlockedMissileCountByEntityId] or EntityCategoryContains(M28UnitInfo.refCategoryMissileShip, oUnit.UnitId) then
-                                                if not(M28UnitInfo.IsUnitValid(oUnit[M28Orders.reftiLastOrders][1][M28Orders.subrefoOrderUnitTarget])) or math.random(1,5) == 1 then
-                                                    local tNearbyEnemyBuildings = oUnit:GetAIBrain():GetUnitsAroundPoint(M28UnitInfo.refCategoryStructure, oUnit:GetPosition(),  oUnit[M28UnitInfo.refiIndirectRange], 'Enemy')
+                                                local tLastOrder = oUnit[M28Orders.reftiLastOrders] and oUnit[M28Orders.reftiLastOrders][1]
+                                                if not(tLastOrder and M28UnitInfo.IsUnitValid(tLastOrder[M28Orders.subrefoOrderUnitTarget])) or math.random(1,5) == 1 then
+                                                    local oUnitBrain = oUnit:GetAIBrain()
+                                                    local tNearbyEnemyBuildings = oUnitBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryStructure, oUnit:GetPosition(), oUnit[M28UnitInfo.refiIndirectRange], 'Enemy')
+                                                    local tVisibleEnemyBuildings = {}
                                                     if M28Utilities.IsTableEmpty(tNearbyEnemyBuildings) == false then
-                                                        local iEnemyCount = table.getn(tNearbyEnemyBuildings)
-                                                        local oTarget = tNearbyEnemyBuildings[math.random(1, iEnemyCount)]
+                                                        for _, oBld in tNearbyEnemyBuildings do
+                                                            if M28UnitInfo.CanSeeUnit(oUnitBrain, oBld) then
+                                                                table.insert(tVisibleEnemyBuildings, oBld)
+                                                            end
+                                                        end
+                                                    end
+                                                    if M28Utilities.IsTableEmpty(tVisibleEnemyBuildings) == false then
+                                                        local iEnemyCount = table.getn(tVisibleEnemyBuildings)
+                                                        local oTarget = tVisibleEnemyBuildings[math.random(1, iEnemyCount)]
                                                         M28Orders.IssueTrackedAttack(oUnit, oTarget, false, 'BmbdMinIFRnMA', false)
                                                     end
                                                 else
@@ -3919,7 +4204,7 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
                                         M28Orders.IssueTrackedMove(oUnit, tOurBase, 20, false, 'NBaRetr')
                                     else
                                         --Are we an dinreictfire unit and nearest enemy isnt immobile?
-                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oAlternativeStationeryOnlyUnitToAttack='..(oAlternativeStationeryOnlyUnitToAttack.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oAlternativeStationeryOnlyUnitToAttack) or 'nil')) end
+                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oAlternativeStationeryOnlyUnitToAttack='..((oAlternativeStationeryOnlyUnitToAttack and oAlternativeStationeryOnlyUnitToAttack.UnitId) or 'nil')..((oAlternativeStationeryOnlyUnitToAttack and M28UnitInfo.GetUnitLifetimeCount(oAlternativeStationeryOnlyUnitToAttack)) or 'nil')) end
                                         if oAlternativeStationeryOnlyUnitToAttack and not(oAlternativeStationeryOnlyUnitToAttack == oBuildingOrPriorityToAttack) and (oUnit[M28UnitInfo.refiIndirectRange] or 0) > 0 and EntityCategoryContains(categories.MOBILE, oBuildingOrPriorityToAttack.UnitId) and oBuildingOrPriorityToAttack:GetFractionComplete() == 1 and M28UnitInfo.GetUnitSpeed(oBuildingOrPriorityToAttack) > 0 then
                                             M28Orders.IssueTrackedAttack(oUnit, oAlternativeStationeryOnlyUnitToAttack, false, 'BImAttack', false)
                                         else
@@ -3943,6 +4228,20 @@ function AssignBombardmentActions(tWZData, iPond, iWaterZone, iTeam, tPotentialB
     end
 end
 
+-- @intent Blend adjacent water zone allied (0.8x, excluding static launcher defences) and enemy (iEnemyFactorOverride or 0.2x, plus remaining weight for long-range threats reaching tBaseWZToUse's AABB) threats into running totals.
+-- @verify L2
+-- @param iAdjacentAlliedSubmersibleThreat : Scalar
+-- @param iAdjacentEnemyAntiNavyThreat : Scalar
+-- @param iAdjacentAlliedCombatThreat : Scalar
+-- @param iAdjacentEnemyCombatThreat : Scalar
+-- @param iAdjWZ : Int
+-- @param bIncludeAdjacentAlliedSubmersibleThreat : Bool
+-- @param bIncludeAdjacentEnemyAntiNavyThreat : Bool
+-- @param bIncludeAdjacentAlliedCombatThreat : Bool
+-- @param bIncludeAdjacentEnemyCombatThreat : Bool
+-- @param iEnemyFactorOverride : Scalar?
+-- @requires iAdjacentAlliedSubmersibleThreat >= 0 and iAdjacentEnemyAntiNavyThreat >= 0 and iAdjacentAlliedCombatThreat >= 0 and iAdjacentEnemyCombatThreat >= 0 and iAdjWZ >= 1
+-- @ensures result >= iAdjacentAlliedSubmersibleThreat and result >= 0
 function IncludeThreatOfAdjacentZone(iAdjacentAlliedSubmersibleThreat, iAdjacentEnemyAntiNavyThreat, iAdjacentAlliedCombatThreat, iAdjacentEnemyCombatThreat, tBaseWZToUse, tAdjWZTeamData, iAdjWZ, bIncludeAdjacentAlliedSubmersibleThreat, bIncludeAdjacentEnemyAntiNavyThreat, bIncludeAdjacentAlliedCombatThreat, bIncludeAdjacentEnemyCombatThreat, iEnemyFactorOverride)
     --Updates the threat variables for enemies in adjacent zone, based on how close they are to being in range of tBaseWZToUse
     local sFunctionRef = 'IncludeThreatOfAdjacentZone'
@@ -3995,6 +4294,12 @@ function IncludeThreatOfAdjacentZone(iAdjacentAlliedSubmersibleThreat, iAdjacent
     return iAdjacentAlliedSubmersibleThreat, iAdjacentEnemyAntiNavyThreat, iAdjacentAlliedCombatThreat, iAdjacentEnemyCombatThreat
 end
 
+-- @intent Update bidirectional surface/submersible (or amphibious land-to-water) zone-targeting pointers between tCurrentLZOrWZTeamData and iWaterZoneTarget so adjacent zones coordinate threat totals.
+-- @verify L2
+-- @param iLandOrWaterZone : Int
+-- @param iTeam : Int
+-- @param bSubmersibleNotSurface : Bool
+-- @requires iLandOrWaterZone >= 1 and iTeam >= 1
 function RecordWaterZoneTarget(tCurrentLZOrWZTeamData, iLandOrWaterZone, iTeam, bSubmersibleNotSurface, iWaterZoneTarget, iAttackType, bIsLandZone)
     local sFunctionRef = 'RecordWaterZoneTarget'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -4044,6 +4349,12 @@ function RecordWaterZoneTarget(tCurrentLZOrWZTeamData, iLandOrWaterZone, iTeam, 
 
 end
 
+-- @intent Orchestrate tactical naval combat in iWaterZone: run opportunity allocation, AA-sub surfacing, air-threat retreats (P14-A5), sub/surface kiting (Scenario 1), full commits with frigate screening (Scenario 2), consolidation/retreat (Scenario 3), AOE sub ground-fire, and idle reassignment (P14-A2); returns unassigned amphibious units.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @requires iTeam >= 1 and iPond >= 1 and iWaterZone >= 1
 function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tAvailableCombatUnits, tAvailableSubmarines, tUnavailableUnitsInThisWZ, tMissileShips, tAvailableMAA)
     --Handles logic for main combat units (direct and indirect fire mobile units) that are noted as available to the land zone
     local sFunctionRef = 'ManageCombatUnitsInWaterZone'
@@ -4096,9 +4407,11 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
     local iFriendlyAdjacentUnweightedAAThreat = tWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA]
     iCurTime = math.floor(GetGameTimeSeconds())
 
+    -- @intent Return true when oUnit is flagged refbUnitStuckAlternating and still >=15u from its active first order waypoint so oscillation-breaking moves are not overwritten.
     local function IgnoreOrderDueToStuckUnit(oUnit)
         if oUnit[M28UnitInfo.refbUnitStuckAlternating] then
-            if (not(oUnit[M28UnitInfo.refbEasyBrain]) or EntityCategoryContains(M28UnitInfo.refCategoryExperimentalLevel, oUnit.UnitId)) and oUnit[M28Orders.reftiLastOrders][1][M28Orders.subreftOrderPosition] and M28Utilities.GetDistanceBetweenPositions(oUnit[M28Orders.reftiLastOrders][1][M28Orders.subreftOrderPosition], oUnit:GetPosition()) >= 15 then
+            local tFirstOrder = oUnit[M28Orders.reftiLastOrders] and oUnit[M28Orders.reftiLastOrders][1]
+            if (not(oUnit[M28UnitInfo.refbEasyBrain]) or EntityCategoryContains(M28UnitInfo.refCategoryExperimentalLevel, oUnit.UnitId)) and tFirstOrder and tFirstOrder[M28Orders.subreftOrderPosition] and M28Utilities.GetDistanceBetweenPositions(tFirstOrder[M28Orders.subreftOrderPosition], oUnit:GetPosition()) >= 15 then
                 --Do nothing - want unit to reach its destination before it gets new orders
                 return true
             end
@@ -4151,7 +4464,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                 if iEnemyBestCombatRange > 55 and ((tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
                     for _, iAltWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
                         local tAltWZTeamData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAltWZ][M28Map.subrefWZTeamData][iTeam]
-                        iEnemySurfaceLessSubmersibleThreat = iEnemySurfaceLessSubmersibleThreat + math.max(0, tAltWZTeamData[M28Map.subrefWZThreatEnemyVsSurface] - tAltWZTeamData[M28Map.subrefWZThreatEnemyAntiNavy])
+                        iEnemySurfaceLessSubmersibleThreat = iEnemySurfaceLessSubmersibleThreat + math.max(0, tAltWZTeamData[M28Map.subrefWZThreatEnemyVsSurface] - tAltWZTeamData[M28Map.subrefWZThreatEnemySubmersible])
                     end
                 end
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iEnemySurfaceLessSubmersibleThreat after considering adj WZs='..iEnemySurfaceLessSubmersibleThreat..'; iEnemyAdjacentAirToGroundThreat='..iEnemyAdjacentAirToGroundThreat..'; iEnemySurfaceLessSubmersibleThreat='..iEnemySurfaceLessSubmersibleThreat..'; iFriendlyAdjacentAAThreat='..iFriendlyAdjacentAAThreat) end
@@ -4196,27 +4509,20 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
     --Removed "no action" log for no air threat case to reduce log spam
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Relatively near start for iWaterZone='..iWaterZone..' at time='..GetGameTimeSeconds()..'; Checking if want to run from enemy AA iEnemyAdjacentAirToGroundThreat='..iEnemyAdjacentAirToGroundThreat..'; iFriendlyAdjacentAAThreat='..iFriendlyAdjacentAAThreat..'; tRallyPoint='..repru(tRallyPoint)) end
 
+    -- @intent Retreat all units assigned to iWaterZone back to the naval or amphibious rally point under overwhelming air threat, explicitly clearing refbFrigateScreeningActive so screening frigates withdraw with the fleet (P14-A5).
     local function RetreatAllUnits(tUnitsToRetreat) --intended for availablecoombatunits and/or availablesubmarines
         local tAmphibiousRallyPoint = {tWZTeamData[M28Map.reftClosestFriendlyBase][1], tWZTeamData[M28Map.reftClosestFriendlyBase][2], tWZTeamData[M28Map.reftClosestFriendlyBase][3]}
         for iUnit, oUnit in tUnitsToRetreat do
-            --Only retreat units from this WZ
+            --Only retreat units from this WZ (P14-A5: screening frigates also retreat with the fleet from overwhelming air)
             if oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam] == iWaterZone then
-                --Skip frigates that are actively screening (within last 5 seconds)
-                local bSkipDueToScreening = false
-                if oUnit[refbFrigateScreeningActive] and oUnit[refiTimeLastFrigateScreening] and (iCurTime - oUnit[refiTimeLastFrigateScreening]) < 5 then
-                    bSkipDueToScreening = true
-                    if bDebugFrigateScreening == true then LOG(sFunctionRef..': Skipping retreat for frigate '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' due to active screening') end
+                oUnit[refbFrigateScreeningActive] = false
+                oUnit[M28UnitInfo.refiTimeLastTriedRetreating] = iCurTime
+                if EntityCategoryContains((_m28Cat and _m28Cat[27] or _m28InitCat and _m28InitCat()[27] or (M28UnitInfo.refCategoryAmphibious + categories.HOVER)), oUnit.UnitId) then --redundancy - wouldnt expect any subs to be amphibious or hover
+                    M28Orders.IssueTrackedMove(oUnit, tAmphibiousRallyPoint, 6, false, 'WSRetrFrA'..iWaterZone)
+                else
+                    M28Orders.IssueTrackedMove(oUnit, tRallyPoint, 6, false, 'WSRetrFrA'..iWaterZone)
                 end
-
-                if not(bSkipDueToScreening) then
-                    oUnit[M28UnitInfo.refiTimeLastTriedRetreating] = iCurTime
-                    if EntityCategoryContains((_m28Cat and _m28Cat[27] or _m28InitCat and _m28InitCat()[27] or (M28UnitInfo.refCategoryAmphibious + categories.HOVER)), oUnit.UnitId) then --redundancy - wouldnt expect any subs to be amphibious or hover
-                        M28Orders.IssueTrackedMove(oUnit, tAmphibiousRallyPoint, 6, false, 'WSRetrFrA'..iWaterZone)
-                    else
-                        M28Orders.IssueTrackedMove(oUnit, tRallyPoint, 6, false, 'WSRetrFrA'..iWaterZone)
-                    end
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': retreating unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' to rally point or amphibious rally point') end
-                end
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': retreating unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' to rally point or amphibious rally point') end
             else
                 oUnit[refiCurrentWZAssignmentValue] = 0
             end
@@ -4319,11 +4625,13 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
     --Retreat if enemy air threat too great to risk our navy
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Even if enemy has no nearby air to ground threat still consider retreating from air if we lack sufficient AA force, bHaveRunFromAir='..tostring(bHaveRunFromAir)..'; Mod dist%='..tWZTeamData[M28Map.refiModDistancePercent]..'; Core base='..tostring(tWZTeamData[M28Map.subrefWZbCoreBase])..'; Enemy total torp bomber threat='.. M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat]..'; iFriendlyAdjacentUnweightedAAThreat='..iFriendlyAdjacentUnweightedAAThreat..'; Dist to closest friendly base='..M28Utilities.GetDistanceBetweenPositions(tWZData[M28Map.subrefMidpoint], tWZTeamData[M28Map.reftClosestFriendlyBase])..'; subrefWZbContainsNavalBuildLocation='..tostring(tWZTeamData[M28Map.subrefWZbContainsNavalBuildLocation] or false)..'; Enemy refiEnemyAirToGroundThreat='..M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]) end
     if not(bHaveRunFromAir) and tWZTeamData[M28Map.refiModDistancePercent] >= 0.25 and not(tWZTeamData[M28Map.subrefWZbCoreBase]) and (M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat] > iFriendlyAdjacentUnweightedAAThreat or M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] >= 500) then
-        local aiBrain = ArmyBrains[tWZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]]
-        local iAirSubteam = aiBrain.M28AirSubteam
+        local aiBrain = (tWZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex] and ArmyBrains[tWZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]]) or M28Team.GetFirstActiveM28Brain(iTeam)
+        local iAirSubteam = aiBrain and aiBrain.M28AirSubteam
         local iAAFactorWanted = 0.45
-        if M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl] then iAAFactorWanted = 0.25
-        elseif M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir] then iAAFactorWanted = 0.55
+        if iAirSubteam and M28Team.tAirSubteamData[iAirSubteam] then
+            if M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl] then iAAFactorWanted = 0.25
+            elseif M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir] then iAAFactorWanted = 0.55
+            end
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Deciding if want to run due to enemy total torp bomber threat, M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat]='..M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat]..'; iAAFactorWanted='..iAAFactorWanted..'; iFriendlyAdjacentUnweightedAAThreat='..iFriendlyAdjacentUnweightedAAThreat..'; refiEnemyAirToGroundThreat='..M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]) end
         if (math.min(20000, M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]) + M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat]) * iAAFactorWanted > iFriendlyAdjacentUnweightedAAThreat then
@@ -4358,6 +4666,12 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
 
     if not(bHaveRunFromAir) or M28Utilities.IsTableEmpty(tAvailableSubmarines) == false or M28Utilities.IsTableEmpty(tAvailableCombatUnits) == false or M28Utilities.IsTableEmpty(tMissileShips) == false then
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to get nearest enemy units to midpoint, tWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentWZ]='..tostring(tWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentWZ])) end
+        -- @intent Sum allied surface/amphibious and/or submersible threat from adjacent water/land zones targeting iLikelyTargetWaterZone (avoiding double-counting units already assigned to iWaterZone); returns non-negative threat totals.
+        -- @verify L2
+        -- @param iLikelyTargetWaterZone : Int
+        -- @param bGetSurfaceAndLandThreat : Bool
+        -- @param bGetSubmersibleThreat : Bool
+        -- @requires iLikelyTargetWaterZone >= 1
         local function GetAdjacentNearbyThreatsWithSameZoneTarget(iLikelyTargetWaterZone, bGetSurfaceAndLandThreat, bGetSubmersibleThreat)
             local tLikelyTargetWZTeamData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iLikelyTargetWaterZone][M28Map.subrefWZTeamData][iTeam]
             local iAdjacentSubmersibleAntiNavyThreat = 0
@@ -4436,7 +4750,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                         tbAdjZoneUnitsInAvailableCombatUnits = {}
                         if M28Utilities.IsTableEmpty(tAvailableCombatUnits) == false then
                             for iUnit, oUnit in tAvailableCombatUnits do
-                                if oUnit[refiCurrentWZAssignmentValue] == iWaterZone and not(oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam] == iWaterZone) then tbAdjZoneUnitsInAvailableCombatUnits[oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam]] = true end
+                                if oUnit[refiCurrentAssignmentWaterZone] == iWaterZone and not(oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam] == iWaterZone) then tbAdjZoneUnitsInAvailableCombatUnits[oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam]] = true end
                             end
                         end
                     end
@@ -4447,7 +4761,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                 end
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAdjacentSubmersibleAntiNavyThreat after including adj zones with the same targetWZ as us='..iAdjacentSubmersibleAntiNavyThreat..'; iAdjacentNonSubmersibleThreat='..iAdjacentNonSubmersibleThreat) end
 
-                if bGetSurfaceAndLandThreat and M28Utilities.IsTableEmpty(tLikelyTargetWZTeamData[M28Map.subreftiLandZonesTargetingThisWithAmphibious]) == false then
+                if bGetSurfaceAndLandThreat and M28Utilities.IsTableEmpty(tLikelyTargetWZTeamData[M28Map.subreftiLandZonesTargetingThisWithAmphibious]) == false and ((tWZData[M28Map.subrefAdjacentLandZones]) ~= nil and next(tWZData[M28Map.subrefAdjacentLandZones]) ~= nil) then
                     local iPlateau = GetWaterZoneHoverPlateau(tWZData)
                     local tbLandZonesAdjacentToThis = {}
                     for iEntry, tSubtable in tWZData[M28Map.subrefAdjacentLandZones] do
@@ -4578,7 +4892,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                         tbAdjZoneUnitsInAvailableCombatUnits = {}
                         if M28Utilities.IsTableEmpty(tAvailableSubmarines) == false then
                             for iUnit, oUnit in tAvailableSubmarines do
-                                if oUnit[refiCurrentWZAssignmentValue] == iWaterZone and not(oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam] == iWaterZone) then tbAdjZoneUnitsInAvailableCombatUnits[oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam]] = true end
+                                if oUnit[refiCurrentAssignmentWaterZone] == iWaterZone and not(oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam] == iWaterZone) then tbAdjZoneUnitsInAvailableCombatUnits[oUnit[M28UnitInfo.reftAssignedWaterZoneByTeam][iTeam]] = true end
                             end
                         end
                     end
@@ -4697,9 +5011,9 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
         if bUpdateNearestUnit and oNearestEnemyToFriendlyBase then
             local aiBrain = M28Team.GetFirstActiveM28Brain(iTeam)
             if aiBrain then
-                M28Team.UpdateUnitLastKnownPosition(aiBrain, oNearestEnemyToFriendlyBase, true)
-                if oNearestEnemyNonHoverToFriendlyBase and not(oNearestEnemyNonHoverToFriendlyBase == oNearestEnemyToFriendlyBase) then M28Team.UpdateUnitLastKnownPosition(aiBrain, oNearestEnemyNonHoverToFriendlyBase, true) end
-                if oNearestEnemySurfaceToFriendlyBase and not(oNearestEnemySurfaceToFriendlyBase == oNearestEnemyToFriendlyBase) then M28Team.UpdateUnitLastKnownPosition(aiBrain, oNearestEnemySurfaceToFriendlyBase) end
+                M28Team.UpdateUnitLastKnownPosition(aiBrain, oNearestEnemyToFriendlyBase, false)
+                if oNearestEnemyNonHoverToFriendlyBase and not(oNearestEnemyNonHoverToFriendlyBase == oNearestEnemyToFriendlyBase) then M28Team.UpdateUnitLastKnownPosition(aiBrain, oNearestEnemyNonHoverToFriendlyBase, false) end
+                if oNearestEnemySurfaceToFriendlyBase and not(oNearestEnemySurfaceToFriendlyBase == oNearestEnemyToFriendlyBase) then M28Team.UpdateUnitLastKnownPosition(aiBrain, oNearestEnemySurfaceToFriendlyBase, false) end
             end
         end
 
@@ -4723,15 +5037,21 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
         local iModForEnemyScenario2Threat = 0 --Will increase this if we are deciding whether to attack another zone and that other zone doesnt have friendly combat units in it
         --If no enemies in this zone, then focus on the zone with the nearest enemy unit
         if oNearestEnemySurfaceToFriendlyBase then
-            local iNearestUnitPlateauOrZero, iNearestUnitLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oNearestEnemySurfaceToFriendlyBase:GetPosition())
-            if iNearestUnitPlateauOrZero == 0 and (iNearestUnitLandOrWaterZone or 0) > 0 then
-                iTargetZoneForSurface = iNearestUnitLandOrWaterZone
+            local tSurfPos = GetNavalKnownPosition(oNearestEnemySurfaceToFriendlyBase, iTeam, M28Team.GetFirstActiveM28Brain(iTeam))
+            if tSurfPos then
+                local iNearestUnitPlateauOrZero, iNearestUnitLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(tSurfPos)
+                if iNearestUnitPlateauOrZero == 0 and (iNearestUnitLandOrWaterZone or 0) > 0 then
+                    iTargetZoneForSurface = iNearestUnitLandOrWaterZone
+                end
             end
         end
         if oNearestEnemyNonHoverToFriendlyBase then
-            local iNearestUnitPlateauOrZero, iNearestUnitLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(oNearestEnemyNonHoverToFriendlyBase:GetPosition())
-            if iNearestUnitPlateauOrZero == 0 and (iNearestUnitLandOrWaterZone or 0) > 0 then
-                iTargetZoneForNonHover = iNearestUnitLandOrWaterZone
+            local tNonHoverPos = GetNavalKnownPosition(oNearestEnemyNonHoverToFriendlyBase, iTeam, M28Team.GetFirstActiveM28Brain(iTeam))
+            if tNonHoverPos then
+                local iNearestUnitPlateauOrZero, iNearestUnitLandOrWaterZone = M28Map.GetClosestPlateauOrZeroAndZoneToPosition(tNonHoverPos)
+                if iNearestUnitPlateauOrZero == 0 and (iNearestUnitLandOrWaterZone or 0) > 0 then
+                    iTargetZoneForNonHover = iNearestUnitLandOrWaterZone
+                end
             end
         end
 
@@ -4768,7 +5088,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
             bCalcCombatThreatNormally = false
         end
         if not(bCalcCombatThreatNormally) then
-            local tTargetZoneWZData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iTargetZoneForNonHover]
+            local tTargetZoneWZData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iTargetZoneForSurface]
             local tTargetZoneWZTeamData = tTargetZoneWZData[M28Map.subrefWZTeamData][iTeam]
             iAdjacentAlliedCombatThreat = (tTargetZoneWZTeamData[M28Map.subrefWZTThreatAllyCombatTotal] or 0)
             iAdjacentEnemyCombatThreat = (tTargetZoneWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)
@@ -4790,7 +5110,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
         end
 
 
-        if bCalcAntiNavyThreatNormally or bCalcCombatThreatNormally then
+        if (bCalcAntiNavyThreatNormally or bCalcCombatThreatNormally) and ((tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
             for _, iAdjWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
                 local tAdjWZTeamData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWZ][M28Map.subrefWZTeamData][iTeam]
                 iAdjacentAlliedSubmersibleThreat, iAdjacentEnemyAntiNavyThreat, iAdjacentAlliedCombatThreat, iAdjacentEnemyCombatThreat = IncludeThreatOfAdjacentZone(iAdjacentAlliedSubmersibleThreat, iAdjacentEnemyAntiNavyThreat, iAdjacentAlliedCombatThreat, iAdjacentEnemyCombatThreat, tWZData, tAdjWZTeamData, iAdjWZ, bCalcAntiNavyThreatNormally, bCalcAntiNavyThreatNormally, bCalcCombatThreatNormally, bCalcCombatThreatNormally)
@@ -4798,7 +5118,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
         end
 
 
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oNearestEnemyNonHoverToFriendlyBase='..(oNearestEnemyNonHoverToFriendlyBase.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyNonHoverToFriendlyBase) or 'nil')..'; Is table of avaialble subs empty='..tostring(M28Utilities.IsTableEmpty(tAvailableSubmarines))..'; tWZTeamData[M28Map.subrefWZBestAlliedSubmersibleRange]='..tWZTeamData[M28Map.subrefWZBestAlliedSubmersibleRange]..'; iEnemyBestAntiNavyRange='..iEnemyBestAntiNavyRange..', will set iScenario1AntiNavyRangeThreshold equal to enemy best antinavy range') end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oNearestEnemyNonHoverToFriendlyBase='..((oNearestEnemyNonHoverToFriendlyBase and oNearestEnemyNonHoverToFriendlyBase.UnitId) or 'nil')..((oNearestEnemyNonHoverToFriendlyBase and M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyNonHoverToFriendlyBase)) or 'nil')..'; Is table of avaialble subs empty='..tostring(M28Utilities.IsTableEmpty(tAvailableSubmarines))..'; tWZTeamData[M28Map.subrefWZBestAlliedSubmersibleRange]='..tWZTeamData[M28Map.subrefWZBestAlliedSubmersibleRange]..'; iEnemyBestAntiNavyRange='..iEnemyBestAntiNavyRange..', will set iScenario1AntiNavyRangeThreshold equal to enemy best antinavy range') end
         if oNearestEnemyNonHoverToFriendlyBase and M28Utilities.IsTableEmpty(tAvailableSubmarines) == false then
             local bAttackAndKite = false
             local iScenario1AntiNavyRangeThreshold = iEnemyBestAntiNavyRange
@@ -4844,7 +5164,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                 elseif tWZTeamData[M28Map.subrefWZThreatAlliedSubmersible] > tWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] then bAttackWithOutrangedSubUnits = true
                 end
 
-                if M28Utilities.GetDistanceBetweenPositions(oNearestEnemyNonHoverToFriendlyBase:GetPosition(), oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]) >= 10 then bCheckIfNearestUnitVisible = true end
+                if not(M28UnitInfo.CanSeeUnit(M28Team.GetFirstActiveM28Brain(iTeam), oNearestEnemyNonHoverToFriendlyBase)) then bCheckIfNearestUnitVisible = true end
 
                 for iUnit, oUnit in tAvailableSubmarines do
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Scenario 1 main unit loop, oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Antinavy range='..(oUnit[M28UnitInfo.refiAntiNavyRange] or 'nil')..'; iScenario1AntiNavyRangeThreshold='..(iScenario1AntiNavyRangeThreshold or 'nil')) end
@@ -4858,42 +5178,49 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                             M28UnitInfo.ToggleUnitDiveOrSurfaceStatus(oUnit)
                             --Consider kiting logic unless want to use shot blocked override logic
                         elseif bMoveBlockedNotAttackMove and oUnit[M28UnitInfo.refbLastShotBlocked] and (GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeOfLastUnblockedShot] or -100)) >= 10 and GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeOfLastCheck] or -100) < 6 then
+                            local tTargetPos = GetNavalKnownPosition(oNearestEnemyNonHoverToFriendlyBase, iTeam, oUnit:GetAIBrain()) or tWZTeamData[M28Map.reftClosestEnemyBase]
                             --If subs are really close to the target they wont fire, so add in a distance check
-                            if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyNonHoverToFriendlyBase:GetPosition()) >= 3 then
-                                M28Orders.IssueTrackedMove(oUnit, oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], 6, false, 'NSBlckM'..iWaterZone)
+                            if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tTargetPos) >= 3 then
+                                M28Orders.IssueTrackedMove(oUnit, tTargetPos, 6, false, 'NSBlckM'..iWaterZone)
                             else
-                                M28Orders.IssueTrackedAggressiveMove(oUnit, oNearestEnemyNonHoverToFriendlyBase:GetPosition(), 3, false, 'NSBlckAM'..iWaterZone)
+                                M28Orders.IssueTrackedAggressiveMove(oUnit, tTargetPos, 3, false, 'NSBlckAM'..iWaterZone)
                             end
                             --If we are close to the last known position such that we will be able to see there is no longer a unit there, then update this unit's position for next cycle
-                            if bCheckIfNearestUnitVisible and not(bUpdateNearestUnit) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]) <= 18 then bUpdateNearestUnit = true end
+                            if bCheckIfNearestUnitVisible and not(bUpdateNearestUnit) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tTargetPos) <= 18 then bUpdateNearestUnit = true end
                         else
                             --Are we not in range of any enemy, or are easy M28? Then attack move
                             --CloseToEnemyUnit(tStartPosition, tUnitsToCheck,                                               iDistThreshold,                    iTeam, bIncludeEnemyDFRange, iAltThresholdToDFRange, oUnitIfConsideringAngleAndLastShot, oOptionalFriendlyUnitToRecordClosestEnemy, iOptionalDistThresholdForStructure, bIncludeEnemyAntiNavyRange)
                             if oUnit[M28UnitInfo.refbEasyBrain] or bMoveAntiNavyForwardsAsCantSee or ((tWZTeamData[M28Map.reftoNearestCombatEnemies]) == nil or next(tWZTeamData[M28Map.reftoNearestCombatEnemies]) == nil) or iScenario1AntiNavyRangeThreshold <= 5 or (iScenario1AntiNavyRangeThreshold + 10 < (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) and (oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.refiAntiNavyRange] or 0) == 0) or (not(M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tWZTeamData[M28Map.reftoNearestCombatEnemies], (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) * 0.94, iTeam, false,                nil,                    nil,                                    oUnit)) and (not(M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) or (oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiAntiNavyRange] or 0) == 0 or M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oUnit:GetPosition()) >= oUnit[M28UnitInfo.refiAntiNavyRange] or not(M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck], false)))) then
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Not in range of enemy yet (or enemy ahs no antinavy), and we outrange enemy; oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Antinavy range='..oUnit[M28UnitInfo.refiAntiNavyRange]..'; oNearestEnemyNonHoverToFriendlyBase='..oNearestEnemyNonHoverToFriendlyBase.UnitId..M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyNonHoverToFriendlyBase)..'; oNearestEnemyNonHoverToFriendlyBase antinavy range='..(oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.refiAntiNavyRange] or 'nil')..'; Distance to the nearest enemy to midpoint='..M28Utilities.GetDistanceBetweenPositions(oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oUnit:GetPosition())..'; Enemy unit actual position='..repru(oNearestEnemyNonHoverToFriendlyBase:GetPosition())..'; Enemy last recorded position='..repru(oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam])..'; Our unit position='..repru(oUnit:GetPosition())..'; WZ midpoint position='..repru(tWZData[M28Map.subrefMidpoint])) end
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Not in range of enemy yet (or enemy ahs no antinavy), and we outrange enemy; oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Antinavy range='..oUnit[M28UnitInfo.refiAntiNavyRange]..'; oNearestEnemyNonHoverToFriendlyBase='..oNearestEnemyNonHoverToFriendlyBase.UnitId..M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyNonHoverToFriendlyBase)..'; oNearestEnemyNonHoverToFriendlyBase antinavy range='..(oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.refiAntiNavyRange] or 'nil')..'; Distance to the nearest enemy to midpoint='..M28Utilities.GetDistanceBetweenPositions(oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oUnit:GetPosition())..'; Enemy last recorded position='..repru(oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam])..'; Our unit position='..repru(oUnit:GetPosition())..'; WZ midpoint position='..repru(tWZData[M28Map.subrefMidpoint])) end
                                 --Not in range yet, so attack move to the nearest enemy
                                 if not(IgnoreOrderDueToStuckUnit(oUnit)) then
-                                    if oNearestEnemyNonHoverToFriendlyBase:GetFractionComplete() <= 0.75 and EntityCategoryContains(M28UnitInfo.refCategoryStructure, oNearestEnemyNonHoverToFriendlyBase.UnitId) and ((tWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
+                                    local oUnitBrain = oUnit:GetAIBrain()
+                                    if M28UnitInfo.CanSeeUnit(oUnitBrain, oNearestEnemyNonHoverToFriendlyBase) and oNearestEnemyNonHoverToFriendlyBase:GetFractionComplete() <= 0.75 and EntityCategoryContains(M28UnitInfo.refCategoryStructure, oNearestEnemyNonHoverToFriendlyBase.UnitId) and ((tWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
                                         --Look for engineers in zone
                                         local tEnemyNonHoverEngineers = EntityCategoryFilterDown((_m28Cat and _m28Cat[30] or _m28InitCat and _m28InitCat()[30] or (M28UnitInfo.refCategoryEngineer - categories.HOVER)), tWZTeamData[M28Map.subrefTEnemyUnits])
                                         local oNearbyEngineerToAttackInstead
+                                        local tEngiPosToAttack
                                         local iClosestEngi = M28Utilities.GetDistanceBetweenPositions(oNearestEnemyNonHoverToFriendlyBase:GetPosition(), oUnit:GetPosition()) + 15
                                         local iCurDist
                                         if M28Utilities.IsTableEmpty( tEnemyNonHoverEngineers) == false then
                                             for iEngi, oEngi in tEnemyNonHoverEngineers do
-                                                iCurDist = M28Utilities.GetDistanceBetweenPositions(oEngi:GetPosition(), oUnit:GetPosition())
-                                                if iCurDist < iClosestEngi then
-                                                    iClosestEngi = iCurDist
-                                                    oNearbyEngineerToAttackInstead = oEngi
+                                                local tEngiPos = GetNavalKnownPosition(oEngi, iTeam, oUnitBrain)
+                                                if tEngiPos then
+                                                    iCurDist = M28Utilities.GetDistanceBetweenPositions(tEngiPos, oUnit:GetPosition())
+                                                    if iCurDist < iClosestEngi then
+                                                        iClosestEngi = iCurDist
+                                                        oNearbyEngineerToAttackInstead = oEngi
+                                                        tEngiPosToAttack = tEngiPos
+                                                    end
                                                 end
                                             end
                                         end
-                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oNearbyEngineerToAttackInstead='..(oNearbyEngineerToAttackInstead.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oNearbyEngineerToAttackInstead) or 'nil')..'; iClosestEngi (defaults to nearest enemy+15)='..iClosestEngi) end
-                                        if oNearbyEngineerToAttackInstead then
-                                            if iClosestEngi < (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) then
+                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oNearbyEngineerToAttackInstead='..((oNearbyEngineerToAttackInstead and oNearbyEngineerToAttackInstead.UnitId) or 'nil')..((oNearbyEngineerToAttackInstead and M28UnitInfo.GetUnitLifetimeCount(oNearbyEngineerToAttackInstead)) or 'nil')..'; iClosestEngi (defaults to nearest enemy+15)='..iClosestEngi) end
+                                        if oNearbyEngineerToAttackInstead and tEngiPosToAttack then
+                                            if iClosestEngi < (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) and M28UnitInfo.CanSeeUnit(oUnitBrain, oNearbyEngineerToAttackInstead) then
                                                 M28Orders.IssueTrackedAttack(oUnit, oNearbyEngineerToAttackInstead, false, 'NSKAEng'..iWaterZone, false)
                                             else
-                                                M28Orders.IssueTrackedMove(oUnit, oNearbyEngineerToAttackInstead:GetPosition(), (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) * 0.5, false, 'NSKEMve'..iWaterZone)
+                                                M28Orders.IssueTrackedMove(oUnit, tEngiPosToAttack, (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) * 0.5, false, 'NSKEMve'..iWaterZone)
                                             end
                                         else
                                             M28Orders.IssueTrackedAggressiveMove(oUnit, oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) * 0.5, false, 'NSKAMve'..iWaterZone)
@@ -5014,9 +5341,10 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                             --Subs with stealth - once in range of enemy then dont keep advancing (since they dont use the stealth category, have to use the unit Id)
                         elseif oNearestEnemyNonHoverToFriendlyBase and oUnit.UnitId == 'xrs0204' and not(oUnit[M28UnitInfo.refbLastShotBlocked]) and (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) > 0 then
                             --Attack-move if almost in range; move away if already in range
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Stealth sub dist to enemy='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyNonHoverToFriendlyBase:GetPosition())..'; Can see neemy='..tostring(M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oNearestEnemyNonHoverToFriendlyBase, false))) end
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Stealth sub can see enemy='..tostring(M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oNearestEnemyNonHoverToFriendlyBase, false))) end
                             if not(M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oNearestEnemyNonHoverToFriendlyBase, false)) then
-                                M28Orders.IssueTrackedAggressiveMove(oUnit, oNearestEnemyNonHoverToFriendlyBase:GetPosition(), 3, false, 'SWBAMSt'..iWaterZone)
+                                local tKnownSubTargetPos = (oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam] and oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]) or tWZTeamData[M28Map.reftClosestEnemyBase]
+                                M28Orders.IssueTrackedAggressiveMove(oUnit, tKnownSubTargetPos, 3, false, 'SWBAMSt'..iWaterZone)
                             else
                                 local iDistToEnemy = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyNonHoverToFriendlyBase:GetPosition())
                                 if iDistToEnemy <= oUnit[M28UnitInfo.refiAntiNavyRange] - 2 then
@@ -5027,18 +5355,19 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                                     M28Orders.IssueTrackedAggressiveMove(oUnit, oNearestEnemyNonHoverToFriendlyBase:GetPosition(), 3, false, 'SWBASt'..iWaterZone)
                                 end
                             end
-                        elseif oNearestEnemyNonHoverToFriendlyBase and (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) - M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyNonHoverToFriendlyBase:GetPosition()) <= 10 and EntityCategoryContains(categories.MOBILE, oNearestEnemyNonHoverToFriendlyBase.UnitId) then
+                        elseif oNearestEnemyNonHoverToFriendlyBase and (oUnit[M28UnitInfo.refiAntiNavyRange] or 0) - M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), (GetNavalKnownPosition(oNearestEnemyNonHoverToFriendlyBase, iTeam, oUnit:GetAIBrain()) or tWZTeamData[M28Map.reftClosestEnemyBase])) <= 10 and EntityCategoryContains(categories.MOBILE, oNearestEnemyNonHoverToFriendlyBase.UnitId) then
                             M28Orders.IssueTrackedMove(oUnit, oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], 6, false, 'SWSbMv'..iWaterZone)
                         elseif bMoveBlockedNotAttackMove and oUnit[M28UnitInfo.refbLastShotBlocked] and (GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeOfLastUnblockedShot] or -100)) >= 10 and GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeOfLastCheck] or -100) < 6 then
+                            local tTargetPos = GetNavalKnownPosition(oNearestEnemyNonHoverToFriendlyBase, iTeam, oUnit:GetAIBrain()) or tWZTeamData[M28Map.reftClosestEnemyBase]
                             --If subs are really close to the target they wont fire, so add in a distance check
-                            if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyNonHoverToFriendlyBase:GetPosition()) >= 3 then
-                                M28Orders.IssueTrackedMove(oUnit, oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], 6, false, 'SWBAWE'..iWaterZone)
+                            if M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tTargetPos) >= 3 then
+                                M28Orders.IssueTrackedMove(oUnit, tTargetPos, 6, false, 'SWBAWE'..iWaterZone)
                             else
-                                M28Orders.IssueTrackedAggressiveMove(oUnit, oNearestEnemyNonHoverToFriendlyBase:GetPosition(), 3, false, 'SWBAMW'..iWaterZone)
+                                M28Orders.IssueTrackedAggressiveMove(oUnit, tTargetPos, 3, false, 'SWBAMW'..iWaterZone)
                             end
 
                             --If we are close to the last known position such that we will be able to see there is no longer a unit there, then update this unit's position for next cycle
-                            if bCheckIfNearestUnitVisible and not(bUpdateNearestUnit) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]) <= 18 then bUpdateNearestUnit = true end
+                            if bCheckIfNearestUnitVisible and not(bUpdateNearestUnit) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tTargetPos) <= 18 then bUpdateNearestUnit = true end
                         else
                             if not(IgnoreOrderDueToStuckUnit(oUnit)) then
                                 M28Orders.IssueTrackedAggressiveMove(oUnit, oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], 6, false, 'SWAWE'..iWaterZone)
@@ -5072,7 +5401,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                             oUnit[M28UnitInfo.refiTimeLastTriedRetreating] = iCurTime
                             if bConsiderAmphibiousRally and EntityCategoryContains((_m28Cat and _m28Cat[27] or _m28InitCat and _m28InitCat()[27] or (M28UnitInfo.refCategoryAmphibious + categories.HOVER)), oUnit.UnitId) then --redundancy - wouldnt expect a sub to be amphibious
                                 if iAmphibiousRallyPlateau then
-                                    ForkThread(M28Land.BackupUnitTowardsRallyIfAvailable, oUnit, tRallyPoint, iAmphibiousRallyPlateau, sMessage..'_AmphR'..iWaterZone, false, nil, nil, false)
+                                    ForkThread(M28Land.BackupUnitTowardsRallyIfAvailable, oUnit, tAmphibiousRallyPoint, iAmphibiousRallyPlateau, sMessage..'_AmphR'..iWaterZone, false, nil, nil, false)
                                 else
                                     M28Orders.IssueTrackedMove(oUnit, tAmphibiousRallyPoint, 6, false, sMessage..'_AmphR'..iWaterZone)
                                 end
@@ -5090,7 +5419,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
 
 
         --Now consider non-submarine combat units
-        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oNearestEnemyToFriendlyBase='..(oNearestEnemyToFriendlyBase.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyToFriendlyBase) or 'nil')..'; Is table of available combat units empty='..tostring(M28Utilities.IsTableEmpty(tAvailableCombatUnits))..'; oNearestEnemySurfaceToFriendlyBase='..(oNearestEnemySurfaceToFriendlyBase.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oNearestEnemySurfaceToFriendlyBase) or 'nil')) end
+        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oNearestEnemyToFriendlyBase='..((oNearestEnemyToFriendlyBase and oNearestEnemyToFriendlyBase.UnitId) or 'nil')..((oNearestEnemyToFriendlyBase and M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyToFriendlyBase)) or 'nil')..'; Is table of available combat units empty='..tostring(M28Utilities.IsTableEmpty(tAvailableCombatUnits))..'; oNearestEnemySurfaceToFriendlyBase='..((oNearestEnemySurfaceToFriendlyBase and oNearestEnemySurfaceToFriendlyBase.UnitId) or 'nil')..((oNearestEnemySurfaceToFriendlyBase and M28UnitInfo.GetUnitLifetimeCount(oNearestEnemySurfaceToFriendlyBase)) or 'nil')) end
         if oNearestEnemyToFriendlyBase and M28Utilities.IsTableEmpty(tAvailableCombatUnits) == false then
             local oEnemyToFocusOn
 
@@ -5179,6 +5508,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                 end
             end
 
+            -- @intent Execute kiting withdrawal for an outranging surface ship when enemies close in, backing opposite the nearest threat or toward tRallyPoint and temporarily falling back to attack-move retreat if a high-cost ship stops firing.
             local function KitingRetreatOfUnit(oUnit)
                 --Enemy has DF units and they are already in our range so retreat
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': KitingRetreatOfUnit: Are close to enemies, Unit combat range='..oUnit[M28UnitInfo.refiCombatRange]..'; Unit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)) end
@@ -5213,7 +5543,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                     end
 
                     --Decide if we want to attack move instead of doing kiting retreat - consider for higher cost units (destroyers and better) that haven't fired recently
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to do kiting retreat or attackmove retreat, oUnit[M28UnitInfo.refiUnitMassCost]='..oUnit[M28UnitInfo.refiUnitMassCost]..'; oUnit[M28UnitInfo.refiDFRange]='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; oUnit[M28UnitInfo.refiTimeBetweenDFShots]='..(oUnit[M28UnitInfo.refiTimeBetweenDFShots] or 'nil')..'; Antinavy range='..(oUnit[M28UnitInfo.refiAntiNavyRange] or 'nil')..'; oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]='..(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) or 'nil')..'; Antinavy range of this unit='..(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiAntiNavyRange] or 'nil')..'; Time since last weapon event='..GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or 0))
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to do kiting retreat or attackmove retreat, oUnit[M28UnitInfo.refiUnitMassCost]='..(oUnit[M28UnitInfo.refiUnitMassCost] or 'nil')..'; oUnit[M28UnitInfo.refiDFRange]='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; oUnit[M28UnitInfo.refiTimeBetweenDFShots]='..(oUnit[M28UnitInfo.refiTimeBetweenDFShots] or 'nil')..'; Antinavy range='..(oUnit[M28UnitInfo.refiAntiNavyRange] or 'nil')..'; oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]='..((oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] and oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) or 'nil')..((oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] and M28UnitInfo.GetUnitLifetimeCount(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) or 'nil')..'; Antinavy range of this unit='..((oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] and oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiAntiNavyRange]) or 'nil')..'; Time since last weapon event='..GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or 0))
                         if oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] then
                             LOG(sFunctionRef..': Dist to closest enemy unit='..M28Utilities.GetDistanceBetweenPositions(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition(), oUnit:GetPosition())..'; Enemy unit combat range='..(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck][M28UnitInfo.refiCombatRange] or 'nil'))
                         end
@@ -5272,9 +5602,11 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
 
                     for iEnemy, oEnemy in tNearestEnemyWZTeamData[M28Map.reftoNearestCombatEnemies] do
                         --Only consider enemies that outrange the nearest enemy (since if they're the same or less range then we can kite them with the same units that can kite the nearest enemy)
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': considering how close nearby DF and antinavy units are to closest enemy, factoring in their range, oEnemy='..oEnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEnemy)..'; DF range='..(oEnemy[M28UnitInfo.refiDFRange] or 'nil')..'; AntiNavy='..(oEnemy[M28UnitInfo.refiAntiNavyRange] or 'nil')..'; iEnemyRangeThreshold='..iEnemyRangeThreshold..'; Dist between positions='..M28Utilities.GetDistanceBetweenPositions(oEnemy[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oNearestEnemyToFriendlyBase:GetPosition())..'; iClosestDistLessRange before update='..iClosestDistLessRange) end
-                        if (oEnemy[M28UnitInfo.refiDFRange] or 0) > iEnemyRangeThreshold and (oEnemy[M28UnitInfo.refiAntiNavyRange] or 0) > iEnemyRangeThreshold then
-                            iClosestDistLessRange = math.min(iClosestDistLessRange, M28Utilities.GetDistanceBetweenPositions(oEnemy[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], oNearestEnemyToFriendlyBase:GetPosition()) - math.max((oEnemy[M28UnitInfo.refiDFRange] or 0), (oEnemy[M28UnitInfo.refiAntiNavyRange] or 0)))
+                        local tEnemyKnownPos = oEnemy[M28UnitInfo.reftLastKnownPositionByTeam] and oEnemy[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]
+                        local tNearestKnownPos = oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam] and oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]
+                        if bDebugMessages == true and tEnemyKnownPos and tNearestKnownPos then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': considering how close nearby DF and antinavy units are to closest enemy, factoring in their range, oEnemy='..oEnemy.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEnemy)..'; DF range='..(oEnemy[M28UnitInfo.refiDFRange] or 'nil')..'; AntiNavy='..(oEnemy[M28UnitInfo.refiAntiNavyRange] or 'nil')..'; iEnemyRangeThreshold='..iEnemyRangeThreshold..'; Dist between positions='..M28Utilities.GetDistanceBetweenPositions(tEnemyKnownPos, tNearestKnownPos)..'; iClosestDistLessRange before update='..iClosestDistLessRange) end
+                        if tEnemyKnownPos and tNearestKnownPos and ((oEnemy[M28UnitInfo.refiDFRange] or 0) > iEnemyRangeThreshold or (oEnemy[M28UnitInfo.refiAntiNavyRange] or 0) > iEnemyRangeThreshold) then
+                            iClosestDistLessRange = math.min(iClosestDistLessRange, M28Utilities.GetDistanceBetweenPositions(tEnemyKnownPos, tNearestKnownPos) - math.max((oEnemy[M28UnitInfo.refiDFRange] or 0), (oEnemy[M28UnitInfo.refiAntiNavyRange] or 0)))
                         end
                     end
                 end
@@ -5310,13 +5642,15 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                     bAttackWithOutrangedUnits = true
                 elseif not(iFriendlyDFScenario1RangeThresholdOverride) and tWZTeamData[M28Map.subrefWZThreatAlliedSurface] > tWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] then
                     local iAdjEnemyCombatThreat = tWZTeamData[M28Map.subrefTThreatEnemyCombatTotal]
-                    for _, iAdjWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
-                        local tAdjWZTeamData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWZ][M28Map.subrefWZTeamData][iTeam]
-                        iAdjEnemyCombatThreat = iAdjEnemyCombatThreat + (tAdjWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)
+                    if ((tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
+                        for _, iAdjWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
+                            local tAdjWZTeamData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWZ][M28Map.subrefWZTeamData][iTeam]
+                            iAdjEnemyCombatThreat = iAdjEnemyCombatThreat + (tAdjWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0)
+                        end
                     end
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Cnsidering whether to attack with outranged surface units in scenario 1, iAdjEnemyCombatThreat='..iAdjEnemyCombatThreat..'; tWZTeamData[M28Map.subrefTThreatEnemyCombatTotal]='..tWZTeamData[M28Map.subrefTThreatEnemyCombatTotal]) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Cnsidering whether to attack with outranged surface units in scenario 1, iAdjEnemyCombatThreat='..iAdjEnemyCombatThreat..'; tWZTeamData[M28Map.subrefWZThreatAlliedSurface]='..(tWZTeamData[M28Map.subrefWZThreatAlliedSurface] or 0)) end
                     --Only consider attack with outranged units if we have a clear advantage in naval force
-                    if iAdjEnemyCombatThreat * 1.5 < tWZTeamData[M28Map.subrefTThreatEnemyCombatTotal] then
+                    if iAdjEnemyCombatThreat * 1.5 < (tWZTeamData[M28Map.subrefWZThreatAlliedSurface] or 0) then
                         bAttackWithOutrangedUnits = true
                     end
                 end
@@ -5327,7 +5661,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                     iEnemyAntiNavyOverride = (oNearestEnemyToFriendlyBase[M28UnitInfo.refiAntiNavyRange] or 0)
                 end
 
-                if M28Utilities.GetDistanceBetweenPositions(oNearestEnemyToFriendlyBase:GetPosition(), oNearestEnemyToFriendlyBase[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]) >= 10 then bCheckIfNearestUnitVisible = true end
+                if not(M28UnitInfo.CanSeeUnit(M28Team.GetFirstActiveM28Brain(iTeam), oNearestEnemyToFriendlyBase)) then bCheckIfNearestUnitVisible = true end
                 for iUnit, oUnit in tCombatUnitsOfUse do
                     if not(oUnit.Dead) then --rare redundancy
                         local tEnemiesToConsider
@@ -5378,22 +5712,32 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                                     --If we have a long range unit, then check if we already have any high value targets in our range (as sometimes attack-move e.g. on a summit doesnt cause it to stop and fire when enemy is in range)
 
                                     if (oUnit[M28UnitInfo.refiCombatRange] or 0) >= 100 and not(oEnemyToFocusOn.Dead) then
-                                        if M28UnitInfo.CanSeeUnit(oUnit:GetAIBrain(), oEnemyToFocusOn) and M28Utilities.GetDistanceBetweenPositions(oEnemyToFocusOn:GetPosition(), oUnit:GetPosition()) <= (oUnit[M28UnitInfo.refiCombatRange] or 0) - 6 then --dont want to chase after enemy necessarily
+                                        local oUnitBrain = oUnit:GetAIBrain()
+                                        if M28UnitInfo.CanSeeUnit(oUnitBrain, oEnemyToFocusOn) and M28Utilities.GetDistanceBetweenPositions(oEnemyToFocusOn:GetPosition(), oUnit:GetPosition()) <= (oUnit[M28UnitInfo.refiCombatRange] or 0) - 6 then --dont want to chase after enemy necessarily
                                             M28Orders.IssueTrackedAttack(oUnit, oEnemyToFocusOn, false, 'LRNAtE', false)
                                         else
-                                            local tNearbyUnitsOfInterest = oUnit:GetAIBrain():GetUnitsAroundPoint((_m28Cat and _m28Cat[32] or _m28InitCat and _m28InitCat()[32] or (M28UnitInfo.refCategorySkirmisher * categories.TECH3 + M28UnitInfo.refCategoryStructure - categories.TECH1 + M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryBattleship)), oUnit:GetPosition(), oUnit[M28UnitInfo.refiCombatRange], 'Enemy')
+                                            local tRawNearbyUnitsOfInterest = oUnitBrain:GetUnitsAroundPoint((_m28Cat and _m28Cat[32] or _m28InitCat and _m28InitCat()[32] or (M28UnitInfo.refCategorySkirmisher * categories.TECH3 + M28UnitInfo.refCategoryStructure - categories.TECH1 + M28UnitInfo.refCategoryLandExperimental + M28UnitInfo.refCategoryBattleship)), oUnit:GetPosition(), oUnit[M28UnitInfo.refiCombatRange], 'Enemy')
+                                            local tNearbyUnitsOfInterest = {}
+                                            if M28Utilities.IsTableEmpty(tRawNearbyUnitsOfInterest) == false then
+                                                for _, oCand in tRawNearbyUnitsOfInterest do
+                                                    if M28UnitInfo.CanSeeUnit(oUnitBrain, oCand) then
+                                                        table.insert(tNearbyUnitsOfInterest, oCand)
+                                                    end
+                                                end
+                                            end
                                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have a long range enemy unit, is table of nearby units of interest empty='..tostring(M28Utilities.IsTableEmpty(tNearbyUnitsOfInterest))) end
                                             if M28Utilities.IsTableEmpty(tNearbyUnitsOfInterest) == false then
-                                                --if are fixed shields then target the closest one; otherwise if are T2 arti target them; otehrwise target highets value unit
+                                                --if are fixed shields then target the closest one; otherwise if are T2 arti target them; otherwise target highest value unit
                                                 local oEnemyToTarget
                                                 local tNearbyShields = EntityCategoryFilterDown(M28UnitInfo.refCategoryFixedShield, tNearbyUnitsOfInterest)
                                                 if M28Utilities.IsTableEmpty(tNearbyShields) == false then
                                                     oEnemyToTarget = M28Utilities.GetNearestUnit(tNearbyShields, oUnit:GetPosition())
                                                 else
                                                     local tNearbyT2ArtiAndExperimentalStructure = EntityCategoryFilterDown((_m28Cat and _m28Cat[33] or _m28InitCat and _m28InitCat()[33] or (M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryExperimentalLevel * categories.STRUCTURE)), tNearbyUnitsOfInterest)
-                                                    if M28Utilities.IsTableEmpty(tNearbyT2ArtiAndExperimentalStructure) == false then oEnemyToTarget = M28Utilities.GetNearestUnit(tNearbyT2ArtiAndExperimentalStructure, oUnit:GetPosition())
+                                                    if M28Utilities.IsTableEmpty(tNearbyT2ArtiAndExperimentalStructure) == false then
+                                                        oEnemyToTarget = M28Utilities.GetNearestUnit(tNearbyT2ArtiAndExperimentalStructure, oUnit:GetPosition())
                                                     else
-                                                        --Target the highest value enemy (or shield if there is one)
+                                                        --Target the highest value enemy
                                                         local iHighestValueTarget = 0
                                                         local iCurValueTarget
                                                         for iEnemyTarget, oEnemyTarget in tNearbyUnitsOfInterest do
@@ -5404,15 +5748,13 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                                                                     oEnemyToTarget = oEnemyTarget
                                                                 end
                                                             end
-                                                            if oEnemyToTarget then
-                                                                M28Orders.IssueTrackedAttack(oUnit, oEnemyToTarget, false, 'LRHVEn', false)
-                                                            else
-                                                                if not(IgnoreOrderDueToStuckUnit(oUnit)) then
-                                                                    M28Orders.IssueTrackedAggressiveMove(oUnit, oEnemyToFocusOn[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], math.max(iOrderReissueDistToUse, (oUnit[M28UnitInfo.refiDFRange] or 0) * 0.5), false, 'BSKAltM'..iWaterZone)
-                                                                end
-                                                            end
                                                         end
                                                     end
+                                                end
+                                                if oEnemyToTarget then
+                                                    M28Orders.IssueTrackedAttack(oUnit, oEnemyToTarget, false, 'LRHVEn', false)
+                                                elseif not(IgnoreOrderDueToStuckUnit(oUnit)) then
+                                                    M28Orders.IssueTrackedAggressiveMove(oUnit, oEnemyToFocusOn[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], math.max(iOrderReissueDistToUse, (oUnit[M28UnitInfo.refiDFRange] or 0) * 0.5), false, 'BSKAltM'..iWaterZone)
                                                 end
                                             else
                                                 if not(IgnoreOrderDueToStuckUnit(oUnit)) then
@@ -5433,7 +5775,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                                     --CloseToEnemyUnit(tStartPosition, tUnitsToCheck,       iDistThreshold, iTeam, bIncludeEnemyDFRange, iAltThresholdToDFRange, oUnitIfConsideringAngleAndLastShot, oOptionalFriendlyUnitToRecordClosestEnemy, iOptionalDistThresholdForStructure, bIncludeEnemyAntiNavyRange)
                                     if not(bAttackWithOutrangedUnits) and
                                             M28Conditions.CloseToEnemyUnit(oUnit:GetPosition(), tEnemiesToConsider, 4,                  iTeam,  true                ,nil,                   nil,                                nil,                                        nil,                                true) then
-                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy is in range of us so want to attack with our shorter ranged units, oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; [M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]='..oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) end
+                                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy is in range of us so want to attack with our shorter ranged units, oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; [M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]='..((oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] and oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) or 'nil')..((oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] and M28UnitInfo.GetUnitLifetimeCount(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) or 'nil')) end
                                         bAttackWithOutrangedUnits = true
                                         bOnlyAttackWithOutrangedIfFiredRecently = true
                                     end
@@ -5455,7 +5797,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                     if not(bAttackWithOutrangedUnits) then
                         local bAdjacentSubsInScenario2
                         local iAdjacentEnemySurfaceThreatToInclude
-                        if not(tWZTeamData[M28Map.subrefWZbSubsInScenario2]) then
+                        if not(tWZTeamData[M28Map.subrefWZbSubsInScenario2]) and ((tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil and next(tWZData[M28Map.subrefWZAdjacentWaterZones]) ~= nil) then
                             for _, iAdjWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
                                 local tAdjWZTeamData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iAdjWZ]][M28Map.subrefPondWaterZones][iAdjWZ][M28Map.subrefWZTeamData][iTeam]
                                 if bDebugMessages == true then
@@ -5507,7 +5849,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iOutrangedAntiNavyThreat='..iOutrangedAntiNavyThreat) end
                                 if iOutrangedAntiNavyThreat > 500 then --If less than this then might as well ignore
                                     bAttackWithOutrangedUnits = true
-                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will join fight with our outranged units as they ahve an antinavy threat and should handle enemy surface threat, oEnemyToFocusOn='..(oEnemyToFocusOn.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oEnemyToFocusOn) or 'nil')..'; oNearestEnemyNonHoverToFriendlyBase='..(oNearestEnemyNonHoverToFriendlyBase.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyNonHoverToFriendlyBase) or 'nil')) end
+                                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will join fight with our outranged units as they ahve an antinavy threat and should handle enemy surface threat, oEnemyToFocusOn='..((oEnemyToFocusOn and oEnemyToFocusOn.UnitId) or 'nil')..((oEnemyToFocusOn and M28UnitInfo.GetUnitLifetimeCount(oEnemyToFocusOn)) or 'nil')..'; oNearestEnemyNonHoverToFriendlyBase='..((oNearestEnemyNonHoverToFriendlyBase and oNearestEnemyNonHoverToFriendlyBase.UnitId) or 'nil')..((oNearestEnemyNonHoverToFriendlyBase and M28UnitInfo.GetUnitLifetimeCount(oNearestEnemyNonHoverToFriendlyBase)) or 'nil')) end
                                     if not(oNearestEnemyNonHoverToFriendlyBase == oEnemyToFocusOn) and (not(oEnemyToFocusOn) or (oNearestEnemyNonHoverToFriendlyBase and M28Utilities.GetDistanceBetweenPositions(oNearestEnemyNonHoverToFriendlyBase:GetPosition(), tWZTeamData[M28Map.reftClosestFriendlyBase]) < M28Utilities.GetDistanceBetweenPositions(oEnemyToFocusOn:GetPosition(), tWZTeamData[M28Map.reftClosestFriendlyBase]))) then
                                         oEnemyToFocusOn = oNearestEnemyNonHoverToFriendlyBase
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will target the nearest nonhover enemy wiht our units (even if it is submersible and we have some units without antinavy attack)') end
@@ -5985,14 +6327,15 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                                 if EntityCategoryContains(categories.HOVER, oUnit.UnitId) then iOrderReissueDistToUse = iResisueOrderDistanceHover
                                 else iOrderReissueDistToUse = iReissueOrderDistanceStandard
                                 end
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bOutrangeClosestEnemy (factoring in if we can see the unit)='..tostring(bOutrangeClosestEnemy)..'; oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iDistUntilEnemyOutOfOurRange'..iDistUntilEnemyOutOfOurRange..'; bMoveBlockedNotAttackMove='..tostring(bMoveBlockedNotAttackMove)..'; oUnit[M28UnitInfo.refbLastShotBlocked]='..tostring(oUnit[M28UnitInfo.refbLastShotBlocked] or false)..'; Time since last blocked shot='..(GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeOfLastUnblockedShot] or -100))..'; Time of last check='..GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeOfLastCheck] or -100)..'; oEnemyToFocusOn='..(oEnemyToFocusOn.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oEnemyToFocusOn) or 'nil')..'; bNearestEnemyIsUnderwater='..tostring(bNearestEnemyIsUnderwater or false)..'; bNearestEnemyIsHover='..tostring(bNearestEnemyIsHover or false)..'; Dist to nearest enemy='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oEnemyToFocusOn:GetPosition())..'; Our unit DF range='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; Our unit antinavy range='..(oUnit[M28UnitInfo.refiAntiNavyRange] or 'nil')) end
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bOutrangeClosestEnemy (factoring in if we can see the unit)='..tostring(bOutrangeClosestEnemy)..'; oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iDistUntilEnemyOutOfOurRange'..iDistUntilEnemyOutOfOurRange..'; bMoveBlockedNotAttackMove='..tostring(bMoveBlockedNotAttackMove)..'; oUnit[M28UnitInfo.refbLastShotBlocked]='..tostring(oUnit[M28UnitInfo.refbLastShotBlocked] or false)..'; Time since last blocked shot='..(GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeOfLastUnblockedShot] or -100))..'; Time of last check='..GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeOfLastCheck] or -100)..'; oEnemyToFocusOn='..((oEnemyToFocusOn and oEnemyToFocusOn.UnitId) or 'nil')..((oEnemyToFocusOn and M28UnitInfo.GetUnitLifetimeCount(oEnemyToFocusOn)) or 'nil')..'; bNearestEnemyIsUnderwater='..tostring(bNearestEnemyIsUnderwater or false)..'; bNearestEnemyIsHover='..tostring(bNearestEnemyIsHover or false)..'; Our unit DF range='..(oUnit[M28UnitInfo.refiDFRange] or 'nil')..'; Our unit antinavy range='..(oUnit[M28UnitInfo.refiAntiNavyRange] or 'nil')) end
                                 if not(M28UnitInfo.IsUnitValid(oEnemyToFocusOn)) then
                                     oEnemyToFocusOn = oNearestEnemyToFriendlyBase
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Enemy to focus on isnt valid so switching to nearest enemy to base') end
                                 end
                                 if not(oEnemyToFocusOn) or oEnemyToFocusOn.Dead then
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont have a valid enemy to focus on even after updating to nearest enemy to frinedly base, so will attackmove to enemy base') end
-                                    M28Orders.IssueTrackedAggressiveMove(oUnit, (oEnemyToFocusOn[M28UnitInfo.reftLastKnownPositionByTeam][iTeam] or tWZTeamData[M28Map.reftClosestEnemyBase]), iOrderReissueDistToUse, false, 'WARedA'..iWaterZone)
+                                    local tFallbackPos = (oEnemyToFocusOn and oEnemyToFocusOn[M28UnitInfo.reftLastKnownPositionByTeam] and oEnemyToFocusOn[M28UnitInfo.reftLastKnownPositionByTeam][iTeam]) or tWZTeamData[M28Map.reftClosestEnemyBase]
+                                    M28Orders.IssueTrackedAggressiveMove(oUnit, tFallbackPos, iOrderReissueDistToUse, false, 'WARedA'..iWaterZone)
                                 elseif bMoveBlockedNotAttackMove and oUnit[M28UnitInfo.refbLastShotBlocked] and (GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeOfLastUnblockedShot] or -100)) >= 10 and GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeOfLastCheck] or -100) < 6 then
                                     M28Orders.IssueTrackedMove(oUnit, oEnemyToFocusOn[M28UnitInfo.reftLastKnownPositionByTeam][iTeam], iOrderReissueDistToUse, false, 'WBAWE'..iWaterZone)
                                     --If we are close to the last known position such that we will be able to see there is no longer a unit there, then update this unit's position for next cycle
@@ -6124,7 +6467,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                                     if ((M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil and next(M28Team.tTeamData[iTeam][M28Team.subreftoFriendlyActiveM28Brains]) ~= nil) then
                                         local aiBrain = M28Team.GetFirstActiveM28Brain(iTeam)
                                         if aiBrain then
-                                            M28Team.UpdateUnitLastKnownPosition(aiBrain, oNearestEnemyToFriendlyBase, true)
+                                            M28Team.UpdateUnitLastKnownPosition(aiBrain, oNearestEnemyToFriendlyBase, false)
                                         end
                                     else
                                         M28Utilities.ErrorHandler('No active M28 brain')
@@ -6142,9 +6485,9 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                             local sMessage
                             local bConsiderAmphibiousRally = true
                             local bAttackMoveIfRallyPointIsClose = false
-                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont have enough threat to attack with surface naval units, will see if we want to consolidate in this zone, iAvailableCombatThreat='..iAvailableCombatThreat..'; iAdjacentAlliedCombatThreat='..iAdjacentAlliedCombatThreat..'; Want to attack with navy='..tostring(M28Conditions.WantToAttackWithNavyEvenIfOutranged(tWZData, tWZTeamData, iTeam, iNearbyFriendlySubThreat, iAdjacentAlliedSubmersibleThreat, iAdjacentEnemyAntiNavyThreat, iAvailableCombatThreat, iAdjacentEnemyCombatThreat, true, iModForEnemyScenario2Threat, iEnemyNearbySubmersibleThreat,  iOurAntiNavyThreat ))) end
+                            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Dont have enough threat to attack with surface naval units, will see if we want to consolidate in this zone, iAvailableCombatThreat='..iAvailableCombatThreat..'; iAdjacentAlliedCombatThreat='..iAdjacentAlliedCombatThreat..'; Want to attack with navy='..tostring(M28Conditions.WantToAttackWithNavyEvenIfOutranged(tWZData, tWZTeamData, iTeam, iNearbyFriendlySubThreat, iAdjacentAlliedSubmersibleThreat, iAdjacentEnemyAntiNavyThreat, iAvailableCombatThreat, iAdjacentEnemyCombatThreat, false, iModForEnemyScenario2Threat, iEnemyNearbySubmersibleThreat,  iOurAntiNavyThreat ))) end
                                                                                                     --WantToAttackWithNavyEvenIfOutranged(tWZData, tWZTeamData, iTeam, iNearbyFriendlySubThreat, iCurZoneAndAdjacentAlliedSubmersibleThreat, iAdjacentEnemyAntiNavyThreat, iAdjacentAlliedCombatThreat, iAdjacentEnemyCombatThreat, bConsideringSubmarinesNotSurface, iOptionalThreatAbsolutePercentIncrease, iEnemyNearbySubmersibleThreat, iAvailableAntiNavyThreat, iCommonZoneTargetSurfaceThreat, bNearbyEnemiesAreHostileCivilians)
-                            if iAvailableCombatThreat >= iAdjacentAlliedCombatThreat * 0.95 and M28Conditions.WantToAttackWithNavyEvenIfOutranged(tWZData, tWZTeamData, iTeam, iNearbyFriendlySubThreat, iAdjacentAlliedSubmersibleThreat, iAdjacentEnemyAntiNavyThreat, iAvailableCombatThreat, iAdjacentEnemyCombatThreat, true, iModForEnemyScenario2Threat, iEnemyNearbySubmersibleThreat, iOurAntiNavyThreat, nil, ((oNearestEnemyNonHoverToFriendlyBase and oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.refbHostileImmobileCivilian]) or (oNearestEnemySurfaceToFriendlyBase and oNearestEnemySurfaceToFriendlyBase[M28UnitInfo.refbHostileImmobileCivilian]))) then
+                            if iAvailableCombatThreat >= iAdjacentAlliedCombatThreat * 0.95 and M28Conditions.WantToAttackWithNavyEvenIfOutranged(tWZData, tWZTeamData, iTeam, iNearbyFriendlySubThreat, iAdjacentAlliedSubmersibleThreat, iAdjacentEnemyAntiNavyThreat, iAvailableCombatThreat, iAdjacentEnemyCombatThreat, false, iModForEnemyScenario2Threat, iEnemyNearbySubmersibleThreat, iOurAntiNavyThreat, nil, ((oNearestEnemyNonHoverToFriendlyBase and oNearestEnemyNonHoverToFriendlyBase[M28UnitInfo.refbHostileImmobileCivilian]) or (oNearestEnemySurfaceToFriendlyBase and oNearestEnemySurfaceToFriendlyBase[M28UnitInfo.refbHostileImmobileCivilian]))) then
                                 sMessage = 'WSfConsR'
                                 tSubRallyPoint = {tWZData[M28Map.subrefMidpoint][1], tWZData[M28Map.subrefMidpoint][2], tWZData[M28Map.subrefMidpoint][3]}
                                 bConsiderAmphibiousRally = false
@@ -6175,7 +6518,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                                         --If close to rally point then attackmove
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Non-amphibious unit retreating='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; bAttackMoveIfRallyPointIsClose='..tostring(bAttackMoveIfRallyPointIsClose)..'; Dist to rally='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tSubRallyPoint)) end
                                         if bAttackMoveIfRallyPointIsClose and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tSubRallyPoint) <= 10 then
-                                            M28Orders.IssueTrackedAttackMove(oUnit, tAmphibiousRallyPoint, iOrderReissueDistToUse, false, sMessage..'AM'..iWaterZone)
+                                            M28Orders.IssueTrackedAttackMove(oUnit, tSubRallyPoint, iOrderReissueDistToUse, false, sMessage..'AM'..iWaterZone)
                                         else
                                             ForkThread(M28Land.BackupUnitTowardsRallyIfAvailable, oUnit, tSubRallyPoint, iPond, sMessage..iWaterZone, false, nil, nil, true)
                                         end
@@ -6193,8 +6536,9 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
             --Ground fire subs
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering ground firing subs, is tCombatUnitsNeedingAOEForSubs empty='..tostring(M28Utilities.IsTableEmpty(tCombatUnitsNeedingAOEForSubs))..'; Is oNearestEnemyNonHoverToFriendlyBase nil='..tostring(oNearestEnemyNonHoverToFriendlyBase == nil)) end
             if M28Utilities.IsTableEmpty(tCombatUnitsNeedingAOEForSubs) == false and oNearestEnemyNonHoverToFriendlyBase then
-                local tTargetPoint = oNearestEnemyNonHoverToFriendlyBase:GetPosition()
-                tTargetPoint[2] = GetSurfaceHeight(tTargetPoint[1], tTargetPoint[3])
+                local tKnownSubPos = GetNavalKnownPosition(oNearestEnemyNonHoverToFriendlyBase, iTeam, M28Team.GetFirstActiveM28Brain(iTeam))
+                if tKnownSubPos then
+                local tTargetPoint = {tKnownSubPos[1], GetSurfaceHeight(tKnownSubPos[1], tKnownSubPos[3]), tKnownSubPos[3]}
                 for iUnit, oUnit in tCombatUnitsNeedingAOEForSubs do
                     --Ground fire the closest enemy unit
                     if not(oUnit.Dead) then --redundancy - wierd bug despite earlier check
@@ -6206,6 +6550,7 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
                             import('/mods/M28AI/lua/AI/M28Micro.lua').TrackTemporaryUnitMicro(oUnit, 2.9, nil, false)
                         end
                     end
+                end
                 end
             end
         end
@@ -6259,6 +6604,12 @@ function ManageCombatUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
     return tUnassignedLandUnits
 end
 
+-- @intent Manage naval AA/cruisers and hover MAA in iWaterZone: evade nearby surface/shore DF, T2 arti, and overwhelming enemy air; engage local air or bombard reachable structures with combat cruisers; and dispatch surplus MAA to needy pond zones (respecting P14-A2 intel and P14-A4 scout-frigate threshold).
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @requires iTeam >= 1 and iPond >= 1 and iWaterZone >= 1
 function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tAvailableMAA)
     local sFunctionRef = 'ManageMAAInWaterZone'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -6313,7 +6664,7 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
                 local iOurMediumRangeIndirectMassValue = 0
                 for iUnit, oUnit in tAvailableMAA do
                     if (oUnit[M28UnitInfo.refiCombatRange] or 0) > 50 and (oUnit[M28UnitInfo.refiCombatRange] or 0) < 135 then
-                        iOurMediumRangeIndirectMassValue = iOurMediumRangeIndirectMassValue + (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetMassCostOfUnits(oUnit))
+                        iOurMediumRangeIndirectMassValue = iOurMediumRangeIndirectMassValue + (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit))
                     end
                 end
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iOurMediumRangeIndirectMassValue='..iOurMediumRangeIndirectMassValue..'; iEnemyT2ArtiCost='..iEnemyT2ArtiCost) end
@@ -6325,16 +6676,19 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
         end
     end
 
+    -- @intent Retreat an MAA/cruiser unit to the amphibious base rally or naval rally point, sidestepping 15u opposite the closest known enemy if moving toward the rally would close within 65 degrees of that threat (P14-A2).
     local function RetreatUnitTowardsNavalOrAmphibiousRally(oUnit, sOrderDesc)
         if EntityCategoryContains((_m28Cat and _m28Cat[27] or _m28InitCat and _m28InitCat()[27] or (M28UnitInfo.refCategoryAmphibious + categories.HOVER)), oUnit.UnitId) then
             M28Orders.IssueTrackedMove(oUnit, tAmphibiousRallyPoint, iResisueOrderDistanceHover, false, (sOrderDesc or 'Run')..'A'..iWaterZone)
         else
             --Naval AA - Are we close to an enemy unit, and the rally point we would be using isn't in the opposite direction?
             local bMovedInOppositeDirectionInstead = false
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will run to rally unless takes us nearer nearest enemy, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]='..(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) or 'nil')) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will run to rally unless takes us nearer nearest enemy, oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]='..((oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] and oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck].UnitId) or 'nil')..((oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck] and M28UnitInfo.GetUnitLifetimeCount(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck])) or 'nil')) end
             if M28UnitInfo.IsUnitValid(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]) then
+                local tClosestEnemyPos = GetNavalKnownPosition(oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck], iTeam, oUnit:GetAIBrain())
+                if tClosestEnemyPos then
                 local iAngleToRally = M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), tRallyPoint)
-                local iAngleToEnemy = M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), oUnit[M28UnitInfo.refoClosestEnemyFromLastCloseToEnemyUnitCheck]:GetPosition())
+                local iAngleToEnemy = M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), tClosestEnemyPos)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAngleToRally='..iAngleToRally..'; iAngleToEnemy='..iAngleToEnemy..'; Angle dif='..M28Utilities.GetAngleDifference(iAngleToRally, iAngleToEnemy)) end
                 if M28Utilities.GetAngleDifference(iAngleToRally, iAngleToEnemy) <= 65 then
                     local tRunFromEnemyPosition = M28Utilities.MoveInDirection(oUnit:GetPosition(), iAngleToEnemy + 180, 15, true, false, M28Map.bIsCampaignMap)
@@ -6347,6 +6701,7 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
                         end
                     end
                 end
+                end
             end
             if not(bMovedInOppositeDirectionInstead) then
                 M28Orders.IssueTrackedMove(oUnit, tRallyPoint, iResisueOrderDistanceHover, false, (sOrderDesc or 'Run')..'N'..iWaterZone)
@@ -6355,15 +6710,27 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
     end
 
 
+    -- @intent Return true if oUnit is within iRunThreshold of any known completed enemy T2 artillery weapon range (unless bIgnoreT2ArtiIfOutrangedByIt applies; P14-A2).
+    -- @verify L2
+    -- @param oUnit : Unit
+    -- @param iRunThreshold : Scalar
+    -- @param bCheckForT2Arti : Bool
+    -- @param result : Bool
+    -- @requires iRunThreshold >= 0
+    -- @ensures result => bCheckForT2Arti
     local function DoesUnitWantToRunFromT2Arti(oUnit, iRunThreshold)
         if bCheckForT2Arti then --redundancy
+            local oUnitBrain = oUnit:GetAIBrain()
             for iArti, oArti in tEnemyT2Arti do
-                if bIgnoreT2ArtiIfOutrangedByIt and (oArti[M28UnitInfo.refiCombatRange] or 0) + iRunThreshold >= (oUnit[M28UnitInfo.refiCombatRange] or 0) then
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oUnit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' has combat range='..(oUnit[M28UnitInfo.refiCombatRange] or 0)..'; oArti='..oArti.UnitId..M28UnitInfo.GetUnitLifetimeCount(oArti)..' has a combat range '..(oArti[M28UnitInfo.refiCombatRange] or 0)..' will ignore since we think we have enough indirect threat to take on the arti') end
-                    return false
-                elseif M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oArti:GetPosition()) <= iRunThreshold + (oArti[M28UnitInfo.refiCombatRange] or 0) then
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oUnit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' has combat range='..(oUnit[M28UnitInfo.refiCombatRange] or 0)..'; oArti='..oArti.UnitId..M28UnitInfo.GetUnitLifetimeCount(oArti)..' has a combat range '..(oArti[M28UnitInfo.refiCombatRange] or 0)..'; bIgnoreT2ArtiIfOutrangedByIt='..tostring(bIgnoreT2ArtiIfOutrangedByIt)..'; Dist to the arti='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oArti:GetPosition())..'; will run from the arti') end
-                    return true
+                local tArtiPos = GetNavalKnownPosition(oArti, iTeam, oUnitBrain)
+                if tArtiPos then
+                    if bIgnoreT2ArtiIfOutrangedByIt and (oArti[M28UnitInfo.refiCombatRange] or 0) + iRunThreshold >= (oUnit[M28UnitInfo.refiCombatRange] or 0) then
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oUnit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' has combat range='..(oUnit[M28UnitInfo.refiCombatRange] or 0)..'; oArti='..oArti.UnitId..M28UnitInfo.GetUnitLifetimeCount(oArti)..' has a combat range '..(oArti[M28UnitInfo.refiCombatRange] or 0)..' will ignore since we think we have enough indirect threat to take on the arti') end
+                        return false
+                    elseif M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tArtiPos) <= iRunThreshold + (oArti[M28UnitInfo.refiCombatRange] or 0) then
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': oUnit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' has combat range='..(oUnit[M28UnitInfo.refiCombatRange] or 0)..'; oArti='..oArti.UnitId..M28UnitInfo.GetUnitLifetimeCount(oArti)..' has a combat range '..(oArti[M28UnitInfo.refiCombatRange] or 0)..'; bIgnoreT2ArtiIfOutrangedByIt='..tostring(bIgnoreT2ArtiIfOutrangedByIt)..'; Dist to the arti='..M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tArtiPos)..'; will run from the arti') end
+                        return true
+                    end
                 end
             end
         end
@@ -6372,6 +6739,7 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
     local tNearbyEnemyLandToAvoid = {}
 
     if ((tWZData[M28Map.subrefAdjacentLandZones]) ~= nil and next(tWZData[M28Map.subrefAdjacentLandZones]) ~= nil) then
+        local aiBrainForPos = M28Team.GetFirstActiveM28Brain(iTeam)
         local iClosestDistLessRange
         local iCurDistLessRange
         for iEntry, tSubtable in tWZData[M28Map.subrefAdjacentLandZones] do
@@ -6381,8 +6749,9 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
             if ((tAdjLZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil and next(tAdjLZTeamData[M28Map.reftoNearestDFEnemies]) ~= nil) then
                 --Record all units who are within 50 of being able to shoot at this WZ's midpoint, or (if no such units) the closest enemy unit
                 for iUnit, oUnit in tAdjLZTeamData[M28Map.reftoNearestDFEnemies] do
-                    if M28UnitInfo.IsUnitValid(oUnit) then
-                        iCurDistLessRange = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tWZData[M28Map.subrefMidpoint])
+                    local tKnownPos = GetNavalKnownPosition(oUnit, iTeam, aiBrainForPos)
+                    if tKnownPos then
+                        iCurDistLessRange = M28Utilities.GetDistanceBetweenPositions(tKnownPos, tWZData[M28Map.subrefMidpoint]) - (oUnit[M28UnitInfo.refiDFRange] or 0)
                         if iCurDistLessRange <= 50 then
                             table.insert(tNearbyEnemyLandToAvoid, oUnit)
                             if iCurDistLessRange < iClosestDistLessRange then
@@ -6478,7 +6847,7 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
         end
         --We may lose if our AA goes up against their air threat, so want to retreat any AA units that are reasonably in-range, or just retreat all AA if dont have large combat threat in this zone to protect
         local bRetreatAllMAA = false
-        if iEnemyAirToGroundThreat > iOurAAThreat + iOurNearbyMAAThreat and iEnemyAirToGroundThreat > (iOurAAThreat + iOurNearbyMAAThreat) * 0.5 and iEnemyAirToGroundThreat >= 300 and iOurAAThreat < 14000 and not(M28Conditions.TeamHasAirControl(iTeam)) and (not(tWZTeamData[M28Map.refiTimeLastBuiltAtFactory]) or (GetGameTimeSeconds() - tWZTeamData[M28Map.refiTimeLastBuiltAtFactory] >= 300 and M28Utilities.IsTableEmpty(EntityCategoryContains(M28UnitInfo.refCategoryFactory, tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])))) then
+        if iEnemyAirToGroundThreat > iOurAAThreat + iOurNearbyMAAThreat and iEnemyAirToGroundThreat > (iOurAAThreat + iOurNearbyMAAThreat) * 0.5 and iEnemyAirToGroundThreat >= 300 and iOurAAThreat < 14000 and not(M28Conditions.TeamHasAirControl(iTeam)) and (not(tWZTeamData[M28Map.refiTimeLastBuiltAtFactory]) or (GetGameTimeSeconds() - tWZTeamData[M28Map.refiTimeLastBuiltAtFactory] >= 300 and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryFactory, tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])))) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want to just run even if not in range yet as enemy has a large nearby air to ground threat') end
             bRetreatAllMAA = true
         elseif tWZTeamData[M28Map.refiTimeLastRunFromEnemyAir] and (iOurAAThreat + iOurNearbyMAAThreat < 16000 or (iOurAAThreat < 6000 and iOurNearbyMAAThreat < 20000 and iEnemyAirToGroundThreat > iOurAAThreat)) and (GetGameTimeSeconds() - tWZTeamData[M28Map.refiTimeLastRunFromEnemyAir]) <= 60 and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] + M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat] > (iOurAAThreat + iOurNearbyMAAThreat) * 0.25 and not(M28Conditions.TeamHasAirControl(iTeam)) then
@@ -6607,7 +6976,8 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
             --if iBestRange >= 80 then
             --search for enemy buildings both for potential targets, and t2 arti/pd to retreat from
             local iDistanceThreshold = math.max(iBestRange + 90, 40+128)
-            local bDontCheckPlayableArea = M28Map.bIsCampaignMap
+            local bDontCheckPlayableArea = not(M28Map.bIsCampaignMap)
+            local aiBrainForTargets = M28Team.GetFirstActiveM28Brain(iTeam)
             local iBestEnemyRangeForThisZone
             local iApproxMidpointAdjust
 
@@ -6625,7 +6995,7 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
                     local tAltLZOrWZTeamData
                     iBestEnemyRangeForThisZone = 0
                     if tSubtable[M28Map.subrefbIsWaterZone] then --will check if it's in the same pond later on
-                        tAltLZOrWZData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][tSubtable[M28Map.subrefiLandOrWaterZoneRef]]
+                        tAltLZOrWZData = M28Map.tPondDetails[tSubtable[M28Map.subrefiPlateauOrPond]][M28Map.subrefPondWaterZones][tSubtable[M28Map.subrefiLandOrWaterZoneRef]]
                         tAltLZOrWZTeamData = tAltLZOrWZData[M28Map.subrefWZTeamData][iTeam]
                         --Water zone - only consider DF+Antinayv range, not indirect fire since should be able to dodge most IF
                         iBestEnemyRangeForThisZone = math.max((tAltLZOrWZTeamData[M28Map.subrefWZBestEnemyDFRange] or 0), (tAltLZOrWZTeamData[M28Map.subrefWZBestEnemyAntiNavyRange] or 0))
@@ -6650,8 +7020,9 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
                                 --Get the closest enemy unit to thie midpoint of this zone if we have combat aa:
 
                                 for iUnit, oUnit in tClosestEnemyBuildingsOfInterest do
-                                    if M28UnitInfo.IsUnitValid(oUnit) and oUnit:GetFractionComplete() >= 0.7 and not(M28UnitInfo.IsUnitUnderwater(oUnit)) then
-                                        iCurDist = M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tWZData[M28Map.subrefMidpoint])
+                                    local tBldPos = GetNavalKnownPosition(oUnit, iTeam, aiBrainForTargets)
+                                    if tBldPos and (not(M28UnitInfo.CanSeeUnit(aiBrainForTargets, oUnit)) or oUnit:GetFractionComplete() >= 0.7) and not(M28UnitInfo.IsUnitUnderwater(oUnit)) then
+                                        iCurDist = M28Utilities.GetDistanceBetweenPositions(tBldPos, tWZData[M28Map.subrefMidpoint])
                                         iCurModDist = iCurDist
                                         if EntityCategoryContains((_m28Cat and _m28Cat[36] or _m28InitCat and _m28InitCat()[36] or (categories.TECH3 + categories.EXPERIMENTAL + M28UnitInfo.refCategoryFixedT2Arti + M28UnitInfo.refCategoryFixedShield + M28UnitInfo.refCategoryMex + M28UnitInfo.refCategoryTMD)), oUnit.UnitId) then
                                             iCurModDist = math.min(iCurModDist * 0.8, iCurModDist - 30)
@@ -6667,7 +7038,7 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
                                         table.insert(toEnemyStructuresAndModDist, {oUnit, iCurModDist})
                                     end
                                 end
-                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iClosestZoneWithStructuresDist='..iClosestZoneWithStructuresDist..'; iClosestBuildingDist='..iClosestBuildingDist..'; oClosestEnemyStructureOfInterest='..(oClosestEnemyStructureOfInterest.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oClosestEnemyStructureOfInterest) or 'nil')) end
+                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iClosestZoneWithStructuresDist='..iClosestZoneWithStructuresDist..'; iClosestBuildingDist='..iClosestBuildingDist..'; oClosestEnemyStructureOfInterest='..((oClosestEnemyStructureOfInterest and oClosestEnemyStructureOfInterest.UnitId) or 'nil')..((oClosestEnemyStructureOfInterest and M28UnitInfo.GetUnitLifetimeCount(oClosestEnemyStructureOfInterest)) or 'nil')) end
                             end
                         end
                     end
@@ -6680,43 +7051,50 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
                 --Switch closest enemy structure to closest mod dist enemy structure if we are likely to be in range of it
                 if not(oClosestModDistEnemyStructure == oClosestEnemyStructureOfInterest) and iClosestBuildingModDist < iClosestBuildingDist then
                     --Are we in the same pond if we move towards this water zone midpoint?
-                    local iActualDistToClosestModDist = M28Utilities.GetDistanceBetweenPositions(oClosestModDistEnemyStructure:GetPosition(), tWZData[M28Map.subrefMidpoint])
+                    local tModDistPos = GetNavalKnownPosition(oClosestModDistEnemyStructure, iTeam, aiBrainForTargets)
+                    local iActualDistToClosestModDist = tModDistPos and M28Utilities.GetDistanceBetweenPositions(tModDistPos, tWZData[M28Map.subrefMidpoint]) or 10000
                     if iActualDistToClosestModDist <= iLowestBestRange then
                         oEnemyStructureToTarget = oClosestModDistEnemyStructure
-                    else
-                        local tPossibleAttackPoint = M28Utilities.MoveInDirection(oClosestModDistEnemyStructure:GetPosition(), M28Utilities.GetAngleFromAToB(oClosestModDistEnemyStructure:GetPosition(), tWZData[M28Map.subrefMidpoint]), iActualDistToClosestModDist, true, false, false)
+                    elseif tModDistPos then
+                        local tPossibleAttackPoint = M28Utilities.MoveInDirection(tModDistPos, M28Utilities.GetAngleFromAToB(tModDistPos, tWZData[M28Map.subrefMidpoint]), iActualDistToClosestModDist, true, false, false)
                         if NavUtils.GetTerrainLabel(M28Map.refPathingTypeNavy, tPossibleAttackPoint) == iPond then
                             oEnemyStructureToTarget = oClosestModDistEnemyStructure
                         else
                             oEnemyStructureToTarget = oClosestEnemyStructureOfInterest
                         end
+                    else
+                        oEnemyStructureToTarget = oClosestEnemyStructureOfInterest
                     end
                 else
                     oEnemyStructureToTarget = oClosestEnemyStructureOfInterest
                 end
                 --Consider attacking further afield building if this one has TMD coverage
                 if bHaveMissileToGroundAA and oEnemyStructureToTarget and M28Utilities.IsTableEmpty(oEnemyStructureToTarget[M28Building.reftTMDCoveringThisUnit]) == false and M28Utilities.IsTableEmpty(toEnemyStructuresAndModDist) == false then
-                    local iClosestBuildingWithoutTMDDist = math.max(M28Utilities.GetDistanceBetweenPositions(oEnemyStructureToTarget:GetPosition(), tWZData[M28Map.subrefMidpoint]) + 30, 160)
+                    local tMainStructPos = GetNavalKnownPosition(oEnemyStructureToTarget, iTeam, aiBrainForTargets) or tWZData[M28Map.subrefMidpoint]
+                    local iClosestBuildingWithoutTMDDist = math.max(M28Utilities.GetDistanceBetweenPositions(tMainStructPos, tWZData[M28Map.subrefMidpoint]) + 30, 160)
                     for _, toUnitAndDist in toEnemyStructuresAndModDist do
                         if toUnitAndDist[2] < iClosestBuildingWithoutTMDDist and M28Utilities.IsTableEmpty(toUnitAndDist[1][M28Building.reftTMDCoveringThisUnit]) then
                             iClosestBuildingWithoutTMDDist = toUnitAndDist[2]
                             oEnemyStructureForMissilesToTarget = toUnitAndDist[1]
                         end
                     end
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering switching to target without TMD, oEnemyStructureForMissilesToTarget='..(oEnemyStructureForMissilesToTarget.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oEnemyStructureForMissilesToTarget) or 'nil')) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering switching to target without TMD, oEnemyStructureForMissilesToTarget='..((oEnemyStructureForMissilesToTarget and oEnemyStructureForMissilesToTarget.UnitId) or 'nil')..((oEnemyStructureForMissilesToTarget and M28UnitInfo.GetUnitLifetimeCount(oEnemyStructureForMissilesToTarget)) or 'nil')) end
                 end
                 if not(oEnemyStructureForMissilesToTarget) then oEnemyStructureForMissilesToTarget = oEnemyStructureToTarget end
 
                 --Filter the combat MAA further to only include those who are either in range of oEnemyStructureToTarget, or would be in the same pond if they moved in range
                 local iCurDist
+                local tTargetStructPos = GetNavalKnownPosition(oEnemyStructureToTarget, iTeam, aiBrainForTargets)
                 for iUnit, oUnit in tCombatAAByOrigRef do
-
-                    iCurDist = M28Utilities.GetDistanceBetweenPositions(oEnemyStructureToTarget:GetPosition(), oUnit:GetPosition())
+                    if not(tTargetStructPos) then
+                        tCombatAAByOrigRef[iUnit] = nil
+                    else
+                    iCurDist = M28Utilities.GetDistanceBetweenPositions(tTargetStructPos, oUnit:GetPosition())
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if combat AA unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' is in range of oEnemyStructureToTarget, CCombat range='..oUnit[M28UnitInfo.refiCombatRange]..'; iCurDist='..iCurDist) end
                     if iCurDist > (oUnit[M28UnitInfo.refiCombatRange] or 0) then
                         local bHaveValidTarget = false
                         for iDistInterval = 0, 50, 10 do
-                            local tPossibleFiringPoint = M28Utilities.MoveInDirection(oEnemyStructureToTarget:GetPosition(), M28Utilities.GetAngleFromAToB(oEnemyStructureToTarget:GetPosition(), oUnit:GetPosition()), (oUnit[M28UnitInfo.refiCombatRange] or 0) - iDistInterval, true, false, false)
+                            local tPossibleFiringPoint = M28Utilities.MoveInDirection(tTargetStructPos, M28Utilities.GetAngleFromAToB(tTargetStructPos, oUnit:GetPosition()), (oUnit[M28UnitInfo.refiCombatRange] or 0) - iDistInterval, true, false, false)
                             if NavUtils.GetTerrainLabel(M28Map.refPathingTypeNavy, tPossibleFiringPoint) == iPond then
                                 bHaveValidTarget = true
                                 break
@@ -6727,34 +7105,37 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
                             tCombatAAByOrigRef[iUnit] = nil
                         end
                     end
+                    end
                 end
             end
             --end
         else
             import('/mods/M28AI/lua/AI/M28Air.lua').RecordOtherLandAndWaterZonesByDistance(tWZData)
         end
+        -- @intent Strip assigned combat-AA cruisers from tMAAToAdvance (optionally only those already in range) and order them to attack oEnemyStructureToTarget / oEnemyStructureForMissilesToTarget while kiting nearby enemy range and spreading focus after 5-10 ships (P14-A2).
         local function AttackWithCombatAA(bOptionalOnlyAttackIfInRange)
             --Assign any remaining combatAA to attack the nearest structure to them
             --First remove from the orig MAA list
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will attack with all combat AA units') end
+            local aiBrainForAttack = M28Team.GetFirstActiveM28Brain(iTeam)
+            local tTargetStructurePos = oEnemyStructureToTarget and GetNavalKnownPosition(oEnemyStructureToTarget, iTeam, aiBrainForAttack)
             local iTableSize = table.getn(tMAAToAdvance)
             local iRevisedIndex = 1
             for iOrigIndex=1, iTableSize do
                 if tMAAToAdvance[iOrigIndex] then
-                    if not(tCombatAAByOrigRef[iOrigIndex]) or(bOptionalOnlyAttackIfInRange and M28Utilities.GetDistanceBetweenPositions(tCombatAAByOrigRef[iOrigIndex]:GetPosition(), oEnemyStructureToTarget:GetPosition()) <= (tCombatAAByOrigRef[iOrigIndex][M28UnitInfo.refiCombatRange] or 0)) then --I.e. this should run the logic to decide whether we want to keep this entry of the table or remove it
-                        --We want to keep the entry; Move the original index to be the revised index number (so if e.g. a table of 1,2,3 removed 2, then this would've resulted in the revised index being 2 (i.e. it starts at 1, then icnreases by 1 for the first valid entry); this then means we change the table index for orig index 3 to be 2
+                    if not(tCombatAAByOrigRef[iOrigIndex]) or (bOptionalOnlyAttackIfInRange and (not(tTargetStructurePos) or M28Utilities.GetDistanceBetweenPositions(tCombatAAByOrigRef[iOrigIndex]:GetPosition(), tTargetStructurePos) > (tCombatAAByOrigRef[iOrigIndex][M28UnitInfo.refiCombatRange] or 0))) then --Keep in tMAAToAdvance if non-combat-AA or out-of-range when only attacking in-range
                         if (iOrigIndex ~= iRevisedIndex) then
                             tMAAToAdvance[iRevisedIndex] = tMAAToAdvance[iOrigIndex];
                             tMAAToAdvance[iOrigIndex] = nil;
                         end
                         if bOptionalOnlyAttackIfInRange then tCombatAAByOrigRef[iOrigIndex] = nil end
-                        iRevisedIndex = iRevisedIndex + 1; --i.e. this will be the position of where the next value that we keep will be located
+                        iRevisedIndex = iRevisedIndex + 1;
                     else
                         tMAAToAdvance[iOrigIndex] = nil;
                     end
                 end
             end
-            if iRevisedIndex < iTableSize then
+            if iRevisedIndex <= iTableSize then
                 --table.setn(tMAAToAdvance, iRevisedIndex - 1)
                 for iRemovalEntry = iTableSize, iRevisedIndex, -1 do
                     table.remove(tMAAToAdvance, iRemovalEntry)
@@ -6986,6 +7367,13 @@ function ManageMAAInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tA
     end
 end
 
+-- @intent Dispatch closest available MAA units from iStartingWZ to iWZToSupport (inserting an intermediate pond waypoint if >=400u away) until target MAA demand scaled by iMAAFactorAdjust is met, compacting tMAAToAdvance and tOptionalCombatAAByOrigRef in sync.
+-- @verify L2
+-- @param iPond : Int
+-- @param iTeam : Int
+-- @param iWZToSupport : Int
+-- @param iStartingWZ : Int
+-- @requires iPond >= 1 and iTeam >= 1 and iWZToSupport >= 1 and iStartingWZ >= 1
 function SendMAAToSupportWaterZone(tMAAToAdvance, iPond, iTeam, iWZToSupport, iMAAFactorAdjust, iStartingWZ, tStartingWZData, tOptionalCombatAAByOrigRef)
     --Assigns MAA to the water zone up to the level at which the WZ doesnt want more MAA support, but increases the MAA wanted by the water zone by iMAAFactorAdjust (or 1 if not specified)
     --tOptionalCombatAAByOrigRef - if we have missile cruisers or cybran cruisers then want ot update this table if removing units from tMAAToAdvance
@@ -7067,7 +7455,7 @@ function SendMAAToSupportWaterZone(tMAAToAdvance, iPond, iTeam, iWZToSupport, iM
                         if (iOrigIndex ~= iRevisedIndex) then
                             tMAAToAdvance[iRevisedIndex] = tMAAToAdvance[iOrigIndex];
                             tMAAToAdvance[iOrigIndex] = nil;
-                            if tOptionalCombatAAByOrigRef[iOrigIndex] then
+                            if tOptionalCombatAAByOrigRef and tOptionalCombatAAByOrigRef[iOrigIndex] then
                                 tOptionalCombatAAByOrigRef[iRevisedIndex] = tOptionalCombatAAByOrigRef[iOrigIndex]
                                 tOptionalCombatAAByOrigRef[iOrigIndex] = nil
                             end
@@ -7079,7 +7467,7 @@ function SendMAAToSupportWaterZone(tMAAToAdvance, iPond, iTeam, iWZToSupport, iM
                     end
                 end
             end
-            if iRevisedIndex < iTableSize then
+            if iRevisedIndex <= iTableSize then
                 --table.setn(tMAAToAdvance, iRevisedIndex - 1)
                 for iRemovalEntry = iTableSize, iRevisedIndex, -1 do
                     table.remove(tMAAToAdvance, iRemovalEntry)
@@ -7089,6 +7477,12 @@ function SendMAAToSupportWaterZone(tMAAToAdvance, iPond, iTeam, iWZToSupport, iM
     end
 end
 
+-- @intent Order miscellaneous retreating units (e.g. shield-depleted experimentals/SACUs or units in pacifist zones) to move to the nearest water rally point.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @requires iTeam >= 1 and iPond >= 1 and iWaterZone >= 1
 function RetreatOtherUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tOtherUnitsToRetreat)
     local tRallyPoint = GetNearestWaterRallyPoint(tWZData, iTeam, iPond, iWaterZone)
     for iUnit, oUnit in tOtherUnitsToRetreat do
@@ -7096,6 +7490,12 @@ function RetreatOtherUnitsInWaterZone(tWZData, tWZTeamData, iTeam, iPond, iWater
     end
 end
 
+-- @intent Refresh traveling scout lists, set refbWantLandScout demand, flee scouts from nearby DF/engineer threats (P14-A2), dispatch spare scouts to needy pond zones, and patrol/wander remaining scouts.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @requires iTeam >= 1 and iPond >= 1 and iWaterZone >= 1
 function ManageWaterZoneScouts(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, tScouts, bWaterZoneContainsNonScouts)
     local sFunctionRef = 'ManageWaterZoneScouts'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -7183,14 +7583,21 @@ function ManageWaterZoneScouts(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, t
                             end
                         end
                     end
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Do we have a valid enemy unit to run from='..tostring(M28UnitInfo.IsUnitValid(oEnemyToRunFrom))..'; ENemy ID if any='..(oEnemyToRunFrom.UnitId or 'nil')) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Do we have a valid enemy unit to run from='..tostring(M28UnitInfo.IsUnitValid(oEnemyToRunFrom))..'; ENemy ID if any='..((oEnemyToRunFrom and oEnemyToRunFrom.UnitId) or 'nil')) end
                 end
                 if oEnemyToRunFrom then
                     tWZTeamData[M28Map.refbWantLandScout] = false
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want scout '..oScout.UnitId..M28UnitInfo.GetUnitLifetimeCount(oScout)..' to run from oEnemyToRunFrom '..oEnemyToRunFrom.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEnemyToRunFrom)..' unless iti s a combat scout vs an engineer/mex in a low threat WZ in which case want it to attack the unit; WZ combat total='..tWZTeamData[M28Map.subrefTThreatEnemyCombatTotal]..'; Scout DF range='..(oScout[M28UnitInfo.refiDFRange] or 'nil')..'; Do we have a combat scout='..tostring(EntityCategoryContains(M28UnitInfo.refCategoryCombatScout, oScout.UnitId))..'; Distance to nearest enemy='..M28Utilities.GetDistanceBetweenPositions(oEnemyToRunFrom:GetPosition(), oScout:GetPosition())) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want scout '..oScout.UnitId..M28UnitInfo.GetUnitLifetimeCount(oScout)..' to run from oEnemyToRunFrom '..oEnemyToRunFrom.UnitId..M28UnitInfo.GetUnitLifetimeCount(oEnemyToRunFrom)..' unless iti s a combat scout vs an engineer/mex in a low threat WZ in which case want it to attack the unit; WZ combat total='..tWZTeamData[M28Map.subrefTThreatEnemyCombatTotal]..'; Scout DF range='..(oScout[M28UnitInfo.refiDFRange] or 'nil')..'; Do we have a combat scout='..tostring(EntityCategoryContains(M28UnitInfo.refCategoryCombatScout, oScout.UnitId))) end
                     oPrevEnemyToRunFrom = oEnemyToRunFrom
-                    local iPlateau = M28Map.GetPlateauAndLandZoneReferenceFromPosition(oScout:GetPosition())
-                    M28Land.RunFromEnemy(oScout, oEnemyToRunFrom, iTeam, iPlateau, 16)
+                    if EntityCategoryContains(categories.NAVAL, oScout.UnitId) then
+                        local tEnemyPos = GetNavalKnownPosition(oEnemyToRunFrom, iTeam, oScout:GetAIBrain())
+                        local iRunWZ = GetWaterZoneToRunTo(iTeam, iPond, iWaterZone, M28Map.refPathingTypeNavy, oScout:GetPosition(), tEnemyPos, false)
+                        local tRunTarget = (iRunWZ and iRunWZ ~= iWaterZone and M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iRunWZ][M28Map.subrefMidpoint]) or GetNearestWaterRallyPoint(tWZData, iTeam, iPond, iWaterZone)
+                        M28Orders.IssueTrackedMove(oScout, tRunTarget, 10, false, 'NScRun'..iWaterZone)
+                    else
+                        local iHoverPlateau = NavUtils.GetLabel(M28Map.refPathingTypeHover, oScout:GetPosition()) or GetWaterZoneHoverPlateau(tWZData)
+                        M28Land.RunFromEnemy(oScout, oEnemyToRunFrom, iTeam, iHoverPlateau, 16)
+                    end
                 else
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No nearby enemy to run from, Considering if scout '..oScout.UnitId..M28UnitInfo.GetUnitLifetimeCount(oScout)..' is available; refiWZToMoveTo='..repru(oScout[refiWZToMoveTo])) end
                     if oScout[refiWZToMoveTo] then
@@ -7237,7 +7644,7 @@ function ManageWaterZoneScouts(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, t
                     if tWZTeamData[M28Map.refbWantLandScout] then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will send land scout '..tAvailableScouts[1].UnitId..M28UnitInfo.GetUnitLifetimeCount(tAvailableScouts[1])..' to go to adjacent water zone '..iAdjWZ) end
 
-                        for iEntry = 1, 5 do
+                        for iEntry = 1, table.getn(tAvailableScouts) do
                             if M28UnitInfo.IsUnitValid(tAvailableScouts[iEntry]) then --redundancy for rare error
                                 GetUnitToTravelToWaterZone(tAvailableScouts[iEntry], iPond, iAdjWZ, M28Map.subrefTScoutsTravelingHere)
                                 tWZTeamData[M28Map.refbWantLandScout] = false
@@ -7266,7 +7673,7 @@ function ManageWaterZoneScouts(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, t
                                     --Want ot get somewhere to move to as a backup
                                     --Do we have an adjacent WZ? If so move here
                                     if M28Utilities.IsTableEmpty(tWZData[M28Map.subrefWZOtherWaterZones]) == false then
-                                        GetUnitToTravelToWaterZone(tAvailableScouts[1], iPond, tWZData[M28Map.subrefWZOtherWaterZones][1][M28Map.subrefWZAWZRef], M28Map.subrefTScoutsTravelingHere)
+                                        GetUnitToTravelToWaterZone(oScout, iPond, tWZData[M28Map.subrefWZOtherWaterZones][1][M28Map.subrefWZAWZRef], M28Map.subrefTScoutsTravelingHere)
                                     else
                                         --No adjacent WZs, and no mexes in this WZ, so just move randomly
                                         M28Orders.IssueTrackedMove(oScout, M28Utilities.MoveInDirection(oScout:GetPosition(), math.random(1, 360), math.random(10, 30), true, false, true), 10, false, 'NBackupRnd')
@@ -7281,6 +7688,12 @@ function ManageWaterZoneScouts(tWZData, tWZTeamData, iTeam, iPond, iWaterZone, t
     end
 end
 
+-- @intent Select the safest adjacent enemy-free water zone (or hover-pathable adjacent land zone if bConsiderReturningLandZoneAsWell) maximizing angular escape from tOptionalEnemyPositionToRunFrom or minimizing travel distance; returns (zoneRef, plateauOrZero).
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPond : Int
+-- @param iCurWaterZone : Int
+-- @requires iTeam >= 1 and iPond >= 1 and iCurWaterZone >= 1
 function GetWaterZoneToRunTo(iTeam, iPond, iCurWaterZone, sPathing, tOptionalStartPosition, tOptionalEnemyPositionToRunFrom, bConsiderReturningLandZoneAsWell)
     --Returns cur WZ if no WZ to run to, otherwise returns the water zone we think is best to run to from iCurWaterZone; returns iLandOrWaterZone, and if bConsiderReturningLandZoneAsWell is true then returns iPlateauOrZero
     --tOptionalStartPosition - if nil then will use midpoint of iCurLandZone
@@ -7325,14 +7738,16 @@ function GetWaterZoneToRunTo(iTeam, iPond, iCurWaterZone, sPathing, tOptionalSta
             if bConsiderReturningLandZoneAsWell and ((tWZData[M28Map.subrefAdjacentLandZones]) ~= nil and next(tWZData[M28Map.subrefAdjacentLandZones]) ~= nil) then
                 local iCurPlateau = NavUtils.GetLabel(M28Map.refPathingTypeHover, tStartPoint)
                 for iEntry, tSubtable in tWZData[M28Map.subrefAdjacentLandZones] do
-                    --Check we can path here
+                    --Check we can path here and the adjacent LZ has no enemy combat threat
                     if iCurPlateau == tSubtable[M28Map.subrefWPlatAndLZNumber][1] then
                         local tAdjLZData = M28Map.tAllPlateaus[tSubtable[M28Map.subrefWPlatAndLZNumber][1]][M28Map.subrefPlateauLandZones][tSubtable[M28Map.subrefWPlatAndLZNumber][2]]
-                        iCurAngleDif = M28Utilities.GetAngleDifference(iAngleToEnemy, M28Utilities.GetAngleFromAToB(tStartPoint, tAdjLZData[M28Map.subrefMidpoint]))
-                        if iCurAngleDif > iHighestAngleDif then
-                            iHighestAngleDif = iCurAngleDif
-                            iPreferredWZRef = tSubtable[M28Map.subrefWPlatAndLZNumber][2]
-                            iPreferredPlateauOrZero = iCurPlateau
+                        if (tAdjLZData[M28Map.subrefLZTeamData][iTeam][M28Map.subrefTThreatEnemyCombatTotal] or 0) == 0 then
+                            iCurAngleDif = M28Utilities.GetAngleDifference(iAngleToEnemy, M28Utilities.GetAngleFromAToB(tStartPoint, tAdjLZData[M28Map.subrefMidpoint]))
+                            if iCurAngleDif > iHighestAngleDif then
+                                iHighestAngleDif = iCurAngleDif
+                                iPreferredWZRef = tSubtable[M28Map.subrefWPlatAndLZNumber][2]
+                                iPreferredPlateauOrZero = iCurPlateau
+                            end
                         end
                     end
                 end
@@ -7359,14 +7774,17 @@ function GetWaterZoneToRunTo(iTeam, iPond, iCurWaterZone, sPathing, tOptionalSta
                 local iCurPlateau = NavUtils.GetLabel(M28Map.refPathingTypeHover, tStartPoint)
                 local iPossibleLZ
                 for iEntry, tSubtable in tWZData[M28Map.subrefAdjacentLandZones] do
-                    --Check we can path here
+                    --Check we can path here and the adjacent LZ has no enemy combat threat
                     if iCurPlateau == tSubtable[M28Map.subrefWPlatAndLZNumber][1] then
                         local tAdjLZData = M28Map.tAllPlateaus[tSubtable[M28Map.subrefWPlatAndLZNumber][1]][M28Map.subrefPlateauLandZones][tSubtable[M28Map.subrefWPlatAndLZNumber][2]]
-                        iCurDist = M28Utilities.GetTravelDistanceBetweenPositions(tStartPoint, tAdjLZData[M28Map.subrefMidpoint], sPathing)
-                        if iCurDist < iClosestWZDistance then
-                            iClosestWZDistance = iCurDist
-                            iPreferredWZRef = tSubtable[M28Map.subrefWPlatAndLZNumber][2]
-                            iPreferredPlateauOrZero = iCurPlateau
+                        if (tAdjLZData[M28Map.subrefLZTeamData][iTeam][M28Map.subrefTThreatEnemyCombatTotal] or 0) == 0 then
+                            iCurDist = M28Utilities.GetTravelDistanceBetweenPositions(tStartPoint, tAdjLZData[M28Map.subrefMidpoint], sPathing)
+                            if not(iCurDist) then iCurDist = M28Utilities.GetDistanceBetweenPositions(tStartPoint, tAdjLZData[M28Map.subrefMidpoint]) + 30 end
+                            if iCurDist < iClosestWZDistance then
+                                iClosestWZDistance = iCurDist
+                                iPreferredWZRef = tSubtable[M28Map.subrefWPlatAndLZNumber][2]
+                                iPreferredPlateauOrZero = iCurPlateau
+                            end
                         end
                     end
                 end
@@ -7376,15 +7794,18 @@ function GetWaterZoneToRunTo(iTeam, iPond, iCurWaterZone, sPathing, tOptionalSta
     end
 end
 
+-- @intent Forward a destroyed sonar entity to M28Intel.InvalidateIntelSource so water-zone sonar coverage is refreshed.
 function UpdateSonarCoverageForDestroyedSonar(oSonar)
     M28Intel.InvalidateIntelSource(oSonar)
 end
 
+-- @intent Forward a newly built/active sonar entity to M28Intel.RegisterIntelSource to register its water-zone sonar coverage.
 function UpdateZoneIntelForSonar(oSonar)
     M28Intel.RegisterIntelSource(oSonar)
 end
 
 
+-- @intent Forked 3s post-construction check ensuring newly built submarines submerge while Seraphim destroyers and Tempests surface to their intended default depth.
 function DelayedCheckIfShouldSubmerge(oJustBuilt)
     --Call via fork thread just after unit is built
     WaitSeconds(3)
@@ -7401,11 +7822,16 @@ function DelayedCheckIfShouldSubmerge(oJustBuilt)
     end
 end
 
+-- @intent Search concentric 5u..150u rings (24 bearings each) in iPond for an unblocked naval direct-fire firing point against building oUnit, caching and returning oUnit[reftBlockedShotLocationByPond][iPond].
+-- @verify L2
+-- @param oUnit : Unit
+-- @param iPond : Int
+-- @requires iPond >= 1
 function GetDFShotBlockedLocationForBuildingAndPond(oUnit, iPond)
     local sFunctionRef = "GetDFShotBlockedLocationForBuildingAndPond"
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
+    if not(oUnit[reftBlockedShotLocationByPond]) then oUnit[reftBlockedShotLocationByPond] = {} end
     if not(oUnit[reftBlockedShotLocationByPond][iPond]) then
-        if not(oUnit[reftBlockedShotLocationByPond]) then oUnit[reftBlockedShotLocationByPond] = {} end
         local oDummyBrain = oUnit:GetAIBrain() --in case want to try the brain terrain blocking function later
         local tBasePosition = oUnit:GetPosition()
         local iAngleInterval = 360 / 24
@@ -7435,6 +7861,12 @@ function GetDFShotBlockedLocationForBuildingAndPond(oUnit, iPond)
     return oUnit[reftBlockedShotLocationByPond][iPond]
 end
 
+-- @intent Scan enemy units in iWaterZone and adjacent (or doubly-adjacent) zones using P14-A2 fog-of-war-honest positions to populate tEnemySurfaceUnits/tEnemyNonHoverUnits and return (closestDist, closestSurfaceDist, closestNonHoverDist, nearestAny, nearestSurface, nearestNonHover).
+-- @verify L2
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iWaterZone >= 1 and iTeam >= 1
 function GetNearestEnemyUnitsAndUpdateUnitTables(iPond, iWaterZone, tWZData, tWZTeamData, iTeam, tEnemySurfaceUnits, tEnemyNonHoverUnits, bOnlyConsiderDoublyAdjacentZones)
     --Done due to local variable limit due ot error ablut too many upvalues - moving into a separate function doesnt actually help with that, but have left separated as makes the main navla combat code a bit tidier and probably makes it a bit easier to read parts of this, especially as have added commented out code below on doing table variables
     --bOnlyConsiderDoublyAdjacentZones - if this is true then will ignore units in this and adjacent zones
@@ -7467,18 +7899,21 @@ function GetNearestEnemyUnitsAndUpdateUnitTables(iPond, iWaterZone, tWZData, tWZ
     local oClosestNonHoverToMidpointByDist
     refiOverallClosestSurfaceRangeDist = refiMaxDist
     local oOverallClosestSurfaceRangeUnit
+    local aiBrainForPos = M28Team.GetFirstActiveM28Brain(iTeam)
 
 
+    -- @intent Evaluate one fog-of-war-known playable enemy unit against current closest-distance and range-adjusted-distance trackers for surface and non-hover target lists (P14-A2).
     local function ConsiderIfUnitIsClosest(oUnit, bDealingWithAdjZone)
         --bDontIncludeAdjZoneUnitHere - for if we wil lbe including only the closest unit using the variables
 
         --This records the closest unit for surface; and separately hover; units.  It gets reset for each new (adjacent) zone being considered so we end up including the closest in every adj zone.  The main zone includes slighlty more than this
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; bDealingWithAdjZone='..tostring(bDealingWithAdjZone or false)..'; Is unit valid='..tostring(M28UnitInfo.IsUnitValid(oUnit))..'; bOnlyConsiderDoublyAdjacentZones='..tostring(bOnlyConsiderDoublyAdjacentZones or false)..'; Unit mass cost='..(oUnit[M28UnitInfo.refiUnitMassCost] or 'nil')) end
-        if (not(bDealingWithAdjZone) or M28UnitInfo.IsUnitValid(oUnit)) and (not(bOnlyConsiderDoublyAdjacentZones) or (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) >= 250) then
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is this a campaign map='..tostring(M28Map.bIsCampaignMap)..'; Is unit in playable area='..tostring(M28Conditions.IsLocationInPlayableArea(oUnit:GetPosition()))) end
-            if not(M28Map.bIsCampaignMap) or M28Conditions.IsLocationInPlayableArea(oUnit:GetPosition()) then
-                --Changed in v229 to use actual position, since the 'updatnearestunit' logic goes off this; meaning if we refer to the last known position here we can end up in the scenario where say a destroyer infront of a cruiser is spotted; we retreat; they both advance; and we think only the cruiser has advanced (due to firing), when a player would recognise they would likely advance together
-                refiCurDist = M28Utilities.GetDistanceBetweenPositions(tWZTeamData[M28Map.reftClosestFriendlyBase], oUnit:GetPosition())
+        local tKnownPos = GetNavalKnownPosition(oUnit, iTeam, aiBrainForPos)
+        if tKnownPos and (not(bDealingWithAdjZone) or M28UnitInfo.IsUnitValid(oUnit)) and (not(bOnlyConsiderDoublyAdjacentZones) or (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit)) >= 250) then
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is this a campaign map='..tostring(M28Map.bIsCampaignMap)..'; Is unit in playable area='..tostring(M28Conditions.IsLocationInPlayableArea(tKnownPos))) end
+            if not(M28Map.bIsCampaignMap) or M28Conditions.IsLocationInPlayableArea(tKnownPos) then
+                --Fog-of-war honest (P14-A2): use visible position or team last-known position only
+                refiCurDist = M28Utilities.GetDistanceBetweenPositions(tWZTeamData[M28Map.reftClosestFriendlyBase], tKnownPos)
                 refiCurRangeAdjustedDist = refiCurDist - (oUnit[M28UnitInfo.refiCombatRange] or 0)
                 refiCurAntiNavyRangeAdjustedDist = refiCurDist - (oUnit[M28UnitInfo.refiAntiNavyRange] or 0)
                 refiCurMidpointDist = -1
@@ -7567,10 +8002,12 @@ function GetNearestEnemyUnitsAndUpdateUnitTables(iPond, iWaterZone, tWZData, tWZ
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished considering enemy unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iCurDist='..(refiCurDist or 'nil')..'; iClosestDist='..refiClosestDist..'; iClosestSurfaceDist='..refiClosestSurfaceDist..'; iClosestNonHoverDist='..refiClosestNonHoverDist..'; In playable area='..tostring(M28Conditions.IsLocationInPlayableArea(oUnit:GetPosition()))..'; iCurRangeAdjustedDist='..refiCurRangeAdjustedDist..'; iClosestSurfaceToMidpointByRange='..refiClosestSurfaceToMidpointByRange..'; iClosestNonHoverToMidpointByRange='..refiClosestNonHoverToMidpointByRange) end
     end
 
+    -- @intent Reset per-zone closest-enemy trackers, scan all live enemy units in tCurWZTeamData via ConsiderIfUnitIsClosest, and append the zone's closest surface and non-hover contacts.
     local function ConsiderUnitsInZone(tCurWZTeamData, bDealingWithAdjZone)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ConsiderUnitsInZone: Is table of enemy units empty='..tostring(((tCurWZTeamData[M28Map.subrefTEnemyUnits]) == nil or next(tCurWZTeamData[M28Map.subrefTEnemyUnits]) == nil))) end
         if ((tCurWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil and next(tCurWZTeamData[M28Map.subrefTEnemyUnits]) ~= nil) then
             refiClosestSurfaceDist = refiMaxDist
+            refiClosestNonHoverDist = refiMaxDist
             refiClosestSurfaceToMidpointDist = refiMaxDist
             refiClosestNonHoverToMidpointDist = refiMaxDist
             refiClosestSurfaceToMidpointByRange = refiMaxDist
@@ -7586,7 +8023,7 @@ function GetNearestEnemyUnitsAndUpdateUnitTables(iPond, iWaterZone, tWZData, tWZ
                 end
             end
             --Add closest unit from adj zone (by dist, and if different by range) to tables of enemy surface/non hover units:
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished considering units in zone; bDealingWithAdjZone='..tostring(bDealingWithAdjZone or false)..'; oClosestSurfaceToMidpointByDist='..(oClosestSurfaceToMidpointByDist.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oClosestSurfaceToMidpointByDist) or 'nil')..'; oClosestSurfaceToMidpointByRange='..(oClosestSurfaceToMidpointByRange.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oClosestSurfaceToMidpointByRange) or 'nil')..'; oClosestNonHoverToMidpointByDist='..(oClosestNonHoverToMidpointByDist.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oClosestNonHoverToMidpointByDist) or 'nil')..'; oClosestNonHoverToMidpointByRange='..(oClosestNonHoverToMidpointByRange.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oClosestNonHoverToMidpointByRange) or 'nil')) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished considering units in zone; bDealingWithAdjZone='..tostring(bDealingWithAdjZone or false)..'; oClosestSurfaceToMidpointByDist='..((oClosestSurfaceToMidpointByDist and oClosestSurfaceToMidpointByDist.UnitId) or 'nil')..((oClosestSurfaceToMidpointByDist and M28UnitInfo.GetUnitLifetimeCount(oClosestSurfaceToMidpointByDist)) or 'nil')..'; oClosestSurfaceToMidpointByRange='..((oClosestSurfaceToMidpointByRange and oClosestSurfaceToMidpointByRange.UnitId) or 'nil')..((oClosestSurfaceToMidpointByRange and M28UnitInfo.GetUnitLifetimeCount(oClosestSurfaceToMidpointByRange)) or 'nil')..'; oClosestNonHoverToMidpointByDist='..((oClosestNonHoverToMidpointByDist and oClosestNonHoverToMidpointByDist.UnitId) or 'nil')..((oClosestNonHoverToMidpointByDist and M28UnitInfo.GetUnitLifetimeCount(oClosestNonHoverToMidpointByDist)) or 'nil')..'; oClosestNonHoverToMidpointByRange='..((oClosestNonHoverToMidpointByRange and oClosestNonHoverToMidpointByRange.UnitId) or 'nil')..((oClosestNonHoverToMidpointByRange and M28UnitInfo.GetUnitLifetimeCount(oClosestNonHoverToMidpointByRange)) or 'nil')) end
             if oClosestSurfaceToMidpointByDist then table.insert(tEnemySurfaceUnits, oClosestSurfaceToMidpointByDist) end
             if oClosestSurfaceToMidpointByRange and not(oClosestSurfaceToMidpointByRange == oClosestSurfaceToMidpointByDist) then table.insert(tEnemySurfaceUnits, oClosestSurfaceToMidpointByRange) end
             if oClosestNonHoverToMidpointByDist then table.insert(tEnemyNonHoverUnits, oClosestNonHoverToMidpointByDist) end
@@ -7610,7 +8047,7 @@ function GetNearestEnemyUnitsAndUpdateUnitTables(iPond, iWaterZone, tWZData, tWZ
     --if not(oNearestEnemyToFriendlyBase) then --v128 - removed condition as want to include closest unit in each adjacent water zone or else we can end up going in range of it
     local tbDoublyAdjacentZonesConsidered = {}
     tbDoublyAdjacentZonesConsidered[iWaterZone] = true
-    for _, iAdjWZ in tWZData[M28Map.subrefWZAdjacentWaterZones] do
+    for _, iAdjWZ in (tWZData[M28Map.subrefWZAdjacentWaterZones] or {}) do
         --iAdjWZ = tWZSubtable[M28Map.subrefWZAWZRef]
         if not(bOnlyConsiderDoublyAdjacentZones) then
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to consider iAdjWZ='..iAdjWZ) end
@@ -7620,7 +8057,7 @@ function GetNearestEnemyUnitsAndUpdateUnitTables(iPond, iWaterZone, tWZData, tWZ
             local tAdjWZData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWZ]
             local tAdjWZTeamData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWZ][M28Map.subrefWZTeamData][iTeam]
             if tAdjWZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentWZ] then
-                for _, iSecondAdjWZ in  tAdjWZData[M28Map.subrefWZAdjacentWaterZones] do
+                for _, iSecondAdjWZ in (tAdjWZData[M28Map.subrefWZAdjacentWaterZones] or {}) do
                     if not(tbDoublyAdjacentZonesConsidered[iSecondAdjWZ]) then
                         tbDoublyAdjacentZonesConsidered[iSecondAdjWZ] = true
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to consider iSecondAdjWZ='..iSecondAdjWZ) end
@@ -7644,6 +8081,11 @@ function GetNearestEnemyUnitsAndUpdateUnitTables(iPond, iWaterZone, tWZData, tWZ
 
 end
 
+-- @intent Forked 50s position monitor for idle out-of-combat T3 naval ships trying to exit a core water zone; forks MoveStuckNavalUnitToNearbyZone if the ship fails to move >=1u across recent samples (P14-A1).
+-- @verify L2
+-- @param oUnit : Unit
+-- @param iStartWaterZone : Int
+-- @requires iStartWaterZone >= 1
 function MonitorNavalUnitToSeeIfStuck(oUnit, iStartWaterZone)
     local sFunctionRef = 'MonitorNavalUnitToSeeIfStuck'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelNavy, sFunctionRef)
@@ -7660,7 +8102,7 @@ function MonitorNavalUnitToSeeIfStuck(oUnit, iStartWaterZone)
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': About to start main loop for unit '..(oUnit.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oUnit) or 'nil')..'; Time since last weapon event='..GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or 0)..'; Time since last tried retreating='..GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeLastTriedRetreating] or 0)..'; Is unit valid='..tostring(M28UnitInfo.IsUnitValid(oUnit))..'; iStartWaterZone='..iStartWaterZone..'; Cur time='..GetGameTimeSeconds()) end
         while M28UnitInfo.IsUnitValid(oUnit) and GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or 0) >= 30 and GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeLastTriedRetreating] or 0) >= 30 do
             --Check we are trying to move to another zone
-            local tTargetOrderPosition = oUnit[M28Orders.reftiLastOrders][1][M28Orders.subreftOrderPosition]
+            local tTargetOrderPosition = oUnit[M28Orders.reftiLastOrders] and oUnit[M28Orders.reftiLastOrders][1] and oUnit[M28Orders.reftiLastOrders][1][M28Orders.subreftOrderPosition]
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Is tTargetOrderPosition empty='..tostring(M28Utilities.IsTableEmpty(tTargetOrderPosition))..'; WZ of targetorderposition='..(M28Map.GetWaterZoneFromPosition(tTargetOrderPosition) or 'nil')..'; iStartWaterZone='..iStartWaterZone) end
             if M28Utilities.IsTableEmpty(tTargetOrderPosition) == false and not(M28Map.GetWaterZoneFromPosition(tTargetOrderPosition) == iStartWaterZone) then
                 bAppearToBeMoving = false
@@ -7689,6 +8131,11 @@ function MonitorNavalUnitToSeeIfStuck(oUnit, iStartWaterZone)
     end
 end
 
+-- @intent Guide a stuck naval ship along a NavUtils path to an adjacent pond zone, Ctrl-K'ing only same-team active non-HQ blockers with work progress <=0.15 (P14-A3) and applying deep-water/same-pond-validated Warp nudges if persistently stuck (P14-A1).
+-- @verify L2
+-- @param oUnit : Unit
+-- @param iStartWaterZone : Int
+-- @requires iStartWaterZone >= 1
 function MoveStuckNavalUnitToNearbyZone(oUnit, iStartWaterZone)
     --Gets unit to move along a path to an adjacent water zone
     --Should only be calling if we have a unit htat isnt in combat, is trying to move to another zone, but hasnt moved position for a while
@@ -7702,17 +8149,18 @@ function MoveStuckNavalUnitToNearbyZone(oUnit, iStartWaterZone)
         oUnit[M28UnitInfo.refiNavalPathingStuckCountByZone][iStartWaterZone] = (oUnit[M28UnitInfo.refiNavalPathingStuckCountByZone][iStartWaterZone] or 0) + 1
 
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering whether to record unit as stuck in pond, refbUnitInStuckPondMass='..tostring(oUnit[M28UnitInfo.refbUnitInStuckPondMass] or false)..'; oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; iStartWaterZone='..iStartWaterZone..'; oUnit[M28UnitInfo.refiNavalPathingStuckCountByZone][iStartWaterZone]='..(oUnit[M28UnitInfo.refiNavalPathingStuckCountByZone][iStartWaterZone] or 'nil')) end
+        -- @intent Lazily initialize refiStuckMassByPondByTech[iPond][tech] and record oUnit's mass cost once so factory/pond logic detects persistently congested ponds.
         local function RecordStuckMassInPond()
             oUnit[M28UnitInfo.refbUnitInStuckPondMass] = true
             local iPond = M28Map.tiPondByWaterZone[iStartWaterZone]
+            if not(M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech]) then M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech] = {} end
             if not(M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech][iPond]) then
-                if not(M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech]) then M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech] = {} end
                 M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech][iPond] = {}
             end
             local iUnitTechLevel = M28UnitInfo.GetUnitTechLevel(oUnit)
             if not(M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech][iPond][iUnitTechLevel]) then M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech][iPond][iUnitTechLevel] = 0 end
             M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech][iPond][iUnitTechLevel] = M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech][iPond][iUnitTechLevel] + (oUnit[M28UnitInfo.refiUnitMassCost] or M28UnitInfo.GetUnitMassCost(oUnit))
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iPond='..iPond..'; iUnitTechLevel='..iUnitTechLevel..'; Mass cost='..oUnit[M28UnitInfo.refiUnitMassCost]..'; M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech][iPond][iUnitTechLevel]='..(M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech][iPond][iUnitTechLevel] or 'nil')..'; Time='..GetGameTimeSeconds()) end
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iPond='..iPond..'; iUnitTechLevel='..iUnitTechLevel..'; Mass cost='..(oUnit[M28UnitInfo.refiUnitMassCost] or 'nil')..'; M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech][iPond][iUnitTechLevel]='..(M28Team.tTeamData[iTeam][M28Team.refiStuckMassByPondByTech][iPond][iUnitTechLevel] or 'nil')..'; Time='..GetGameTimeSeconds()) end
         end
         if (oUnit[M28UnitInfo.refiNavalPathingStuckCountByZone][iStartWaterZone] or 0) >= 3 and not(oUnit[M28UnitInfo.refbUnitInStuckPondMass]) then
             RecordStuckMassInPond()
@@ -7724,7 +8172,7 @@ function MoveStuckNavalUnitToNearbyZone(oUnit, iStartWaterZone)
         --Go through adjacent WZs and work out the one closest to the nearest enemy base (we have already confirmed we have adj water zones when calling this function)
         local iClosestWZDist = 100000
         local iClosestWZ, iCurDist
-        for _, iAdjWZ in tStartWZData[M28Map.subrefWZAdjacentWaterZones] do
+        for _, iAdjWZ in (tStartWZData[M28Map.subrefWZAdjacentWaterZones] or {}) do
             local tAdjWZData = M28Map.tPondDetails[iPond][M28Map.subrefPondWaterZones][iAdjWZ]
             iCurDist = M28Utilities.GetRoughDistanceBetweenPositions(tAdjWZData[M28Map.subrefMidpoint], tStartWZTeamData[M28Map.reftClosestEnemyBase])
             if iCurDist < iClosestWZDist then
@@ -7809,9 +8257,11 @@ function MoveStuckNavalUnitToNearbyZone(oUnit, iStartWaterZone)
                                         bMightHaveBlockingBuildings = true
                                         tStartWZTeamData[M28Map.subrefWZTimeLastDestroyedForStuckNavy] = GetGameTimeSeconds()
                                         for iBlocker, oBlocker in tBlockingUnits do
-                                            if oBlocker:GetAIBrain().M28AI and (M28Orders.bDontConsiderCombinedArmy or oUnit.M28Active) then
-                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considerinb oBlocker='..oBlocker.UnitId..M28UnitInfo.GetUnitLifetimeCount(oBlocker)..'; work progress='..oBlocker:GetWorkProgress()) end
-                                                if not(oBlocker.GetWorkProgress) or oBlocker:GetWorkProgress() <= 0.15 or oBlocker:IsUnitState('Upgrading') then
+                                            local oBlockerBrain = oBlocker and oBlocker.GetAIBrain and oBlocker:GetAIBrain()
+                                            if oBlockerBrain and oBlockerBrain.M28AI and oBlockerBrain.M28Team == iTeam and (M28Orders.bDontConsiderCombinedArmy or oBlocker.M28Active) then
+                                                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considerinb oBlocker='..oBlocker.UnitId..M28UnitInfo.GetUnitLifetimeCount(oBlocker)..'; work progress='..(oBlocker.GetWorkProgress and oBlocker:GetWorkProgress() or 0)) end
+                                                local iWorkProg = oBlocker.GetWorkProgress and oBlocker:GetWorkProgress() or 0
+                                                if iWorkProg <= 0.15 and (not(oBlocker:IsUnitState('Upgrading')) or oBlocker.GetWorkProgress) then
                                                     iViaPathCountBeforeCtrlKCheck = 0 --i.e. dont reset if progress is higher, so we can ctrl-k sooner
                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Potentially blocking building, oBlocker='..oBlocker.UnitId..M28UnitInfo.GetUnitLifetimeCount(oBlocker)..'; will try and kill') end
                                                     M28Orders.IssueTrackedKillUnit(oBlocker)
@@ -7840,8 +8290,12 @@ function MoveStuckNavalUnitToNearbyZone(oUnit, iStartWaterZone)
                             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consider manually moving the unit forward to get over obstacle') end
                             for iDistToMove = 1,iMaxSpeed, 1 do
                                 local tJumpPoint = M28Utilities.MoveInDirection(oUnit:GetPosition(), M28Utilities.GetAngleFromAToB(oUnit:GetPosition(), tFullPath[iCurPathProgress]), iDistToMove, true, false, M28Map.bIsCampaignMap)
-                                if M28Utilities.IsTableEmpty(tJumpPoint) == false and GetTerrainHeight(tJumpPoint[1], tJumpPoint[3]) < GetSurfaceHeight(tJumpPoint[1], tJumpPoint[3]) and NavUtils.GetLabel(M28Map.refPathingTypeNavy, tJumpPoint) == NavUtils.GetLabel(M28Map.refPathingTypeNavy, oUnit:GetPosition()) then
-                                    --Jump forwards
+                                if M28Utilities.IsTableEmpty(tJumpPoint) == false
+                                    and (GetSurfaceHeight(tJumpPoint[1], tJumpPoint[3]) - GetTerrainHeight(tJumpPoint[1], tJumpPoint[3])) >= 1.5
+                                    and NavUtils.GetTerrainLabel(M28Map.refPathingTypeNavy, tJumpPoint) == iPond
+                                    and NavUtils.GetLabel(M28Map.refPathingTypeNavy, tJumpPoint) == NavUtils.GetLabel(M28Map.refPathingTypeNavy, oUnit:GetPosition())
+                                    and (not(M28Map.bIsCampaignMap) or M28Conditions.IsLocationInPlayableArea(tJumpPoint)) then
+                                    --Jump forwards (P14-A1: deep water & same-pond validated)
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': WIll jump unit forward, iDistToMove='..iDistToMove..'; iMaxSpeed='..iMaxSpeed) end
                                     Warp(oUnit, tJumpPoint, oUnit:GetOrientation())
                                     bHaveJumpMovedLastCycle = true
@@ -7860,6 +8314,12 @@ function MoveStuckNavalUnitToNearbyZone(oUnit, iStartWaterZone)
     end
 end
 
+-- @intent Direct naval-assigned SACUs in iWaterZone to assist upgrading SACUs/structures, rebuild or retreat from missing naval factories, reclaim significant mass, assist T1/T2 naval yards, or build/assist naval experimentals.
+-- @verify L2
+-- @param iPond : Int
+-- @param iWaterZone : Int
+-- @param iTeam : Int
+-- @requires iPond >= 1 and iWaterZone >= 1 and iTeam >= 1
 function ManageSACUsInWaterZone(tSACUs, tWZData, tWZTeamData, iPond, iWaterZone, iTeam)
     --SACU has reached the WZ we wanted; check if a naval fac or not, if not, then assume we lost it and should retreat from water if there are any nearby enemies (or build a naval fac otherwise)
     local sFunctionRef = 'ManageSACUsInWaterZone'
@@ -7876,7 +8336,7 @@ function ManageSACUsInWaterZone(tSACUs, tWZData, tWZTeamData, iPond, iWaterZone,
             end
         end
     end
-    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished checking for upgrading SACU, oHighestUpgradingSACU='..(oHighestUpgradingSACU.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oHighestUpgradingSACU) or 'nil')..'; Is table of active upgrades empty='..tostring(((tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil))) end
+    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished checking for upgrading SACU, oHighestUpgradingSACU='..((oHighestUpgradingSACU and oHighestUpgradingSACU.UnitId) or 'nil')..((oHighestUpgradingSACU and M28UnitInfo.GetUnitLifetimeCount(oHighestUpgradingSACU)) or 'nil')..'; Is table of active upgrades empty='..tostring(((tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil or next(tWZTeamData[M28Map.subreftoActiveUpgrades]) == nil))) end
     if oHighestUpgradingSACU then
         --Assist upgrading SACU
         for iSACU, oSACU in tSACUs do
@@ -7902,6 +8362,7 @@ function ManageSACUsInWaterZone(tSACUs, tWZData, tWZTeamData, iPond, iWaterZone,
         end
     else
         local bGivenBuildOrder = false
+        -- @intent Select a buildable blueprint and location in tWZData for iCategoryWanted (with optional fallback category/faction filter) and issue move-and-build or build orders to matching SACUs.
         local function BuildCategoryWithSACUs(iCategoryWanted, iOptionalFactionWanted, toSACUByFaction, iOptionalEngineerActionForTracking, iOptionalAlternativeCategory)
             --toSACUByFaction - only needed if iOptionalFactionWanted is specified
             --iOptionalEngineerActionForTracking - if specified, then will call trackengineer function
@@ -7992,7 +8453,7 @@ function ManageSACUsInWaterZone(tSACUs, tWZData, tWZTeamData, iPond, iWaterZone,
                         --Dont give any order as already reclaiming
                     else
                         --GetEngineerToReclaimNearbyArea(oEngineer, iPriorityOverride, tLZOrWZTeamData, iPlateauOrPond, iLandOrWaterZone, bWantEnergyNotMass, bOnlyConsiderReclaimInRangeOfEngineer, iMinIndividualValueOverride, bIsWaterZone, bOptionalReturnTrueIfGivenOrder)
-                        bGivenReclaimOrder = M28Engineer.GetEngineerToReclaimNearbyArea(oSACU, 1,                    tWZTeamData, iPlateau,          iWaterZone,      false,         bOnlyGetReclaimInRange, 20, true, true)
+                        bGivenReclaimOrder = M28Engineer.GetEngineerToReclaimNearbyArea(oSACU, 1,                    tWZTeamData, iPond,             iWaterZone,      false,         bOnlyGetReclaimInRange, 20, true, true)
                         if not(bGivenReclaimOrder) then
                             if not(tSACUsWithoutOrder) then tSACUsWithoutOrder = {} end
                             table.insert(tSACUsWithoutOrder, oSACU)
@@ -8015,13 +8476,12 @@ function ManageSACUsInWaterZone(tSACUs, tWZData, tWZTeamData, iPond, iWaterZone,
                         iHighestTechFactory = iCurTechLevel
                         oFirstHighestTechFactory = oFactory
                     end
-                    if oFactory[M28Factory.refbPrimaryFactoryForIslandOrPond] then
+                    if not(oFactoryToAssist) and oFactory[M28Factory.refbPrimaryFactoryForIslandOrPond] then
                         oFactoryToAssist = oFactory
-                        break
                     end
                 end
                 if not(oFactoryToAssist) then oFactoryToAssist = oFirstHighestTechFactory end
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iHighestTechFactory='..iHighestTechFactory..'; oFactoryToAssist='..(oFactoryToAssist.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oFactoryToAssist) or 'nil')) end
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iHighestTechFactory='..iHighestTechFactory..'; oFactoryToAssist='..((oFactoryToAssist and oFactoryToAssist.UnitId) or 'nil')..((oFactoryToAssist and M28UnitInfo.GetUnitLifetimeCount(oFactoryToAssist)) or 'nil')) end
                 if oFactoryToAssist and iHighestTechFactory < 3 then --we dont even have t3 navy yet so dont want to try building a new experimental
                     for iSACU, oSACU in tSACUs do
                         M28Orders.IssueTrackedGuard(oSACU, oFactoryToAssist, false, 'SACUFacT12Ast', false)
@@ -8039,28 +8499,28 @@ function ManageSACUsInWaterZone(tSACUs, tWZData, tWZTeamData, iPond, iWaterZone,
                             end
                         end
                     end
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished checking for under construction exp, oExperimentalToAssist='..(oExperimentalToAssist.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oExperimentalToAssist) or 'nil')) end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Finished checking for under construction exp, oExperimentalToAssist='..((oExperimentalToAssist and oExperimentalToAssist.UnitId) or 'nil')..((oExperimentalToAssist and M28UnitInfo.GetUnitLifetimeCount(oExperimentalToAssist)) or 'nil')) end
                     if oExperimentalToAssist then
                         for iSACU, oSACU in tSACUs do
                             M28Orders.IssueTrackedGuard(oSACU, oExperimentalToAssist, false, 'SACUExpAst', false)
                         end
                     else
                         local bWantExperimental = false
-                        local aiBrain = ArmyBrains[tWZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]]
+                        local aiBrain = (tWZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex] and ArmyBrains[tWZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]]) or M28Team.GetFirstActiveM28Brain(iTeam)
                         if not(bHaveLowMass) then bWantExperimental = true
-                        elseif M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 10000 then
+                        elseif (M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] or 0) >= 10000 then
                             bWantExperimental = true
                         elseif not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass]) then
                             --Arent stalling resources, so consider getting exp if either navy pers, or we dont own that may experimentals
-                            if aiBrain[M28Overseer.refbPrioritiseNavy] then
+                            if aiBrain and aiBrain[M28Overseer.refbPrioritiseNavy] then
                                 bWantExperimental = true
                             elseif not(M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadBombardmentModeByPond]) or GetGameTimeSeconds() - M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadBombardmentModeByPond] >= 15 then
                                 bWantExperimental = true
-                            elseif aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or (M28UnitInfo.refCategoryExperimentalLevel * categories.NAVAL * categories.MOBILE))) <= 1 then
+                            elseif aiBrain and aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or (M28UnitInfo.refCategoryExperimentalLevel * categories.NAVAL * categories.MOBILE))) <= 1 then
                                 bWantExperimental = true
                             end
                         end
-                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bWantExperimental='..tostring(bWantExperimental)..'; aiBrain='..aiBrain.Nickname..'; StallingE='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])..'; Stalling mass='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass])..'; Time since last bombardment='..GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadBombardmentModeByPond] or 0)..'; Cur mobile exp naval units='..aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or (M28UnitInfo.refCategoryExperimentalLevel * categories.NAVAL * categories.MOBILE)))) end
+                        if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bWantExperimental='..tostring(bWantExperimental)..'; aiBrain='..((aiBrain and aiBrain.Nickname) or 'nil')..'; StallingE='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])..'; Stalling mass='..tostring(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass])..'; Time since last bombardment='..GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadBombardmentModeByPond] or 0)..'; Cur mobile exp naval units='..((aiBrain and aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[40] or _m28InitCat and _m28InitCat()[40] or (M28UnitInfo.refCategoryExperimentalLevel * categories.NAVAL * categories.MOBILE)))) or 0)) end
                         if bWantExperimental then
                             local toSACUByFaction = {}
                             local tbEngineersOfFactionOrNilIfAlreadyAssigned = {}
@@ -8091,6 +8551,11 @@ function ManageSACUsInWaterZone(tSACUs, tWZData, tWZTeamData, iPond, iWaterZone,
     end
 end
 
+-- @intent Forked monitor that automatically re-submerges an AA submarine once iSecondsOfNotWantingToBeSurfaced has elapsed since refiTimeLastWantedToSurface without active special micro.
+-- @verify L2
+-- @param oUnit : Unit
+-- @param iSecondsOfNotWantingToBeSurfaced : Scalar
+-- @requires iSecondsOfNotWantingToBeSurfaced >= 0
 function SubmergeSubIfNoLongerWantSurfaced(oUnit, iSecondsOfNotWantingToBeSurfaced)
     WaitSeconds(iSecondsOfNotWantingToBeSurfaced)
     if oUnit[M28UnitInfo.refiTimeLastWantedToSurface] and M28UnitInfo.IsUnitValid(oUnit) and not(oUnit['M28SurfaceReassessActive']) then

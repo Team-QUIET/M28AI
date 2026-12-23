@@ -68,6 +68,7 @@ local M28Team = import('/mods/M28AI/lua/AI/M28Team.lua')
 local M28Air = import('/mods/M28AI/lua/AI/M28Air.lua')
 
 _m28Cat = false
+-- @intent Lazily builds and caches M28Orders category masks (LAND+NAVAL, EXPERIMENTAL*INDIRECTFIRE, LAND*MOBILE).
 function _m28InitCat()
     if not(categories) then return nil end
     local t = {
@@ -79,6 +80,7 @@ function _m28InitCat()
     return t
 end
 
+-- @intent Updates oUnit's custom debug name with UnitId, lifetime count, closest plateau/zone tag (for land/naval), and sOptionalOrderDesc when M28Config.M28ShowUnitNames is enabled.
 function UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc)
     --local sBaseOrder = 'Clear'
     --if oUnit[reftiLastOrders] then
@@ -101,12 +103,15 @@ function UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc)
     end
 end
 
+-- @intent Clears oUnit's command queue via IssueClearCommands while unwinding all M28 tracking state (repair/guard/assist lists, ACU enhancement tracking, factory build plan, reclaim links, engineer tracking, unpause, expired micro flag honoring -1 manual sentinel, bomber damage reservation, and AirAA target).
 function IssueTrackedClearCommands(oUnit)
     --Update tracking for repairing units:
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         if oUnit[reftiLastOrders] then
             local tLastOrder = oUnit[reftiLastOrders][oUnit[refiOrderCount]]
-            if tLastOrder[subrefiOrderType] == refiOrderIssueRepair then
+            if not(tLastOrder) then
+                -- Nothing to inspect if order queue table is empty or count is out of range
+            elseif tLastOrder[subrefiOrderType] == refiOrderIssueRepair then
                 if M28UnitInfo.IsUnitValid(tLastOrder[subrefoOrderUnitTarget]) and M28Utilities.IsTableEmpty(tLastOrder[subrefoOrderUnitTarget][toUnitsOrderedToRepairThis]) == false then
                     local iRefToRemove
                     for iRepairer, oRepairer in tLastOrder[subrefoOrderUnitTarget][toUnitsOrderedToRepairThis] do
@@ -207,11 +212,19 @@ function IssueTrackedClearCommands(oUnit)
     end
 end
 
+-- @intent Policy P2-A3: reconciles oUnit's tracked reftiLastOrders/refiOrderCount against its live GetCommandQueue length and auto-expires timed refbSpecialMicroActive via micro_sentinel_guards.ShouldAutoExpireMicro (preserving -1 manual micro and clearing refiGameTimeToResetMicroActive on expiry).
 function UpdateRecordedOrders(oUnit)
     --Checks a unit's command queue and removes items if we have fewer items than we recorded
     --Also acts as a bcakup for special micro not resetting
     if bDontConsiderCombinedArmy or oUnit.M28Active then
-        if oUnit[M28UnitInfo.refbSpecialMicroActive] and (oUnit[M28UnitInfo.refiGameTimeToResetMicroActive] or 0) > 0 and GetGameTimeSeconds() > oUnit[M28UnitInfo.refiGameTimeToResetMicroActive] then oUnit[M28UnitInfo.refbSpecialMicroActive] = false end
+        if oUnit[M28UnitInfo.refbSpecialMicroActive] then
+            local iResetMicroTime = oUnit[M28UnitInfo.refiGameTimeToResetMicroActive]
+            local bMicroExpired = (M28MicroSentinelGuards and M28MicroSentinelGuards.ShouldAutoExpireMicro) and M28MicroSentinelGuards.ShouldAutoExpireMicro(iResetMicroTime, GetGameTimeSeconds())
+            if iResetMicroTime and iResetMicroTime >= 0 and (bMicroExpired or GetGameTimeSeconds() > iResetMicroTime) then
+                oUnit[M28UnitInfo.refiGameTimeToResetMicroActive] = nil
+                oUnit[M28UnitInfo.refbSpecialMicroActive] = false
+            end
+        end
         if not(oUnit[reftiLastOrders]) then
             oUnit[reftiLastOrders] = nil
             oUnit[refiOrderCount] = 0
@@ -273,6 +286,7 @@ end
 --Category of units that benefit from attack-move (initialized on first use)
 local tCategoryAttackMoveUnits = false --MML, Sniper Bots, T3 Mobile Artillery
 
+-- @intent Returns true iff oUnit belongs to long-range standoff categories (MML, sniper bot, T3 mobile artillery, or experimental indirect fire) that benefit from attack-move orders.
 function ShouldUseAttackMove(oUnit)
     --Returns true if this unit type benefits from attack-move orders
     if not(tCategoryAttackMoveUnits) then
@@ -285,6 +299,7 @@ local iDiagonalSpreadRotation = 0.70710678118655
 local tiSpreadRotationCos = {1, -1, 0, 0, iDiagonalSpreadRotation, iDiagonalSpreadRotation, -iDiagonalSpreadRotation, -iDiagonalSpreadRotation}
 local tiSpreadRotationSin = {0, 0, 1, -1, iDiagonalSpreadRotation, -iDiagonalSpreadRotation, iDiagonalSpreadRotation, -iDiagonalSpreadRotation}
 
+-- @intent Returns true iff world point (iPositionX, iPositionZ) lies strictly outside every circular avoidance area (x, z, radiusSq) in tSpreadAvoidanceAreaTables.
 local function IsSpreadPositionOutsideAvoidanceAreas(iPositionX, iPositionZ, tSpreadAvoidanceAreaTables)
     for _, tAvoidanceAreas in tSpreadAvoidanceAreaTables or {} do
         for _, tAvoidanceArea in tAvoidanceAreas do
@@ -296,6 +311,7 @@ local function IsSpreadPositionOutsideAvoidanceAreas(iPositionX, iPositionZ, tSp
     return true
 end
 
+-- @intent Computes a deterministic EntityId-hashed spiral spread offset around tTargetPosition within iSpreadRadius (default 12), rotating across 8 directions and 2 ring scales to stay outside avoidance areas and on oUnit's reachable terrain label.
 function GetSpreadPositionForUnit(oUnit, tTargetPosition, iSpreadRadius, tSpreadAvoidanceAreaTables)
     --Returns a position spread around tTargetPosition to prevent unit clumping
     --Uses unit's entity ID to generate a consistent unique offset per unit
@@ -356,6 +372,7 @@ function GetSpreadPositionForUnit(oUnit, tTargetPosition, iSpreadRadius, tSpread
     return {tPosition[1], tPosition[2], tPosition[3]}
 end
 
+-- @intent Dispatches a spread move order to tOrderPosition using IssueTrackedAttackMove for standoff units (unless bIsRetreat is true) and IssueTrackedMove for all other units or retreats.
 function IssueSmartMove(oUnit, tOrderPosition, iDistanceToReissueOrder, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder, bIsRetreat, tSpreadAvoidanceAreaTables, iSpreadRadius)
     --Uses attack-move for MML/Sniper/T3Arti, regular move for others
     --Spreads positions using unit ID for consistent unique offsets per unit
@@ -369,6 +386,7 @@ function IssueSmartMove(oUnit, tOrderPosition, iDistanceToReissueOrder, bAddToEx
     end
 end
 
+-- @intent Issues or updates a tracked Move order to tOrderPosition (using navigator SetGoal fast-path when already moving with <=1 order, suppressing duplicates within iDistanceToReissueOrder, and recording reftMoveDestinationIgnoredDueToMicro when blocked by active micro).
 function IssueTrackedMove(oUnit, tOrderPosition, iDistanceToReissueOrder, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         UpdateRecordedOrders(oUnit)
@@ -421,10 +439,11 @@ function IssueTrackedMove(oUnit, tOrderPosition, iDistanceToReissueOrder, bAddTo
                 oUnit[reftMoveDestinationIgnoredDueToMicro] = tOrderPosition
             end
         end
-        if M28Config.M28ShowUnitNames and oUnit[reftiLastOrders][1] and (not(oUnit[M28UnitInfo.refbSpecialMicroActive]) or bOverrideMicroOrder) then UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc) end
+        if M28Config.M28ShowUnitNames and oUnit[reftiLastOrders] and oUnit[reftiLastOrders][1] and (not(oUnit[M28UnitInfo.refbSpecialMicroActive]) or bOverrideMicroOrder) then UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc) end
     end
 end
 
+-- @intent Issues or updates a tracked AggressiveMove order to tOrderPosition (using navigator SetGoal fast-path when possible, respecting refbSpecialMicroActive and iDistanceToReissueOrder deduplication).
 function IssueTrackedAggressiveMove(oUnit, tOrderPosition, iDistanceToReissueOrder, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         UpdateRecordedOrders(oUnit)
@@ -468,6 +487,7 @@ function IssueTrackedAggressiveMove(oUnit, tOrderPosition, iDistanceToReissueOrd
     end
 end
 
+-- @intent Queues a cyclic Move (non-combat) or AggressiveMove (combat) waypoint loop along tPath starting from the nearest waypoint, advancing past stuck waypoints when bCheckIfStuck detects refiPatrolStuckCount >= 10.
 function PatrolPath(oUnit, tPath, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder, bCheckIfStuck)
     --If the unit's last movement point isnt the first point in the path, then will reissue orders, with the path start point based on the estimated last path that it got to
     --bCheckIfStuck - put in due to issues where megalith would get stuck with valid orders for the AI; this will check if unit hasnt moved a while, and if so will reset its orders
@@ -498,7 +518,7 @@ function PatrolPath(oUnit, tPath, bAddToExistingQueue, sOptionalOrderDesc, bOver
                     elseif iDistToCurTarget < 9 then
                         oUnit[M28UnitInfo.refiPatrolStuckCount] = (oUnit[M28UnitInfo.refiPatrolStuckCount] or 0) + 0.75
                     else
-                        oUnit[M28UnitInfo.refiPatrolStuckCount] = (oUnit[M28UnitInfo.refiPatrolStuckCount] or 0) + 5
+                        oUnit[M28UnitInfo.refiPatrolStuckCount] = (oUnit[M28UnitInfo.refiPatrolStuckCount] or 0) + 0.5
                     end
                     if (oUnit[M28UnitInfo.refiPatrolStuckCount] or 0) >= 10 then
                         bUnitIsStuck = true
@@ -566,6 +586,7 @@ function PatrolPath(oUnit, tPath, bAddToExistingQueue, sOptionalOrderDesc, bOver
     end
 end
 
+-- @intent Issues a tracked AggressiveMove order to tOrderPosition while preserving active artillery engagements via M28Land.ShouldPreserveArtilleryEngagement and deduplicating within iDistanceToReissueOrder.
 function IssueTrackedAttackMove(oUnit, tOrderPosition, iDistanceToReissueOrder, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         if not(bOverrideMicroOrder or bAddToExistingQueue) and M28Land.ShouldPreserveArtilleryEngagement(oUnit) then return end
@@ -590,6 +611,7 @@ function IssueTrackedAttackMove(oUnit, tOrderPosition, iDistanceToReissueOrder, 
     end
 end
 
+-- @intent Issues a tracked Attack order on oOrderTarget after applying M28Land.ShouldPreserveArtilleryEngagement and GetCoordinatedGroundAttackTarget focus-fire coordination, reserving assigned damage via M28UnitInfo.ReserveTargetDamage.
 function IssueTrackedAttack(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         if not(bOverrideMicroOrder or bAddToExistingQueue) and M28Land.ShouldPreserveArtilleryEngagement(oUnit) then return end
@@ -624,6 +646,7 @@ function IssueTrackedAttack(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalO
     end
 end
 
+-- @intent Policy P2-A4: issues a tracked Overcharge order on oOrderTarget exactly once when not already the active Overcharge target (without re-queuing duplicates) while respecting refbSpecialMicroActive.
 function IssueTrackedOvercharge(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)--, bForcedReissue)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         UpdateRecordedOrders(oUnit)
@@ -637,31 +660,17 @@ function IssueTrackedOvercharge(oUnit, oOrderTarget, bAddToExistingQueue, sOptio
         end
         --if (bForcedReissue and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))) or not(tLastOrder[subrefiOrderType] == refiOrderOvercharge and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
         if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderOvercharge and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
-            --QUIET - issue where OC doesnt fire because ACU firing at a dif unit
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
             oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
-            --Tried adding in bForcedReissue logic to combat QUIET bug where overcharge order doesnt complete, but gave up as doing oWeapon:GetCurrentTarget() failed to return anything when the ACU was moving towards the OC target while firing its gun at other units
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderOvercharge, [subrefoOrderUnitTarget] = oOrderTarget})
             IssueOverCharge({oUnit}, oOrderTarget)
-            --if oUnit[M28UnitInfo.refiFailedOCCount] then oUnit[M28UnitInfo.refiFailedOCCount] = 0 end
-        else --OC - add to queue if we think we are already overcharging, as in some cases we dont
-            --[[if M28Utilities.bQuietModActive and tLastOrder[subrefiOrderType] == refiOrderOvercharge and oOrderTarget == tLastOrder[subrefoOrderUnitTarget] and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), oOrderTarget:GetPosition())  < oUnit[M28UnitInfo.refiDFRange] - 1 and GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiLastWeaponEvent] or 0) < 1 and GetGameTimeSeconds() - (oUnit[M28UnitInfo.refiTimeOfLastOverchargeShot] or 0) >= 7 then
-                oUnit[M28UnitInfo.refiFailedOCCount] = (oUnit[M28UnitInfo.refiFailedOCCount] or 0) + 1
-                M28Utilities.DelayChangeVariable(oUnit, M28UnitInfo.refiFailedOCCount, -1, 5, nil, nil, 0, nil, true)--]]
-            --elseif....
-            if (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
-                if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-                oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
-                table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderOvercharge, [subrefoOrderUnitTarget] = oOrderTarget})
-                --LOG('TEMPCODE Issuing override OC for oUnit with owner '..oUnit:GetAIBrain().Nickname)
-                IssueOverCharge({oUnit}, oOrderTarget)
-            end
         end
         if M28Config.M28ShowUnitNames then UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc) end
     end
 end
 
+-- @intent Queues a Move to tMoveTarget followed by IssueBuildMobile for sOrderBlueprint at tBuildLocation, registering the queued building with M28Engineer.TrackQueuedBuilding and applying temporary micro backoff if refiMoveAndBuildStuckCount >= 5.
 function IssueTrackedMoveAndBuild(oUnit, tBuildLocation, sOrderBlueprint, tMoveTarget, iDistanceToReorderMoveTarget, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         if bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]) then
@@ -713,6 +722,7 @@ function IssueTrackedMoveAndBuild(oUnit, tBuildLocation, sOrderBlueprint, tMoveT
     end
 end
 
+-- @intent Issues a tracked IssueBuildMobile order for sOrderBlueprint at tOrderPosition (deduplicated within 0.5u) and immediately registers the site via M28Engineer.TrackQueuedBuilding.
 function IssueTrackedBuild(oUnit, tOrderPosition, sOrderBlueprint, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         if bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]) then
@@ -745,6 +755,7 @@ function IssueTrackedBuild(oUnit, tOrderPosition, sOrderBlueprint, bAddToExistin
     end
 end
 
+-- @intent Validates sOrderBlueprint via M28Factory.CanIssueFactoryBlueprintToQueue, issues a tracked IssueBuildFactory order (skipping exact non-appended duplicates), updates factory tracker and diagnostics, and returns true iff accepted.
 function IssueTrackedFactoryBuild(oUnit, sOrderBlueprint, bAddToExistingQueue, sOptionalOrderDesc)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         local M28Factory = import('/mods/M28AI/lua/AI/M28Factory.lua')
@@ -789,6 +800,7 @@ function IssueTrackedFactoryBuild(oUnit, sOrderBlueprint, bAddToExistingQueue, s
 end
 
 
+-- @intent Issues a tracked IssueReclaim order on live non-destroyed oOrderTarget (reissuing if engineer is idle within build range or forced) and maintains bidirectional reftUnitsReclaimingUs / reftUnitsWeAreReclaiming links.
 function IssueTrackedReclaim(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder, bForceReissueOfOrderSubjectToMicro)
     if IsDestroyed(oOrderTarget) then
         M28Utilities.ErrorHandler('Tried giving reclaim order to a destroyed target', true)
@@ -824,6 +836,7 @@ function IssueTrackedReclaim(oUnit, oOrderTarget, bAddToExistingQueue, sOptional
     end
 end
 
+-- @intent Issues or updates a tracked ground-attack IssueAttack order at tOrderPosition (with optional linked unit target and navigator SetGoal fast-path), respecting iDistanceToReissueOrder and refbSpecialMicroActive.
 function IssueTrackedGroundAttack(oUnit, tOrderPosition, iDistanceToReissueOrder, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder, oOptionalLinkedUnitTarget)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         --if oUnit.UnitId == 'uaa0103' then M28Utilities.ErrorHandler('Tracked attack ground audit trail targeting unit '..(oOptionalLinkedUnitTarget.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oOptionalLinkedUnitTarget) or 'nil')..'; tOrderPosition X'..tOrderPosition[1]..'Z'..tOrderPosition[3], true, true) end
@@ -857,7 +870,6 @@ function IssueTrackedGroundAttack(oUnit, tOrderPosition, iDistanceToReissueOrder
                 end
             end
 
-            if not(bAddToExistingQueue) and not(bChangedViaNavigator) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
             oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
             table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueGroundAttack, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}, [subrefoOrderUnitTarget] = oOptionalLinkedUnitTarget})
@@ -870,6 +882,7 @@ function IssueTrackedGroundAttack(oUnit, tOrderPosition, iDistanceToReissueOrder
     end
 end
 
+-- @intent Issues a tracked IssueGuard order for oUnit to assist oOrderTarget (deduplicated per target and micro-guarded) and appends oUnit to oOrderTarget's reftoUnitsAssistingThis list.
 function IssueTrackedGuard(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         UpdateRecordedOrders(oUnit)
@@ -895,6 +908,7 @@ function IssueTrackedGuard(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalOr
     end
 end
 
+-- @intent Issues a tracked IssueRepair order on oOrderTarget while honoring refbSpecialMicroActive on both new-order and stalled-in-range-reissue branches, tracking repairers on incomplete structures.
 function IssueTrackedRepair(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         UpdateRecordedOrders(oUnit)
@@ -907,15 +921,16 @@ function IssueTrackedRepair(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalO
             end
         end
         local bIssueOrder = false
-        if (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) and not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueRepair and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) then
-            bIssueOrder = true
-        elseif oOrderTarget:GetFractionComplete() < 1 and not(oUnit:IsUnitState('Repairing')) and not(oUnit:IsUnitState('Building')) then
-            local iDistToTarget = M28Utilities.GetDistanceBetweenPositions(oOrderTarget:GetPosition(), oUnit:GetPosition())
-            local oTargetBP = oOrderTarget:GetBlueprint()
-            if iDistToTarget <= (oUnit:GetBlueprint().Economy.MaxBuildDistance or 0) + math.min((oTargetBP.Physics.SkirtSizeX or 0), (oTargetBP.Physics.SkirtSizeZ or 0)) then
+        if (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive])) then
+            if not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueRepair and oOrderTarget == tLastOrder[subrefoOrderUnitTarget]) then
                 bIssueOrder = true
+            elseif oOrderTarget:GetFractionComplete() < 1 and not(oUnit:IsUnitState('Repairing')) and not(oUnit:IsUnitState('Building')) then
+                local iDistToTarget = M28Utilities.GetDistanceBetweenPositions(oOrderTarget:GetPosition(), oUnit:GetPosition())
+                local oTargetBP = oOrderTarget:GetBlueprint()
+                if iDistToTarget <= (oUnit:GetBlueprint().Economy.MaxBuildDistance or 0) + math.min((oTargetBP.Physics.SkirtSizeX or 0), (oTargetBP.Physics.SkirtSizeZ or 0)) then
+                    bIssueOrder = true
+                end
             end
-
         end
         if bIssueOrder then
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
@@ -936,6 +951,7 @@ function IssueTrackedRepair(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalO
     end
 end
 
+-- @intent Issues a tracked IssueUpgrade order for sUpgradeRef on oUnit (deduplicated by blueprint) and sets oUnit[M28UnitInfo.refbIssuedUpgrade] = true.
 function IssueTrackedUpgrade(oUnit, sUpgradeRef, bAddToExistingQueue, sOptionalOrderDesc)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         local sFunctionRef = 'IssueTrackedUpgrade'
@@ -965,6 +981,7 @@ function IssueTrackedUpgrade(oUnit, sUpgradeRef, bAddToExistingQueue, sOptionalO
     end
 end
 
+-- @intent Waits 2 ticks after a post-removal enhancement order and re-registers upgrade tracking in M28Team if oUnit is still valid and Upgrading.
 function DelayedUpgradeTracking(oUnit, sUpgradeRef)
     WaitTicks(2)
     if M28UnitInfo.IsUnitValid(oUnit) and oUnit:IsUnitState('Upgrading') then
@@ -972,6 +989,7 @@ function DelayedUpgradeTracking(oUnit, sUpgradeRef)
     end
 end
 
+-- @intent Issues an EnhanceTask script order for sUpgradeRef on oUnit, automatically substituting any required slot-removal enhancement first, updating M28Team upgrade tracking, and detaching campaign platoon handles.
 function IssueTrackedEnhancement(oUnit, sUpgradeRef, bAddToExistingQueue, sOptionalOrderDesc)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         local sFunctionRef = 'IssueTrackedEnhancement'
@@ -1098,6 +1116,7 @@ function IssueTrackedEnhancement(oUnit, sUpgradeRef, bAddToExistingQueue, sOptio
 end
 
 
+-- @intent Clears commands and self-destructs oUnit via oUnit:Kill() unless oUnit is protected by a campaign trigger on a campaign map.
 function IssueTrackedKillUnit(oUnit)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         if (not(oUnit[M28UnitInfo.refbCampaignTriggerAdded]) or not(M28Map.bIsCampaignMap)) then
@@ -1116,6 +1135,7 @@ function IssueTrackedKillUnit(oUnit)
 end
 
 
+-- @intent Clears commands on all units currently recorded in oUnitBeingRepaired[toUnitsOrderedToRepairThis] whose last order still targets oUnitBeingRepaired, then resets the tracking table.
 function ClearAnyRepairingUnits(oUnitBeingRepaired)
     if bDontConsiderCombinedArmy or oUnitBeingRepaired.M28Active then
         --LOG('Is table of units ordered to repair oUnitBeingRepaired='..oUnitBeingRepaired.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnitBeingRepaired)..' empty='..tostring(M28Utilities.IsTableEmpty(oUnitBeingRepaired[toUnitsOrderedToRepairThis])))
@@ -1128,7 +1148,7 @@ function ClearAnyRepairingUnits(oUnitBeingRepaired)
                         --LOG('Considering if oUnit='..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..' is still repairing; Last orders='..reprs(oUnit[reftiLastOrders]))
                         if oUnit[reftiLastOrders] then
                             local tLastOrder = oUnit[reftiLastOrders][oUnit[refiOrderCount]]
-                            if tLastOrder[subrefiOrderType] == refiOrderIssueRepair and oUnitBeingRepaired == tLastOrder[subrefoOrderUnitTarget] then
+                            if tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueRepair and oUnitBeingRepaired == tLastOrder[subrefoOrderUnitTarget] then
                                 oUnit[reftiLastOrders] = nil --Clear here so we avoid the logic for lcearing in trackedclearcommands
                                 IssueTrackedClearCommands(oUnit)
                             end
@@ -1142,6 +1162,7 @@ function ClearAnyRepairingUnits(oUnitBeingRepaired)
     end
 end
 
+-- @intent Sends air unit oUnit to refuel at air staging oOrderTarget via IssueTransportLoad (prepending a Move order if >= 125u away), respecting deduplication and refbSpecialMicroActive.
 function IssueTrackedRefuel(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         UpdateRecordedOrders(oUnit)
@@ -1174,6 +1195,7 @@ function IssueTrackedRefuel(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalO
     end
 end
 
+-- @intent Orders an air staging pad or carrier to unload stored units at a freshly copied +-5u offset position (throttled to every 10s) and clears cargo commands so released units accept fresh orders.
 function ReleaseStoredUnits(oUnit, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active or UnitHasM28ActiveCargo(oUnit) then
         --Use for air staging units
@@ -1218,6 +1240,7 @@ function ReleaseStoredUnits(oUnit, bAddToExistingQueue, sOptionalOrderDesc, bOve
     end
 end
 
+-- @intent Returns true iff oUnit carries at least one cargo unit with oCargo.M28Active truthy (used by combined-armies air staging release).
 function UnitHasM28ActiveCargo(oUnit)
     --Intended for air staging buildings so they release M28 units (although will also apply to other units such as transports)
     if oUnit.GetCargo then
@@ -1232,6 +1255,7 @@ function UnitHasM28ActiveCargo(oUnit)
     end
 end
 
+-- @intent Issues a tracked IssueTransportUnload order at tOrderPosition and records per-zone drop counters, last drop timestamps, and 600s decay decrement for M28 transports.
 function IssueTrackedTransportUnload(oUnit, tOrderPosition, iDistanceToReissueOrder, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         UpdateRecordedOrders(oUnit)
@@ -1262,15 +1286,17 @@ function IssueTrackedTransportUnload(oUnit, tOrderPosition, iDistanceToReissueOr
                     local iAirSubteam = oUnit:GetAIBrain().M28AirSubteam
                     if iPlateauOrZero == 0 then
                         --Water zone
-                        tLZOrWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iLandOrWaterZone]][M28Map.subrefPondWaterZones][iLandOrWaterZone], M28Map.tPondDetails[M28Map.tiPondByWaterZone[iLandOrWaterZone]][M28Map.subrefPondWaterZones][iLandOrWaterZone]
+                        tLZOrWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[iLandOrWaterZone]][M28Map.subrefPondWaterZones][iLandOrWaterZone]
                         tLZOrWZTeamData = tLZOrWZData[M28Map.subrefWZTeamData][iTeam]
                     else
-                        tLZOrWZData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone], M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone]
+                        tLZOrWZData = M28Map.tAllPlateaus[iPlateauOrZero][M28Map.subrefPlateauLandZones][iLandOrWaterZone]
                         tLZOrWZTeamData = tLZOrWZData[M28Map.subrefLZTeamData][iTeam]
                     end
                     tLZOrWZTeamData[M28Map.refiTransportRecentUnloadCount] = (tLZOrWZTeamData[M28Map.refiTransportRecentUnloadCount] or 0) + 1
+                    if not(M28Team.tTeamData[iTeam][M28Team.reftiLastTransportDropByPlateauAndZone]) then
+                        M28Team.tTeamData[iTeam][M28Team.reftiLastTransportDropByPlateauAndZone] = {}
+                    end
                     if not(M28Team.tTeamData[iTeam][M28Team.reftiLastTransportDropByPlateauAndZone][iPlateauOrZero]) then
-                        if not(M28Team.tTeamData[iTeam][M28Team.reftiLastTransportDropByPlateauAndZone]) then M28Team.tTeamData[iTeam][M28Team.reftiLastTransportDropByPlateauAndZone] = {} end
                         M28Team.tTeamData[iTeam][M28Team.reftiLastTransportDropByPlateauAndZone][iPlateauOrZero] = {}
                     end
                     M28Team.tTeamData[iTeam][M28Team.reftiLastTransportDropByPlateauAndZone][iPlateauOrZero][iLandOrWaterZone] = GetGameTimeSeconds()
@@ -1279,10 +1305,11 @@ function IssueTrackedTransportUnload(oUnit, tOrderPosition, iDistanceToReissueOr
                 end
             end
         end
-        if M28Config.M28ShowUnitNames and oUnit[reftiLastOrders][1] and (not(oUnit[M28UnitInfo.refbSpecialMicroActive]) or bOverrideMicroOrder) then UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc) end
+        if M28Config.M28ShowUnitNames and oUnit[reftiLastOrders] and oUnit[reftiLastOrders][1] and (not(oUnit[M28UnitInfo.refbSpecialMicroActive]) or bOverrideMicroOrder) then UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc) end
     end
 end
 
+-- @intent Policy P2-A1: 10s anti-stuck transport load monitor that warps a stalled passenger onto a freshly copied SurfaceHeight position under the landed transport (if terrain/layer compatible) and retries IssueTrackedTransportLoad.
 function DelayedTransportReloadCheck(oUnit, oOrderTarget)
     --Intended as a backup for cases where the engineer is given a load order but the transport doesnt load it
     --Ended up abandoning this as it didnt solve the issue and causes other issues
@@ -1295,6 +1322,7 @@ function DelayedTransportReloadCheck(oUnit, oOrderTarget)
 
 
         WaitSeconds(5)
+        -- @intent Returns true iff passenger oUnit and transport oOrderTarget remain valid, unattached, assigned to load together, >= 4u apart, and oUnit moved <= 1u since tLastUnitPosition.
         local function AreUnitsStillValidAndNotClose(tLastUnitPosition)
             if M28UnitInfo.IsUnitValid(oUnit) and M28UnitInfo.IsUnitValid(oOrderTarget) and not(oUnit:IsUnitState('Attached')) and oUnit[M28Engineer.refiAssignedAction] == M28Engineer.refActionLoadOntoTransport and oOrderTarget[M28Air.refoTransportUnitTryingToLoad] == oUnit and M28Utilities.GetRoughDistanceBetweenPositions(oUnit:GetPosition(), oOrderTarget:GetPosition()) >= 4 and M28Utilities.GetRoughDistanceBetweenPositions(oUnit:GetPosition(), tLastUnitPosition) <= 1 then
                 return true
@@ -1317,10 +1345,10 @@ function DelayedTransportReloadCheck(oUnit, oOrderTarget)
         end
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': bSuspectedFailedLoad='..tostring(bSuspectedFailedLoad or false)) end
         if bSuspectedFailedLoad and M28UnitInfo.IsUnitValid(oOrderTarget) then
-            --Warp to the transport then retry
-            local tWarpLocation = oOrderTarget:GetPosition()
-            if GetTerrainHeight(tWarpLocation[1], tWarpLocation[3]) >= M28Map.iMapWaterHeight or EntityCategoryContains(categories.HOVER + M28UnitInfo.refCategoryAmphibious, oUnit.UnitId) then
-                tWarpLocation[2] = GetSurfaceHeight(tWarpLocation[1], tWarpLocation[3])
+            --Warp to the transport then retry (copy position so cached position is not mutated in-place)
+            local tRawTargetPos = oOrderTarget:GetPosition()
+            if GetTerrainHeight(tRawTargetPos[1], tRawTargetPos[3]) >= M28Map.iMapWaterHeight or EntityCategoryContains(categories.HOVER + M28UnitInfo.refCategoryAmphibious, oUnit.UnitId) then
+                local tWarpLocation = {tRawTargetPos[1], GetSurfaceHeight(tRawTargetPos[1], tRawTargetPos[3]), tRawTargetPos[3]}
                 Warp(oUnit, tWarpLocation, oUnit:GetOrientation())
                 IssueTrackedTransportLoad(oUnit, oOrderTarget, false, 'BackupTL', true, true)
             end
@@ -1329,6 +1357,7 @@ function DelayedTransportReloadCheck(oUnit, oOrderTarget)
     end
 end
 
+-- @intent Coordinates loading passenger oUnit onto transport oOrderTarget (staging closer when far or another passenger is loading, clearing transport queue, issuing IssueTransportLoad, and optionally forking DelayedTransportReloadCheck).
 function IssueTrackedTransportLoad(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder, bDontTryBackup)
     --oOrderTarget is the transport
     if bDontConsiderCombinedArmy or oUnit.M28Active then
@@ -1433,6 +1462,7 @@ function IssueTrackedTransportLoad(oUnit, oOrderTarget, bAddToExistingQueue, sOp
     end
 end
 
+-- @intent Issues a tracked IssueTactical missile launch at tOrderPosition (respecting Busy/micro/distance deduplication), records reftActiveNukeTarget, and schedules a follow-up missile check in 11s when >= 2 TML missiles are loaded.
 function IssueTrackedTMLMissileLaunch(oUnit, tOrderPosition, iDistanceToReissueOrder, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         UpdateRecordedOrders(oUnit)
@@ -1448,7 +1478,8 @@ function IssueTrackedTMLMissileLaunch(oUnit, tOrderPosition, iDistanceToReissueO
 
         local M28Building = import('/mods/M28AI/lua/AI/M28Building.lua')
 
-        if not(oUnit:IsUnitState('Busy')) or (not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueTMLMissile and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))) then
+        if (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))
+                and (not(oUnit:IsUnitState('Busy')) or not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueTMLMissile and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder)) then
             --LOG('About to issue TML launch for unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Unit state='..M28UnitInfo.GetUnitState(oUnit)..'; Time='..GetGameTimeSeconds())
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
             if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
@@ -1470,6 +1501,7 @@ function IssueTrackedTMLMissileLaunch(oUnit, tOrderPosition, iDistanceToReissueO
     end
 end
 
+-- @intent Policy P2-A2: issues a tracked IssueNuke launch strictly inside the refbSpecialMicroActive and Busy/dedup guard, updates missile timing/unpause/reftActiveNukeTarget, and records the target in M28Building.RecordNukeTarget.
 function IssueTrackedNukeMissileLaunch(oUnit, tOrderPosition, iDistanceToReissueOrder, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         UpdateRecordedOrders(oUnit)
@@ -1485,33 +1517,28 @@ function IssueTrackedNukeMissileLaunch(oUnit, tOrderPosition, iDistanceToReissue
 
         local M28Building = import('/mods/M28AI/lua/AI/M28Building.lua')
         --LOG('Dealing with unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Unit state='..M28UnitInfo.GetUnitState(oUnit)..'; Last order='..reprs(tLastOrder)..'; oUnit[M28UnitInfo.refbSpecialMicroActive]='..tostring(oUnit[M28UnitInfo.refbSpecialMicroActive])..'; Dist to last order position='..M28Utilities.GetDistanceBetweenPositions(tOrderPosition, (tLastOrder[subreftOrderPosition] or {0,0,0})))
-        if not(oUnit:IsUnitState('Busy')) or (not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueNukeMissile and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder) and (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))) then
-            --LOG('About to issue nuke launch for unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)..'; Unit state='..M28UnitInfo.GetUnitState(oUnit)..'; bAddToExistingQueue='..tostring(bAddToExistingQueue)..'; Time='..GetGameTimeSeconds())
+        if (bOverrideMicroOrder or not(oUnit[M28UnitInfo.refbSpecialMicroActive]))
+                and (not(oUnit:IsUnitState('Busy')) or not(tLastOrder and tLastOrder[subrefiOrderType] == refiOrderIssueNukeMissile and iDistanceToReissueOrder and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) < iDistanceToReissueOrder)) then
             if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
-        end
-        --Apply below in all cases to ensure we actually launch a missile (it ought to just result in orders being queued if we already had such an order)
-        if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
-        oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
-        table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueNukeMissile, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}})
+            if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
+            oUnit[refiOrderCount] = (oUnit[refiOrderCount] or 0) + 1
+            table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueNukeMissile, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}})
 
-        IssueNuke({oUnit}, tOrderPosition)
-        oUnit[M28Building.refiTimeLastFiredMissile] = GetGameTimeSeconds()
-        --LOG('Forked consideration of launching missile Delay2')
-        ForkThread(M28Building.DelayedConsiderLaunchingMissile, oUnit, 10, true, true)
+            IssueNuke({oUnit}, tOrderPosition)
+            oUnit[M28Building.refiTimeLastFiredMissile] = GetGameTimeSeconds()
+            ForkThread(M28Building.DelayedConsiderLaunchingMissile, oUnit, 10, true, true)
 
-        oUnit[M28Building.reftActiveNukeTarget] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}
-        --Unpause incase we paused previously
-        if oUnit[M28Building.refbPausedAsNoTargets] then
-            oUnit[M28Building.refbPausedAsNoTargets] = false
-            if M28UnitInfo.GetMissileCount(oUnit) <= 1 then
-                --oUnit:SetAutoMode(true)
-                M28UnitInfo.SetUnitMissileAutoBuildStatus(oUnit, true)
+            oUnit[M28Building.reftActiveNukeTarget] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}
+            if oUnit[M28Building.refbPausedAsNoTargets] then
+                oUnit[M28Building.refbPausedAsNoTargets] = false
+                if M28UnitInfo.GetMissileCount(oUnit) <= 1 then
+                    M28UnitInfo.SetUnitMissileAutoBuildStatus(oUnit, true)
+                end
+                M28UnitInfo.PauseOrUnpauseUnitWithoutTracking(oUnit, false)
             end
-            --oUnit:SetPaused(false)
-            M28UnitInfo.PauseOrUnpauseUnitWithoutTracking(oUnit, false)
+            local iTeam = oUnit:GetAIBrain().M28Team
+            import('/mods/M28AI/lua/AI/M28Building.lua').RecordNukeTarget(iTeam, tOrderPosition)
         end
-        local iTeam = oUnit:GetAIBrain().M28Team
-        import('/mods/M28AI/lua/AI/M28Building.lua').RecordNukeTarget(iTeam, tOrderPosition)
         --if not(M28Team.tTeamData[iTeam][M28Team.subrefNukeLaunchLocations]) then M28Team.tTeamData[iTeam][M28Team.subrefNukeLaunchLocations] = {} end
         --M28Team.tTeamData[iTeam][M28Team.subrefNukeLaunchLocations][math.floor(GetGameTimeSeconds())] = tOrderPosition
 
@@ -1519,6 +1546,7 @@ function IssueTrackedNukeMissileLaunch(oUnit, tOrderPosition, iDistanceToReissue
     end
 end
 
+-- @intent Issues a tracked IssueCapture order on oOrderTarget (deduplicated per target and micro-guarded).
 function IssueTrackedCapture(oUnit, oOrderTarget, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         UpdateRecordedOrders(oUnit)
@@ -1544,6 +1572,7 @@ function IssueTrackedCapture(oUnit, oOrderTarget, bAddToExistingQueue, sOptional
     end
 end
 
+-- @intent Issues a tracked IssueTeleport order to tOrderPosition, records reftLastLocationWhenGaveTeleportOrder, and applies a 10s temporary micro lock to protect teleport windup from cancellation.
 function IssueTrackedTeleport(oUnit, tOrderPosition, iDistanceToReissueOrder, bAddToExistingQueue, sOptionalOrderDesc, bOverrideMicroOrder)
     if bDontConsiderCombinedArmy or oUnit.M28Active then
         local sFunctionRef = 'IssueTrackedTeleport'
@@ -1572,6 +1601,6 @@ function IssueTrackedTeleport(oUnit, tOrderPosition, iDistanceToReissueOrder, bA
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Have given teleport order to unit '..oUnit.UnitId..M28UnitInfo.GetUnitLifetimeCount(oUnit)) end
 
         end
-        if M28Config.M28ShowUnitNames and oUnit[reftiLastOrders][1] and (not(oUnit[M28UnitInfo.refbSpecialMicroActive]) or bOverrideMicroOrder) then UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc) end
+        if M28Config.M28ShowUnitNames and oUnit[reftiLastOrders] and oUnit[reftiLastOrders][1] and (not(oUnit[M28UnitInfo.refbSpecialMicroActive]) or bOverrideMicroOrder) then UpdateUnitNameForOrder(oUnit, sOptionalOrderDesc) end
     end
 end
