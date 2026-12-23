@@ -101,7 +101,8 @@
         "SCFA-STL-09":  { "rho": 0.0,    "unit": "ratio", "note": "completed full 600s scenario" },
         "SCFA-STL-10":  { "rho": 0.45,   "unit": "ratio", "note": "mass overflow factory continuity (observed +0.51)" },
         "SCFA-STL-11":  { "rho": 1500.0, "unit": "count", "note": "projectile hook chain liveness (observed +1534)" },
-        "SCFA-STL-12":  { "rho": 0.70,   "unit": "ratio", "note": "spatial unit non-stagnation (observed +0.77)" }
+        "SCFA-STL-12":  { "rho": 0.70,   "unit": "ratio", "note": "spatial unit non-stagnation (observed +0.77)" },
+        "SCFA-STL-13":  { "rho": 0.0,    "unit": "ratio", "note": "enemy pathability init liveness (4/4 M28 brains land & amphib initialized)" }
       }
     }
   }

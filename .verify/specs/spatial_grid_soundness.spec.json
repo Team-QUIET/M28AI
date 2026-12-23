@@ -2,7 +2,7 @@
   "schema_version": "rattle-spec-v1",
   "name": "spatial_grid_soundness",
   "title": "M28AI 64-Unit Spatial Grid & Segment Buildability Soundness Contract",
-  "module": "M28AI/lua/AI/M28Navy.lua, M28Land.lua, M28Air.lua, M28Engineer.lua",
+  "module": "M28AI/lua/AI/M28Navy.lua, M28Land.lua, M28Air.lua, M28Engineer.lua, M28Map.lua",
   "owner": "m28ai_spatial",
   "constants": {
     "grid_cell_size": 64,
@@ -12,7 +12,8 @@
     "air_mobile_aa_age_cap": 20,
     "max_building_size": 24,
     "default_segment_size": 5,
-    "require_aabb_conservative_superset": 1
+    "require_aabb_conservative_superset": 1,
+    "require_initial_pathability_refresh": 1
   },
   "inputs": [
     {"name": "enemyX", "type": "int", "desc": "Enemy X world coordinate"},
@@ -32,13 +33,15 @@
     "dx^2 + dz^2 <= r^2 implies enemy is inside cell AABB and global AABB",
     "segment-to-enemy Euclidean distance <= baseRange + margin implies expanded segment AABB overlaps cell AABB",
     "CheckIfSegmentsStillBuildable search radius ceil((r + s/2) / segSize) covers every affected segment with d * segSize <= r + s/2",
-    "fixed segment search radius <= unparenthesized legacy formula for all segSize >= 1"
+    "fixed segment search radius <= unparenthesized legacy formula for all segSize >= 1",
+    "UpdateNewPrimaryBaseLocation refreshes SetWhetherCanPathToEnemy whenever prevPos is nil/empty, curCanPath is nil, or enemy base coordinates changed"
   ],
   "invariants": [
     {"id": "SP1_CELL_SIZE_64", "expr": "grid_cell_size == 64"},
     {"id": "SP2_CONSERVATIVE_AABB", "expr": "dx*dx + dz*dz <= r*r => |dx| <= r && |dz| <= r"},
     {"id": "SP3_SEGMENT_SUPERSET", "expr": "dist_to_seg <= baseRange + margin => overlap(expand(segBox, margin), cellBox)"},
-    {"id": "SP4_BUILD_SEG_COVERAGE", "expr": "2 * d * segSize <= 2 * r + max_building_size => d <= ceil((2*r + max_building_size) / (2*segSize))"}
+    {"id": "SP4_BUILD_SEG_COVERAGE", "expr": "2 * d * segSize <= 2 * r + max_building_size => d <= ceil((2*r + max_building_size) / (2*segSize))"},
+    {"id": "SP5_INITIAL_PATHABILITY_REFRESH", "expr": "newPos != nil && (curCanPath == nil || prevPos == nil || prevPos != newPos) => ShouldRefreshEnemyPathability == true"}
   ],
   "stl_envelopes": [
     {
@@ -82,6 +85,13 @@
       "response": 10,
       "expect_reach": 82,
       "expect_bound": 82
+    },
+    {
+      "id": "W4_initial_nil_prev_triggers_pathability",
+      "prevHasCoords": false,
+      "newHasCoords": true,
+      "curCanPathInitialized": false,
+      "expect_refresh": true
     }
   ]
 }
