@@ -1724,7 +1724,7 @@ function OnMexDeath(tUnitPosition, sUnitRef, sLifetimeCount, iOwnerArmyIndex, bM
             end
         end
     else
-        if not(oOwnerBrain) or not(M28Conditions.IsCivilianBrain(oOwnerBrain)) then
+        if oOwnerBrain and not(M28Conditions.IsCivilianBrain(oOwnerBrain)) and not(oOwnerBrain.IsDefeated and oOwnerBrain:IsDefeated()) then
             if GetGameTimeSeconds() - M28Overseer.iTimeLastPlayerDefeat > 5 and (not(M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) or GetGameTimeSeconds() - M28Overseer.iTimeLastPlayerDefeat > 40) then
                 M28Utilities.ErrorHandler('Mex death for a brain that doesnt have a team, oOwnerBrain='..(oOwnerBrain.Nickname or 'nil'))
             end

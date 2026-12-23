@@ -14,6 +14,7 @@ local M28Overseer = import('/mods/M28AI/lua/AI/M28Overseer.lua')
 local M28ACU = import('/mods/M28AI/lua/AI/M28ACU.lua')
 local M28UnitInfo = import('/mods/M28AI/lua/AI/M28UnitInfo.lua')
 local M28Config = import('/mods/M28AI/lua/M28Config.lua')
+M28SpatialGridGuards = import('/mods/M28AI/lua/AI/guards/spatial_grid_guards.lua')
 
 _m28Cat = false
 function _m28InitCat()
@@ -5576,7 +5577,7 @@ function UpdateNewPrimaryBaseLocation(aiBrain, bIgnoreIfDefeated)
             end
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Nearest enemy index='..(M28Logic.GetNearestEnemyIndex(aiBrain) or 'nil')..'; tEnemyBase='..repru(tEnemyBase)) end
             --Is this different from the current location we are using?
-            if not(tEnemyBase[1] == aiBrain[reftPrimaryEnemyBaseLocation][1]) or not(tEnemyBase[3] == aiBrain[reftPrimaryEnemyBaseLocation][3]) then
+            if not(aiBrain[reftPrimaryEnemyBaseLocation]) or not(tEnemyBase[1] == aiBrain[reftPrimaryEnemyBaseLocation][1]) or not(tEnemyBase[3] == aiBrain[reftPrimaryEnemyBaseLocation][3]) then
                 aiBrain[refiLastTimeCheckedEnemyBaseLocation] = GetGameTimeSeconds()
                 aiBrain[reftPrimaryEnemyBaseLocation] = {tEnemyBase[1], tEnemyBase[2], tEnemyBase[3]}
             end
@@ -5639,8 +5640,8 @@ function UpdateNewPrimaryBaseLocation(aiBrain, bIgnoreIfDefeated)
 
             --Below is from M27 - not sure if still need it; it is also based in part on how long since we last scouted the location with an air scout and whether there were any enemy buildings there, but land zone logic should give an alternative way of checking if any buildings there
         end
-        --Have we changed position and are dealing with an M28 brain?
-        if aiBrain.M28AI and tPrevPosition and table.getn(tPrevPosition) >= 3 and not(tPrevPosition[1] == aiBrain[reftPrimaryEnemyBaseLocation][1] and tPrevPosition[3] == aiBrain[reftPrimaryEnemyBaseLocation][3]) then
+        --Have we changed position (or not yet initialized pathability) and are dealing with an M28 brain?
+        if aiBrain.M28AI and M28SpatialGridGuards.ShouldRefreshEnemyPathability(tPrevPosition, aiBrain[reftPrimaryEnemyBaseLocation], aiBrain[refbCanPathToEnemyBaseWithLand]) then
             --We have changed position so update any global variables that reference this
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will update whether we can path to enemy') end
             ForkThread(SetWhetherCanPathToEnemy, aiBrain)

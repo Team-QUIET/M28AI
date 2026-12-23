@@ -19631,7 +19631,7 @@ function ConsiderMinorLandZoneEngineerAssignment(tLZTeamData, iTeam, iPlateau, i
     iCurPriority = iCurPriority + 1
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iExistingFactory='..GetExistingFactoryNumber()..'; iFactoriesWanted='..iFactoriesWanted..'; P'..iPlateau..'Z'..iLandZone..'; Mod dist='..tLZTeamData[M28Map.refiModDistancePercent]..'; Signif mass reclaim='..tLZData[M28Map.subrefTotalSignificantMassReclaim]..'; Time='..GetGameTimeSeconds()) end
     --If we have dropped here recently, and mod dist is high, then prioritise getting reclaim over land fac as enemy will likely kill us soon
-    if GetExistingFactoryNumber() < iFactoriesWanted and (tLZTeamData[M28Map.refiModDistancePercent] <= 0.75 or tLZData[M28Map.subrefTotalSignificantMassReclaim] < 250 or aiBrain:GetEconomyStoredRatio('MASS') >= 0.75) then
+    if GetExistingFactoryNumber() < iFactoriesWanted and (tLZTeamData[M28Map.refiModDistancePercent] <= 0.75 or tLZData[M28Map.subrefTotalSignificantMassReclaim] < 250 or (aiBrain and aiBrain.GetEconomyStoredRatio and aiBrain:GetEconomyStoredRatio('MASS') >= 0.75)) then
         iBPWanted = 10
         if bExistingFactoryIsComplete and bHaveLowMass then iBPWanted = 5 end
         --If we have dropped engineerz in this zone then prioritise the first land fac more
