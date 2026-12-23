@@ -10,10 +10,11 @@
     "naval_prox_pad": 20,
     "land_grid_threshold": 12,
     "air_mobile_aa_age_cap": 20,
-    "max_building_size": 24,
+    "max_building_size": 26,
     "default_segment_size": 5,
     "require_aabb_conservative_superset": 1,
-    "require_initial_pathability_refresh": 1
+    "require_initial_pathability_refresh": 1,
+    "require_wz_plat_lz_nested_schema": 1
   },
   "inputs": [
     {"name": "enemyX", "type": "int", "desc": "Enemy X world coordinate"},
@@ -41,7 +42,8 @@
     {"id": "SP2_CONSERVATIVE_AABB", "expr": "dx*dx + dz*dz <= r*r => |dx| <= r && |dz| <= r"},
     {"id": "SP3_SEGMENT_SUPERSET", "expr": "dist_to_seg <= baseRange + margin => overlap(expand(segBox, margin), cellBox)"},
     {"id": "SP4_BUILD_SEG_COVERAGE", "expr": "2 * d * segSize <= 2 * r + max_building_size => d <= ceil((2*r + max_building_size) / (2*segSize))"},
-    {"id": "SP5_INITIAL_PATHABILITY_REFRESH", "expr": "newPos != nil && (curCanPath == nil || prevPos == nil || prevPos != newPos) => ShouldRefreshEnemyPathability == true"}
+    {"id": "SP5_INITIAL_PATHABILITY_REFRESH", "expr": "newPos != nil && (curCanPath == nil || prevPos == nil || prevPos != newPos) => ShouldRefreshEnemyPathability == true"},
+    {"id": "SP6_WZ_PLAT_LZ_SCHEMA", "expr": "require_wz_plat_lz_nested_schema == 1 => subrefAdjacentLandZones unpacks subrefWPlatAndLZNumber and guards iPlateau == 0"}
   ],
   "stl_envelopes": [
     {
@@ -74,10 +76,18 @@
     {
       "id": "W2_seg_search_dualgap",
       "affectedRadius": 16,
-      "maxBuildingSize": 24,
+      "maxBuildingSize": 26,
       "segSize": 5,
       "expect_fixed": 6,
       "expect_buggy": 19
+    },
+    {
+      "id": "W5_size26_exp_segment_coverage",
+      "affectedRadius": 18,
+      "maxBuildingSize": 26,
+      "segSize": 5,
+      "expect_fixed": 7,
+      "expect_buggy": 21
     },
     {
       "id": "W3_naval_bound_dominates_reach",

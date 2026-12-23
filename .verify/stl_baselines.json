@@ -33,7 +33,8 @@
         "SCFA-STL-06":  { "rho": 0.4,    "unit": "KB/u",  "note": "late-game heap <= 72 KB/u (endgame +0.70 KB/u)" },
         "SCFA-STL-07":  { "rho": 137.0,  "unit": "count", "note": "dead-entity retention swept <= 150 (final=13, late 30m+ +56)" },
         "SCFA-STL-08":  { "rho": 0.55,   "unit": "ms",    "note": "factory selector <= 2.0 ms/call (when M28SELECTORBENCH present)" },
-        "SCFA-STL-09":  { "rho": 0.0201, "unit": "ratio", "note": "completed 2700.2/2700s with 39->2684 units" }
+        "SCFA-STL-09":  { "rho": 0.0201, "unit": "ratio", "note": "completed 2700.2/2700s with 39->2684 units" },
+        "SCFA-STL-14":  { "rho": 0.0,    "unit": "count", "note": "0 nil/NaN runtime errors & 0 non-finite/max_hp<=0 telemetry faults" }
       }
     },
     "dualgap4v4-qce-w123-m28w4-20261216-073735": {
@@ -48,7 +49,8 @@
         "SCFA-STL-05":  { "rho": 57.0,   "unit": "MB" },
         "SCFA-STL-06":  { "rho": 0.4,    "unit": "KB/u" },
         "SCFA-STL-07":  { "rho": 137.0,  "unit": "count" },
-        "SCFA-STL-09":  { "rho": 0.0201, "unit": "ratio" }
+        "SCFA-STL-09":  { "rho": 0.0201, "unit": "ratio" },
+        "SCFA-STL-14":  { "rho": 0.0,    "unit": "count" }
       }
     },
     "dualgap4v4-qce-wave123-20261216-064524": {
@@ -63,7 +65,8 @@
         "SCFA-STL-05":  { "rho": 28.2,   "unit": "MB" },
         "SCFA-STL-06":  { "rho": 15.2,   "unit": "KB/u" },
         "SCFA-STL-07":  { "rho": 109.0,  "unit": "count" },
-        "SCFA-STL-09":  { "rho": 0.0201, "unit": "ratio" }
+        "SCFA-STL-09":  { "rho": 0.0201, "unit": "ratio" },
+        "SCFA-STL-14":  { "rho": 0.0,    "unit": "count" }
       }
     },
     "dualgap4v4-20261216-052346": {
@@ -78,7 +81,8 @@
         "SCFA-STL-05":  { "rho": 13.1,   "unit": "MB" },
         "SCFA-STL-06":  { "rho": 3.5,    "unit": "KB/u" },
         "SCFA-STL-07":  { "rho": 137.0,  "unit": "count" },
-        "SCFA-STL-09":  { "rho": 0.0201, "unit": "ratio" }
+        "SCFA-STL-09":  { "rho": 0.0201, "unit": "ratio" },
+        "SCFA-STL-14":  { "rho": 0.0,    "unit": "count" }
       }
     },
     "bench_selector_2v2": {
@@ -89,7 +93,8 @@
         "SCFA-STL-02":  { "rho": 0.0,    "unit": "count" },
         "SCFA-STL-03":  { "rho": 36.7,   "unit": "ms/s" },
         "SCFA-STL-08":  { "rho": 0.5711, "unit": "ms" },
-        "SCFA-STL-09":  { "rho": 0.0221, "unit": "ratio" }
+        "SCFA-STL-09":  { "rho": 0.0221, "unit": "ratio" },
+        "SCFA-STL-14":  { "rho": 0.0,    "unit": "count" }
       }
     },
     "qa_fast_latest": {
@@ -102,7 +107,8 @@
         "SCFA-STL-10":  { "rho": 0.45,   "unit": "ratio", "note": "mass overflow factory continuity (observed +0.51)" },
         "SCFA-STL-11":  { "rho": 1500.0, "unit": "count", "note": "projectile hook chain liveness (observed +1534)" },
         "SCFA-STL-12":  { "rho": 0.70,   "unit": "ratio", "note": "spatial unit non-stagnation (observed +0.77)" },
-        "SCFA-STL-13":  { "rho": 0.0,    "unit": "ratio", "note": "enemy pathability init liveness (4/4 M28 brains land & amphib initialized)" }
+        "SCFA-STL-13":  { "rho": 0.0,    "unit": "ratio", "note": "enemy pathability init liveness (4/4 M28 brains land & amphib initialized)" },
+        "SCFA-STL-14":  { "rho": 0.0,    "unit": "count", "note": "0 nil/NaN runtime errors & 0 non-finite/max_hp<=0 telemetry faults" }
       }
     }
   }

@@ -10,6 +10,11 @@
     "reset_grace_cs": 2,
     "max_error_message_keys": 1024,
     "require_risk_tail_truncation": 1,
+    "require_nonneg_max_health_div_guard": 1,
+    "require_nonneg_vel_div_guard": 1,
+    "require_single_destroyed_bldg_monitor": 1,
+    "require_own_brain_ctrlk_isolation": 1,
+    "require_give_engi_loop_progress": 1,
     "luaplus_max_upvalues": 32,
     "luaplus_max_locals": 200,
     "luaplus_max_stack": 250
@@ -35,7 +40,11 @@
     {"id": "B1_SENTINEL_NEVER_EXPIRES", "expr": "resetTime == manual_micro_sentinel => !autoExpired(nowCs)"},
     {"id": "B2_ERROR_RING_CAP_1024", "expr": "forall trace, liveKeys(trace) <= max_error_message_keys"},
     {"id": "B3_RISK_CACHE_EXACT_LEN", "expr": "len(truncate(oldRisks, newDefenses)) == len(newDefenses)"},
-    {"id": "B4_LUAPLUS_COMPILER_CAPS", "expr": "nups <= 32 && locals <= 200 && stack <= 250"}
+    {"id": "B4_LUAPLUS_COMPILER_CAPS", "expr": "nups <= 32 && locals <= 200 && stack <= 250"},
+    {"id": "B5_SAFE_DIV_HEALTH_AND_BOMB_VEL", "expr": "(maxHealth <= 0 => safeHealthRatio(health, maxHealth) == 0) && (relVel <= 0 => safeBombTime(dist, relVel) == 0)"},
+    {"id": "B6_SINGLE_DESTROYED_MONITOR", "expr": "require_single_destroyed_bldg_monitor == 1 && bActiveDestroyedBuildingLoop => !enterDuplicateMonitor"},
+    {"id": "B7_OWN_BRAIN_CTRLK_ISOLATION", "expr": "require_own_brain_ctrlk_isolation == 1 && ownerBrain != reqBrain => !canCtrlKEngineer"},
+    {"id": "B8_GIVE_ENGI_LOOP_TERMINATION", "expr": "require_give_engi_loop_progress == 1 && iEngiCount > 0 => nextEngiCount < iEngiCount"}
   ],
   "stl_envelopes": [
     {
@@ -81,6 +90,29 @@
       "oldRiskLen": 18,
       "newRiskCount": 4,
       "expect_len_after": 4
+    },
+    {
+      "id": "W5_zero_max_health_returns_zero",
+      "health": 0,
+      "maxHealth": 0,
+      "expect_ratio": 0
+    },
+    {
+      "id": "W6_zero_rel_vel_returns_zero",
+      "dist": 20,
+      "relVel": 0,
+      "expect_time": 0
+    },
+    {
+      "id": "W7_own_brain_ctrlk_rejects_teammate",
+      "ownerBrainId": 2,
+      "reqBrainId": 1,
+      "expect_allowed": false
+    },
+    {
+      "id": "W8_destroyed_monitor_blocks_reentry",
+      "alreadyActive": true,
+      "expect_entered": false
     }
   ]
 }
