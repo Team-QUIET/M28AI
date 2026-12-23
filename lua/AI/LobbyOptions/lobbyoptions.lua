@@ -18,7 +18,7 @@ AIOpts = {
     },
     {
         default = 11,
-        label = "<LOC aisettings_0001>>AIx Cheat Multiplier",
+        label = "<LOC aisettings_0001>AIx Cheat Multiplier",
         help = "<LOC aisettings_0002>Set the cheat multiplier for the cheating AIs.",
         key = 'CheatMult',
         value_text = "%s",

@@ -13,6 +13,7 @@ bUpdatedRepr = false
 bUpdatedOtherLOUDInfo = false
 bUpdatedUnitCategories = false
 
+-- @intent Policy P19-A1: idempotently installs repru, depth-2 reprs, and (under LOUD/QUIET/Steam) M28's custom depth-4 _G.repr override with tostring-safe table keys.
 function AddReprCommands()
     if not(bUpdatedRepr) then
         bUpdatedRepr = true
@@ -23,6 +24,9 @@ function AddReprCommands()
                     if tTable == nil then
                         return 'nil'
                     else
+                        -- @intent Recursively serializes any Lua value into a human-readable string up to subtable depth 2 using tostring-safe keys for _G.reprs.
+                        -- @verify L2
+                        -- @param iCurSubtableLevel : Int?
                         local function GetVariableTypeOrValue(variable, iCurSubtableLevel)
                             if type(variable) == 'nil' then
                                 return 'nil'
@@ -41,10 +45,11 @@ function AddReprCommands()
                             elseif type(variable) == 'table' then
                                 local sCombinedTable = ''
                                 for iEntry, vValue in variable do
+                                    local sEntry = tostring(iEntry)
                                     if iCurSubtableLevel and iCurSubtableLevel >= 2 then
-                                        sCombinedTable = sCombinedTable..'['..iEntry..']='..'Value (stopped for performance)'
+                                        sCombinedTable = sCombinedTable..'['..sEntry..']='..'Value (stopped for performance)'
                                     else
-                                        sCombinedTable = sCombinedTable..'['..iEntry..']='..GetVariableTypeOrValue(vValue, (iCurSubtableLevel or 0) + 1)
+                                        sCombinedTable = sCombinedTable..'['..sEntry..']='..GetVariableTypeOrValue(vValue, (iCurSubtableLevel or 0) + 1)
                                     end
                                 end
                                 return sCombinedTable
@@ -58,10 +63,14 @@ function AddReprCommands()
                     end --With thanks to Balthazar for suggesting this for where e.g. FAF develop has a function that isnt yet in FAF main
                 end
         if M28Utilities.bLoudModActive or M28Utilities.bQuietModActive or M28Utilities.bSteamActive then
+            -- @intent Policy P19-A1: formats any Lua value or table up to subtable depth 4 for LOUD/QUIET/Steam logging, returning 'nil' for nil inputs.
             _G.repr = function(tTable)
                 if tTable == nil then
                     return 'nil'
                 else
+                    -- @intent Recursively serializes any Lua value into a human-readable string up to subtable depth 4 using tostring-safe keys for _G.repr.
+                    -- @verify L2
+                    -- @param iCurSubtableLevel : Int?
                     local function GetVariableTypeOrValue(variable, iCurSubtableLevel)
                         if type(variable) == 'nil' then
                             return 'nil'
@@ -80,10 +89,11 @@ function AddReprCommands()
                         elseif type(variable) == 'table' then
                             local sCombinedTable = ''
                             for iEntry, vValue in variable do
+                                local sEntry = tostring(iEntry)
                                 if iCurSubtableLevel and iCurSubtableLevel >= 4 then
-                                    sCombinedTable = sCombinedTable..'['..iEntry..']='..'Value (stopped for performance)'
+                                    sCombinedTable = sCombinedTable..'['..sEntry..']='..'Value (stopped for performance)'
                                 else
-                                    sCombinedTable = sCombinedTable..'['..iEntry..']='..GetVariableTypeOrValue(vValue, (iCurSubtableLevel or 0) + 1)
+                                    sCombinedTable = sCombinedTable..'['..sEntry..']='..GetVariableTypeOrValue(vValue, (iCurSubtableLevel or 0) + 1)
                                 end
                             end
                             return sCombinedTable
@@ -99,12 +109,14 @@ function AddReprCommands()
     end
 end
 
+-- @intent Waits 0.5 seconds for LOUD/QUIET ping tables to initialize, then triggers SimPing.OnArmyChange() so AI pings register cleanly.
 function DelayedArmyChangeForPings()
     WaitSeconds(0.5) --just in case some LOUD stuff hasnt loaded yet
     local SimPing = import('/lua/SimPing.lua')
     SimPing.OnArmyChange()
 end
 
+-- @intent Policies P19-A1 & P19-A3: idempotently initializes repr helpers, sets bShieldsCanDischarge=false, maps LOUD/QUIET lobby option keys into ScenarioInfo.Options, populates Share/MaxMapDimension/IMAPSize/IntelResolution (using <= thresholds), and forks DelayedArmyChangeForPings.
 function UpdateOtherLOUDInformation()
     local sFunctionRef = 'UpdateOtherLOUDInformation'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelOverseer, sFunctionRef)
@@ -126,7 +138,7 @@ function UpdateOtherLOUDInformation()
             bUseKeyForValue = tOptionData.bUseKeyAsValueInScenarioInfo or false
             if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering vCurKey='..(vCurKey or 'nil')..'; tOptionData.key='..(tOptionData.key or 'nil')..'; iEntry='..iEntry) end
             for iValueEntry, tValueData in tOptionData.values do
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering tValueData.key='..tValueData.key or 'nil') end
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering tValueData.key='..(tValueData.key or 'nil')) end
                 if tValueData.key == vCurKey then
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Replacing scenario info for option Data key='..tOptionData.key..'; Scenario info value='..ScenarioInfo.Options[tOptionData.key]..'; Will change to tValueData.text='..tValueData.text..'; bUseKeyForValue='..tostring(bUseKeyForValue)..'; tValueData.key='..(tValueData.key or 'nil')) end
                     if bUseKeyForValue then
@@ -146,10 +158,10 @@ function UpdateOtherLOUDInformation()
             if ScenarioInfo.MaxMapDimension <= 512 then
                 ScenarioInfo.IntelResolution = 22.5
                 ScenarioInfo.IMAPSize = 32
-            elseif ScenarioInfo.MaxMapDimension == 1024 then
+            elseif ScenarioInfo.MaxMapDimension <= 1024 then
                 ScenarioInfo.IntelResolution = 45.0
                 ScenarioInfo.IMAPSize = 64
-            elseif ScenarioInfo.MaxMapDimension == 2048 then
+            elseif ScenarioInfo.MaxMapDimension <= 2048 then
                 ScenarioInfo.IntelResolution = 89.5
                 ScenarioInfo.IMAPSize = 128
             else
@@ -165,6 +177,7 @@ function UpdateOtherLOUDInformation()
     M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
 end
 
+-- @intent Policy P19-A2: idempotently augments M28UnitInfo category masks for LOUD/QUIET blueprint taxonomy (experimentals, personal shields, stealth, bombs, AntiNavy including QUIET ues0201 Valiant, amphibious, Czar, and QUIET indirect fire).
 function UpdateUnitCategories()
     if not(bUpdatedUnitCategories) then
         bUpdatedUnitCategories = true
@@ -187,8 +200,8 @@ function UpdateUnitCategories()
         M28UnitInfo.refCategoryMobileBomb = M28UnitInfo.refCategoryMobileBomb + categories.xrl0302
         M28UnitInfo.refCategoryMercy = M28UnitInfo.refCategoryMercy + categories.daa0206
 
-        --Naval based:
-        M28UnitInfo.refCategoryAntiNavy = M28UnitInfo.refCategoryAntiNavy + categories.DESTROYER + categories.SUBMARINE - categories.ues0201 --LOUD has submarine category
+        --Naval based (QUIET ues0201 Valiant carries Angler Torpedoes 125 DPS, so include it in AntiNavy):
+        M28UnitInfo.refCategoryAntiNavy = M28UnitInfo.refCategoryAntiNavy + categories.DESTROYER + categories.SUBMARINE --LOUD/QUIET have submarine category
         M28UnitInfo.refCategorySubmarine = M28UnitInfo.refCategorySubmarine + categories.SUBMARINE
         M28UnitInfo.refCategoryGroundAA = M28UnitInfo.refCategoryGroundAA + categories.NAVALCARRIER
         M28UnitInfo.refCategoryBattlecruiser = M28UnitInfo.refCategoryBattlecruiser + categories.CRUISER * categories.UEF * categories.TECH3 * categories.DIRECTFIRE + categories.xes0307
@@ -214,6 +227,9 @@ function UpdateUnitCategories()
     end
 end
 
+-- @intent Populates aiBrain.StartPosX and aiBrain.StartPosZ from aiBrain:GetArmyStartPos() for LOUD/QUIET brain initialization compatibility.
+-- @verify L2
+-- @param aiBrain : Brain
 function LOUDBrainCreateStartVariables(aiBrain)
     --LOUD adds this info later on; however this wont solve certain issues such as score not appearing where M28AI+LOUD share a team - it's hoped this will be fixed in the next LOUD release (7.17)
     local X, Z = aiBrain:GetArmyStartPos()

@@ -25,14 +25,17 @@
 ---@return number | nil green
 ---@return number | nil blue
 ---@return number? alpha
+-- @intent Parses an 'RRGGBB', 'AARRGGBB', 'transparent', or EnumColors name into normalized [0.0, 1.0] RGBA floats using Lua 5.0 string.sub, returning false if unrecognized.
+-- @verify L2
+-- @param color : String
 function ParseColor(color)
-    local nibble1 = tonumber(color:sub(1, 2), 16)
+    local nibble1 = tonumber(string.sub(color, 1, 2), 16)
     if nibble1 then
-        local nibble2 = tonumber(color:sub(3, 4), 16)
+        local nibble2 = tonumber(string.sub(color, 3, 4), 16)
         if nibble2 then
-            local nibble3 = tonumber(color:sub(5, 6), 16)
+            local nibble3 = tonumber(string.sub(color, 5, 6), 16)
             if nibble3 then
-                local nibble4 = tonumber(color:sub(7, 8), 16)
+                local nibble4 = tonumber(string.sub(color, 7, 8), 16)
                 if nibble4 then
                     -- AARRGGBB but return as R, G, B, A
                     return nibble2 / 255, nibble3 / 255, nibble4 / 255, nibble1 / 255
@@ -52,9 +55,9 @@ function ParseColor(color)
         return false
     end
     local r, g, b =
-    tonumber(color:sub(1, 2), 16),
-    tonumber(color:sub(3, 4), 16),
-    tonumber(color:sub(5, 6), 16)
+    tonumber(string.sub(color, 1, 2), 16),
+    tonumber(string.sub(color, 3, 4), 16),
+    tonumber(string.sub(color, 5, 6), 16)
     return r / 255, g / 255, b / 255
 end
 
@@ -91,6 +94,12 @@ end
 ---@return number red
 ---@return number green
 ---@return number blue
+-- @intent Converts optional HSV values (default hue=0 red, sat=1, val=1; hue wraps modulo 6 sectors) into normalized [0.0, 1.0] R, G, B floats.
+-- @verify L2
+-- @param hue : Scalar?
+-- @param sat : Scalar?
+-- @param val : Scalar
+-- @requires (sat == nil or (sat >= 0 and sat <= 1)) and val >= 0 and val <= 1
 function HSVtoRGB(hue, sat, val)
     if val then
         if val == 0 then -- check for black
@@ -113,19 +122,18 @@ function HSVtoRGB(hue, sat, val)
         end
     end
     if not hue then
-        -- if there's no hue though we can skip the piecewise function altogether
-        if val and val ~= 1 then
-            sat = sat * val
-            return val, val + sat, val - sat
-        end
-        return 1, 1 + sat, 1 - sat
+        -- Default red hue (0.0 turns): R = val, G = B = val * (1 - sat)
+        local s = sat or 1
+        local gb = val * (1 - s)
+        return val, gb, gb
     end
     -- scale by the sectors and check for wrap around
     hue = hue * 6
     if hue < 0 then
-        hue = 1 + math.mod(hue, 1)
+        hue = 6 + math.mod(hue, 6)
+        if hue >= 6 then hue = 0 end
     elseif hue >= 6 then
-        hue = math.mod(hue, 1)
+        hue = math.mod(hue, 6)
     end
 
     local r, g, b
@@ -212,7 +220,14 @@ end
 ---@return number red
 ---@return number green
 ---@return number blue
+-- @intent Converts optional HSL values (default hue=0 red, sat=1, lit=0.5; hue wraps modulo 12 half-sectors) into normalized [0.0, 1.0] R, G, B floats.
+-- @verify L2
+-- @param hue : Scalar?
+-- @param sat : Scalar?
+-- @param lit : Scalar
+-- @requires (sat == nil or (sat >= 0 and sat <= 1)) and lit >= 0 and lit <= 1
 function HSLtoRGB(hue, sat, lit)
+    if sat == nil then sat = 1 end
     local halfChroma
     if lit then
         if lit == 0 then -- check for black
@@ -231,9 +246,9 @@ function HSLtoRGB(hue, sat, lit)
         halfChroma = lit * sat
     end
     if not hue then
-        -- if there's no hue though we can skip the piecewise function altogether
-        local rb = lit - halfChroma
-        return rb, lit + halfChroma, rb
+        -- Default red hue (0.0 turns): R = lit + halfChroma, G = B = lit - halfChroma
+        local gb = lit - halfChroma
+        return lit + halfChroma, gb, gb
     end
     -- scale hue into 6 sectors and check for wrap around
     -- each sector will have a size of 2 to undo the halving that lightness brings
@@ -288,6 +303,12 @@ end
 ---@return number
 ---@return number
 ---@return number
+-- @intent Normalizes RGB components from either [0, 1] floats or [0, 255] integers into [0.0, 1.0] floats (treating exact 1 as 1.0 unless another component exceeds 1).
+-- @verify L2
+-- @param red : Scalar
+-- @param green : Scalar
+-- @param blue : Scalar
+-- @requires red >= 0 and red <= 255 and green >= 0 and green <= 255 and blue >= 0 and blue <= 255
 function RGBtoFloat(red, green, blue)
     if red == 1 then
         if green > 1 then
@@ -325,6 +346,12 @@ end
 ---@return number hue
 ---@return number saturation
 ---@return number value
+-- @intent Converts RGB values ([0, 1] or [0, 255]) into normalized HSV (hue, saturation, value), clamping negative channels to 0 and guarding equal-component gray divisors.
+-- @verify L2
+-- @param red : Scalar
+-- @param green : Scalar
+-- @param blue : Scalar
+-- @requires red >= 0 and red <= 255 and green >= 0 and green <= 255 and blue >= 0 and blue <= 255
 function RGBtoHSV(red, green, blue)
     -- convert integers to floats
     red, green, blue = RGBtoFloat(red, green, blue)
@@ -384,6 +411,12 @@ end
 ---@return number hue
 ---@return number saturation
 ---@return number lightness
+-- @intent Converts RGB values ([0, 1] or [0, 255]) into normalized HSL (hue, saturation, lightness), guarding zero/full lightness and equal-channel gray divisors.
+-- @verify L2
+-- @param red : Scalar
+-- @param green : Scalar
+-- @param blue : Scalar
+-- @requires red >= 0 and red <= 255 and green >= 0 and green <= 255 and blue >= 0 and blue <= 255
 function RGBtoHSL(red, green, blue)
     -- convert integers to floats
     red, green, blue = RGBtoFloat(red, green, blue)
@@ -449,6 +482,13 @@ end
 ---@return T      hue
 ---@return number sat
 ---@return number lit
+-- @intent Converts HSV (hue, sat, val) to HSL (hue, sat, lit) while preserving hue unchanged and guarding degenerate lightness 0.0 and 1.0.
+-- @verify L2
+-- @param hue : Scalar
+-- @param sat : Scalar
+-- @param val : Scalar
+-- @requires sat >= 0 and sat <= 1 and val >= 0 and val <= 1
+-- @ensures result == hue
 function HSVtoHSL(hue, sat, val)
     local lit = val * (1 - sat * 0.5)
     if lit == 0.0 or lit == 1.0 then
@@ -470,6 +510,13 @@ end
 ---@return T      hue
 ---@return number sat
 ---@return number val
+-- @intent Converts HSL (hue, sat, lit) to HSV (hue, sat, val) while preserving hue unchanged and guarding zero-value division.
+-- @verify L2
+-- @param hue : Scalar
+-- @param sat : Scalar
+-- @param lit : Scalar
+-- @requires sat >= 0 and sat <= 1 and lit >= 0 and lit <= 1
+-- @ensures result == hue
 function HSLtoHSV(hue, sat, lit)
     local val
     if lit < 0.5 then
@@ -498,20 +545,31 @@ end
 ---@param b number
 ---@param a? number
 ---@return Color
+-- @intent Clamps a normalized [0.0, 1.0] color channel value into an 8-bit integer byte in [0, 255].
+-- @verify L2
+-- @param v : Scalar
+-- @ensures result >= 0 and result <= 255
+local function ClampByte(v)
+    if v <= 0 then return 0 end
+    if v >= 1.0 then return 255 end
+    return math.floor(256 * v)
+end
+
+-- @intent Formats clamped [0.0, 1.0] RGB (or RGBA when alpha is provided) components into an uppercase Moho hex string ('RRGGBB' or 'AARRGGBB') via Lua 5.0 string.format.
+-- @verify L2
+-- @param r : Scalar
+-- @param g : Scalar
+-- @param b : Scalar
+-- @param a : Scalar?
 function ColorRGB(r, g, b, a)
-    -- Moho's LuaPlus provides us with bitwise XOR that also happen to be extremely efficient at
-    -- flooring numbers; replace with `math.floor` for other versions
-    --
-    -- multiply by 256 instead of 255 to scale to the nearest integer correctly when truncated, but
-    -- make sure we don't end up with 256 as a value by checking for `1.0`
-    r = r == 1.0 and 255 or math.floor(256 * r)
-    g = g == 1.0 and 255 or math.floor(256 * g)
-    b = b == 1.0 and 255 or math.floor(256 * b)
+    r = ClampByte(r)
+    g = ClampByte(g)
+    b = ClampByte(b)
     if a then
-        a = a == 1.0 and 255 or math.floor(256 * a)
-        return ("%02X%02X%02X%02X"):format(a, r, g, b)
+        a = ClampByte(a)
+        return string.format("%02X%02X%02X%02X", a, r, g, b)
     end
-    return ("%02X%02X%02X"):format(r, g, b)
+    return string.format("%02X%02X%02X", r, g, b)
 end
 
 --- Constructs a Color string recognizable by Moho using hue, saturation, and value components.
@@ -525,16 +583,22 @@ end
 ---@param val? number defaults to `1.0` (fully light)
 ---@param alpha? number
 ---@return Color
+-- @intent Converts optional HSV (and optional alpha) values to RGB, clamps channels to [0, 255], and formats an uppercase Moho hex color string ('RRGGBB' or 'AARRGGBB').
+-- @verify L2
+-- @param hue : Scalar?
+-- @param sat : Scalar?
+-- @param val : Scalar?
+-- @param alpha : Scalar?
 function ColorHSV(hue, sat, val, alpha)
     local r, g, b = HSVtoRGB(hue, sat, val)
-    r = r == 1.0 and 255 or math.floor(256 * r)
-    g = g == 1.0 and 255 or math.floor(256 * g)
-    b = b == 1.0 and 255 or math.floor(256 * b)
+    r = ClampByte(r)
+    g = ClampByte(g)
+    b = ClampByte(b)
     if alpha then
-        alpha = alpha == 1.0 and 255 or math.floor(256 * alpha)
-        return ("%02X%02X%02X%02X"):format(alpha, r, g, b)
+        alpha = ClampByte(alpha)
+        return string.format("%02X%02X%02X%02X", alpha, r, g, b)
     end
-    return ("%02X%02X%02X"):format(r, g, b)
+    return string.format("%02X%02X%02X", r, g, b)
 end
 
 --- Constructs a Color string recognizable by Moho using hue, saturation, and lightness components.
@@ -548,16 +612,22 @@ end
 ---@param lit? number defaults to `0.5` (normal brightness)
 ---@param alpha? number
 ---@return Color
+-- @intent Converts optional HSL (and optional alpha) values to RGB, clamps channels to [0, 255], and formats an uppercase Moho hex color string ('RRGGBB' or 'AARRGGBB').
+-- @verify L2
+-- @param hue : Scalar?
+-- @param sat : Scalar?
+-- @param lit : Scalar?
+-- @param alpha : Scalar?
 function ColorHSL(hue, sat, lit, alpha)
     local r, g, b = HSLtoRGB(hue, sat, lit)
-    r = r == 1.0 and 255 or math.floor(256 * r)
-    g = g == 1.0 and 255 or math.floor(256 * g)
-    b = b == 1.0 and 255 or math.floor(256 * b)
+    r = ClampByte(r)
+    g = ClampByte(g)
+    b = ClampByte(b)
     if alpha then
-        alpha = alpha == 1.0 and 255 or math.floor(256 * alpha)
-        return ("%02X%02X%02X%02X"):format(alpha, r, g, b)
+        alpha = ClampByte(alpha)
+        return string.format("%02X%02X%02X%02X", alpha, r, g, b)
     end
-    return ("%02X%02X%02X"):format(r, g, b)
+    return string.format("%02X%02X%02X", r, g, b)
 end
 
 ---@overload fun(r: number, g: number, b: number): number, number, number
@@ -570,12 +640,18 @@ end
 ---@return number r
 ---@return number g
 ---@return number b
+-- @intent Quantizes [0.0, 1.0] RGB (or RGBA) channels into 8-bit [0, 255] integers, returning (a, r, g, b) when alpha is provided or (r, g, b) otherwise.
+-- @verify L2
+-- @param r : Scalar
+-- @param g : Scalar
+-- @param b : Scalar
+-- @param a : Scalar?
 function ColorsRGB(r, g, b, a)
-    r = r == 1.0 and 255 or math.floor(256 * r)
-    g = g == 1.0 and 255 or math.floor(256 * g)
-    b = b == 1.0 and 255 or math.floor(256 * b)
+    r = ClampByte(r)
+    g = ClampByte(g)
+    b = ClampByte(b)
     if a then
-        a = a == 1.0 and 255 or math.floor(256 * a)
+        a = ClampByte(a)
         return a, r, g, b
     end
     return r, g, b

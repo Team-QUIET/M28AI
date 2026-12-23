@@ -10,6 +10,7 @@
 local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 ConsiderIfLoudActive = M28Utilities.ConsiderIfLoudActive()
 
+-- @intent Sets M28Utilities runtime environment flags to FAF mode (disabling LOUD, Steam, and QUIET flags) when FAF invokes BrainBeginSession.
 function BrainBeginSession()
     --FAF specific function so we know FAF is active
     M28Utilities.bFAFActive = true

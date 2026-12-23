@@ -29,6 +29,9 @@
 --** SOFTWARE.
 --******************************************************************************************************
 
+-- @intent Appends an AI chat message payload to Sync.AIChat for UI delivery, lazily creating the table if absent.
+-- @verify L2
+-- @param data : Table
 function SyncAIChat(data)
     local Sync = Sync
     Sync.AIChat = Sync.AIChat or { }
@@ -36,6 +39,9 @@ function SyncAIChat(data)
 end
 
 ---@param data SoundBlueprint
+-- @intent Appends a voice SoundBlueprint payload to Sync.Voice for UI playback, lazily creating the table if absent.
+-- @verify L2
+-- @param data : Table
 function SyncVoice(data)
     local Sync = Sync
     Sync.Voice = Sync.Voice or { }

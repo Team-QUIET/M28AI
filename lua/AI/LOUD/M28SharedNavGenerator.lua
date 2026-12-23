@@ -76,6 +76,7 @@ LayerColors = {
 ---@field Air NavLayerDataInstance
 
 ---@return NavLayerData
+-- @intent Allocates a zero-initialized NavLayerData statistics table for Land, Amphibious, Hover, Water, and Air navigation layers.
 function CreateEmptyNavLayerData()
     return {
         Land = {
@@ -117,6 +118,7 @@ function CreateEmptyNavLayerData()
 end
 
 ---@return NavProfileData
+-- @intent Allocates a zero-initialized NavProfileData timing table for navigation mesh generation profiling.
 function CreateEmptyProfileData()
     return {
         TimeSetupCaches = 0,
@@ -127,6 +129,9 @@ end
 --- Converts a label to a color, used for debugging
 ---@param label number
 ---@return string
+-- @intent Deterministically maps a navigation label ID to a 6-character hex RGB color string, returning 'ff0000' for unpathable label -1.
+-- @verify L2
+-- @param label : Int
 function LabelToColor(label)
     if label == -1 then
         return 'ff0000'
@@ -173,6 +178,12 @@ ThreatFunctions = {
     ---@param aibrain AIBrain
     ---@param position Vector
     ---@param radius number
+    -- @intent Queries intel-gated 'Land' threat at position within radius via aibrain:GetThreatAtPosition.
+    -- @verify L2
+    -- @param aibrain : Brain
+    -- @param position : Pos3
+    -- @param radius : Scalar
+    -- @requires radius >= 0
     Land = function(aibrain, position, radius)
         return aibrain:GetThreatAtPosition(position, radius, true, 'Land')
     end,
@@ -180,6 +191,12 @@ ThreatFunctions = {
     ---@param aibrain AIBrain
     ---@param position Vector
     ---@param radius number
+    -- @intent Queries intel-gated 'Air' threat at position within radius via aibrain:GetThreatAtPosition.
+    -- @verify L2
+    -- @param aibrain : Brain
+    -- @param position : Pos3
+    -- @param radius : Scalar
+    -- @requires radius >= 0
     Air = function(aibrain, position, radius)
         return aibrain:GetThreatAtPosition(position, radius, true, 'Air')
     end,
@@ -187,6 +204,12 @@ ThreatFunctions = {
     ---@param aibrain AIBrain
     ---@param position Vector
     ---@param radius number
+    -- @intent Queries intel-gated 'Naval' threat at position within radius via aibrain:GetThreatAtPosition.
+    -- @verify L2
+    -- @param aibrain : Brain
+    -- @param position : Pos3
+    -- @param radius : Scalar
+    -- @requires radius >= 0
     Naval = function(aibrain, position, radius)
         return aibrain:GetThreatAtPosition(position, radius, true, 'Naval')
     end,
@@ -194,6 +217,12 @@ ThreatFunctions = {
     ---@param aibrain AIBrain
     ---@param position Vector
     ---@param radius number
+    -- @intent Queries intel-gated 'AntiSurface' threat at position within radius via aibrain:GetThreatAtPosition.
+    -- @verify L2
+    -- @param aibrain : Brain
+    -- @param position : Pos3
+    -- @param radius : Scalar
+    -- @requires radius >= 0
     AntiSurface = function(aibrain, position, radius)
         return aibrain:GetThreatAtPosition(position, radius, true, 'AntiSurface')
     end,
@@ -201,6 +230,12 @@ ThreatFunctions = {
     ---@param aibrain AIBrain
     ---@param position Vector
     ---@param radius number
+    -- @intent Queries intel-gated 'AntiSub' threat at position within radius via aibrain:GetThreatAtPosition.
+    -- @verify L2
+    -- @param aibrain : Brain
+    -- @param position : Pos3
+    -- @param radius : Scalar
+    -- @requires radius >= 0
     AntiSub = function(aibrain, position, radius)
         return aibrain:GetThreatAtPosition(position, radius, true, 'AntiSub')
     end,
@@ -208,6 +243,12 @@ ThreatFunctions = {
     ---@param aibrain AIBrain
     ---@param position Vector
     ---@param radius number
+    -- @intent Queries intel-gated 'AntiAir' threat at position within radius via aibrain:GetThreatAtPosition.
+    -- @verify L2
+    -- @param aibrain : Brain
+    -- @param position : Pos3
+    -- @param radius : Scalar
+    -- @requires radius >= 0
     AntiAir = function(aibrain, position, radius)
         return aibrain:GetThreatAtPosition(position, radius, true, 'AntiAir')
     end,
@@ -215,6 +256,12 @@ ThreatFunctions = {
     ---@param aibrain AIBrain
     ---@param position Vector
     ---@param radius number
+    -- @intent Computes intel-gated mobile anti-surface threat at position within radius as AntiSurface - (Structures - Economy).
+    -- @verify L2
+    -- @param aibrain : Brain
+    -- @param position : Pos3
+    -- @param radius : Scalar
+    -- @requires radius >= 0
     MobileAntiSurface = function(aibrain, position, radius)
         local antiSurface = aibrain:GetThreatAtPosition(position, radius, true, 'AntiSurface')
         local structure = aibrain:GetThreatAtPosition(position, radius, true, 'Structures')
@@ -226,10 +273,16 @@ ThreatFunctions = {
     ---@param aibrain AIBrain
     ---@param position Vector
     ---@param radius number
+    -- @intent Computes intel-gated static structure anti-surface threat at position within radius as AntiSurface - (Land + Air).
+    -- @verify L2
+    -- @param aibrain : Brain
+    -- @param position : Pos3
+    -- @param radius : Scalar
+    -- @requires radius >= 0
     StructureAntiSurface = function(aibrain, position, radius)
         local antiSurface = aibrain:GetThreatAtPosition(position, radius, true, 'AntiSurface')
         local land = aibrain:GetThreatAtPosition(position, radius, true, 'Land')
-        local air = aibrain:GetThreatAtPosition(position, radius, false, 'Air')
+        local air = aibrain:GetThreatAtPosition(position, radius, true, 'Air')
 
         return antiSurface - (land + air)
     end,

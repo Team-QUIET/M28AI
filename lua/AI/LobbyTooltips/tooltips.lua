@@ -5,7 +5,7 @@ Tooltips = {
         description = "Challenging adaptive AI designed for FAF, uses advanced micro coupled with strong macro",
     },
     aitype_m28aie = {
-        title = "<LOC M28_0001>AI: M28 Easy",
+        title = "AI: M28 Easy",
         description = "Adaptive AI that disables most of M28s micro and kiting logic",
     },
     aitype_m28aicheat = {

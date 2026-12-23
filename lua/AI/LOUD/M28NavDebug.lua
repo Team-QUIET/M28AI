@@ -26,30 +26,42 @@ local M28Utilities = import('/mods/M28AI/lua/AI/M28Utilities.lua')
 local NavUtils = M28Utilities.NavUtils --import('/mods/M28AI/lua/AI/LOUD/M28NavUtils.lua') --import("/lua/sim/navutils.lua")
 
 local Debug = false
+local ScanningThread
+local Scan
+-- @intent Enables navigation mesh debug rendering in NavUtils and lazily starts the ScanningThread loop if not already running.
 function EnableDebugging()
     NavUtils.EnableDebugging()
     Debug = true
+    if not ScanningThread and Scan then
+        ScanningThread = ForkThread(Scan)
+    end
 end
 
+-- @intent Disables navigation mesh debug rendering in NavUtils and terminates any active ScanningThread.
 function DisableDebugging()
     NavUtils.DisableDebugging()
     Debug = false
+    if ScanningThread then
+        KillThread(ScanningThread)
+        ScanningThread = nil
+    end
 end
 
 local ScanState = {
     LandLayer = false,
     AirLayer = false,
-    NavalLayer = false,
+    WaterLayer = false,
     HoverLayer = false,
     AmphibiousLayer = false,
 
     LandLabels = false,
     AirLabels = false,
-    NavalLabels = false,
+    WaterLabels = false,
     HoverLabels = false,
     AmphibiousLabels = false,
 }
 
+-- @intent Toggles debug grid-layer rendering for data.Layer and clears the mutually exclusive label-overlay flag for that layer.
 function ToggleScanLayer(data)
     local keyLayer = string.format('%sLayer', data.Layer)
     local keyLabels = string.format('%sLabels', data.Layer)
@@ -57,6 +69,7 @@ function ToggleScanLayer(data)
     ScanState[keyLabels] = false
 end
 
+-- @intent Toggles debug label-overlay rendering for data.Layer and clears the mutually exclusive grid-layer flag for that layer.
 function ToggleScanLabels(data)
     local keyLayer = string.format('%sLayer', data.Layer)
     local keyLabels = string.format('%sLabels', data.Layer)
@@ -64,6 +77,7 @@ function ToggleScanLabels(data)
     ScanState[keyLayer] = false
 end
 
+-- @intent Publishes NavGenerator.NavLayerData to Sync.NavLayerData for debug UI display.
 function StatisticsToUI()
     Sync.NavLayerData = NavGenerator.NavLayerData
 end
@@ -71,6 +85,7 @@ end
 ---@type NavDebugCanPathToState
 local CanPathToState = {}
 
+-- @intent Stores UI debug query parameters for the CanPathTo overlay preview.
 function CanPathTo(data)
     CanPathToState = data
 end
@@ -78,6 +93,7 @@ end
 ---@type NavDebugPathToState
 local PathToState = {}
 
+-- @intent Stores UI debug query parameters for the DetailedPathTo overlay preview.
 function PathTo(data)
     PathToState = data
 end
@@ -85,6 +101,7 @@ end
 ---@type NavDebugPathToStateWithThreatThreshold
 local PathToWithThreatThresholdState = {}
 
+-- @intent Stores UI debug query parameters for the threat-threshold pathfinding overlay preview.
 function PathToWithThreatThreshold(data)
     PathToWithThreatThresholdState = data
 end
@@ -92,12 +109,14 @@ end
 ---@type NavDebugGetLabelState
 local GetLabelState = {}
 
+-- @intent Stores UI debug query parameters for the GetLabel overlay preview.
 function GetLabel(data)
     GetLabelState = data
 end
 
 ---@param data NavDebugGetLabelMetadataState
 ---@return unknown
+-- @intent Looks up navigation label metadata for data.Id via NavUtils.GetLabelMetadata and publishes the area, layer, and resource counts to Sync.NavDebugGetLabelMetadata.
 function GetLabelMeta(data)
     local content, msg = NavUtils.GetLabelMetadata(data.Id)
 
@@ -122,13 +141,18 @@ end
 ---comment
 ---@param mouse Vector
 ---@param layer NavLayers
+-- @intent Draws the navmesh leaf under world position mouse for layer (green/layer color with neighbors when Label >= 0, red when unpathable -1); safely no-ops if mouse or navGrid is nil.
+-- @verify L2
+-- @param mouse : Pos3?
+-- @param layer : String
 function ScanOver(mouse, layer)
     if mouse then
         ---@type NavGrid
         local navGrid = NavGenerator.NavGrids[layer]
+        if not navGrid then return end
         local over = navGrid:FindLeaf(mouse)
         if over then
-            if over.Label then
+            if over.Label and over.Label >= 0 then
                 local color = Shared.LayerColors[navGrid.Layer]
                 local size = over.Size
                 local h = 0.5 * size
@@ -162,11 +186,12 @@ function ScanOver(mouse, layer)
 end
 
 --- Scans and draws the navigational mesh, is controllable by the UI for debugging purposes
-function Scan()
+-- @intent Coroutine started lazily by EnableDebugging that renders active nav layers, label overlays, CanPathTo/PathTo/threat-path previews, and cursor hover inspection every 2 ticks while Debug is true.
+Scan = function()
     while true do
         if Debug then
             -- re-import it to catch disk ejections
-            local NavGenerator = import("/lua/sim/navgenerator.lua")
+            local NavGenerator = import('/mods/M28AI/lua/AI/LOUD/M28NavGenerator.lua')
 
             -- we can only work with it once it is finished generating
             if NavGenerator.IsGenerated() then
@@ -368,11 +393,11 @@ function Scan()
     end
 end
 
-local ScanningThread = ForkThread(Scan)
-
 --- Called by the module manager when this module is dirty due to a disk change
+-- @intent Module hot-reload teardown hook that destroys and clears ScanningThread when M28NavDebug is marked dirty.
 function __moduleinfo.OnDirty()
     if ScanningThread then
         ScanningThread:Destroy()
+        ScanningThread = nil
     end
 end

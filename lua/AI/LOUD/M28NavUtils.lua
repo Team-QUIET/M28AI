@@ -37,6 +37,7 @@ local MathSqrt = math.sqrt
 local Debug = false
 local DebugPathRenderThread
 local DebugPathRender
+-- @intent Enables debug path recording and lazily starts DebugPathRenderThread if not already running.
 function EnableDebugging()
     Debug = true
     if not DebugPathRenderThread and DebugPathRender then
@@ -44,8 +45,13 @@ function EnableDebugging()
     end
 end
 
+-- @intent Disables debug path recording and kills any active DebugPathRenderThread to avoid leaked coroutines.
 function DisableDebugging()
     Debug = false
+    if DebugPathRenderThread then
+        KillThread(DebugPathRenderThread)
+        DebugPathRenderThread = nil
+    end
 end
 
 ---@type { PathTo: { Tick: number, Path: Vector[], Origin: Vector, Destination: Vector }[] , PathToWithThreatThreshold: { Tick: number, Path: Vector[], Origin: Vector, Destination: Vector }[] }
@@ -56,6 +62,7 @@ local paths = {
 
 ---@param path Vector[]
 ---@param type 'PathTo' | 'PathToWithThreatThreshold'
+-- @intent Appends a timed debug path record to paths[type] when Debug rendering is enabled.
 local function DebugRegisterPath(type, path, origin, destination)
     if Debug then
         ---@type { Tick: number, Path: Vector[], Origin: Vector, Destination: Vector }[]
@@ -72,6 +79,7 @@ local function DebugRegisterPath(type, path, origin, destination)
     end
 end
 
+-- @intent Coroutine started lazily by EnableDebugging that renders fading debug paths and expires entries older than 150 ticks.
 DebugPathRender = function()
     local DrawCircle = DrawCircle
     local DrawLinePop = DrawLinePop
@@ -129,6 +137,7 @@ end
 -- DebugPathRenderThread starts lazily inside EnableDebugging()
 
 --- Called by the module manager when this module is dirty due to a disk change
+-- @intent Module hot-reload teardown hook that destroys DebugPathRenderThread when M28NavUtils is marked dirty.
 function __moduleinfo.OnDirty()
     if DebugPathRenderThread then
         DebugPathRenderThread:Destroy()
@@ -140,11 +149,13 @@ end
 
 --- Returns true if the navigational mesh is generated
 ---@return boolean
+-- @intent Returns true iff NavGenerator.IsGenerated() reports the navmesh is ready.
 function IsGenerated()
     return NavGenerator.IsGenerated()
 end
 
 --- Generates the navigational mesh if it is not generated yet
+-- @intent Lazily triggers NavGenerator.Generate() if the navigation mesh has not yet been built.
 function Generate()
     if not IsGenerated() then
         NavGenerator.Generate()
@@ -158,6 +169,11 @@ local PathToHeap = NavDatastructures.NavHeap()
 local PathToIdentifier = 1
 
 ---@return number
+-- @intent Increments and returns a monotonically increasing positive search-visit token for A*/BFS deduplication.
+-- @verify L2
+-- @param PathToIdentifier : Int
+-- @requires PathToIdentifier >= 1
+-- @ensures result >= 2
 local function PathToGetUniqueIdentifier()
     PathToIdentifier = PathToIdentifier + 1
     return PathToIdentifier
@@ -166,6 +182,7 @@ end
 ---@param a NavSection
 ---@param b NavSection
 ---@return number
+-- @intent Computes squared planar XZ Euclidean distance between two NavSection centers.
 local SquaredDistanceToSection = function(a, b)
     local dx = a.Center[1] - b.Center[1]
     local dz = a.Center[3] - b.Center[3]
@@ -175,6 +192,7 @@ end
 ---@param a NavSection
 ---@param b NavSection
 ---@return number
+-- @intent Computes planar XZ Euclidean distance between two NavSection centers.
 local DistanceToSection = function(a, b)
     local dx = a.Center[1] - b.Center[1]
     local dz = a.Center[3] - b.Center[3]
@@ -184,6 +202,7 @@ end
 ---@param a NavLeaf
 ---@param b NavLeaf
 ---@return number
+-- @intent Computes planar XZ Euclidean distance between two NavLeaf centers.
 local DistanceToLeaf = function(a, b)
     local dx = a.px - b.px
     local dz = a.pz - b.pz
@@ -193,6 +212,9 @@ end
 ---@param grid NavGrid
 ---@param position Vector A position in world space
 ---@return NavTree?
+-- @intent Looks up the root NavTree containing 3D world position on grid via FindRootXZ.
+-- @verify L2
+-- @param position : Pos3
 local FindRoot = function(grid, position)
     return grid:FindRootXZ(position[1], position[3])
 end
@@ -200,6 +222,11 @@ end
 --- Converts a world distance into grid distance
 ---@param distance number
 ---@return number
+-- @intent Converts a non-negative world distance into a 1-based grid cell span, guarding sizeOfCell >= 1 against division by zero.
+-- @verify L2
+-- @param distance : Scalar
+-- @requires distance >= 0
+-- @ensures result >= 1
 function ToGridDistance(distance)
     local sizeOfCell = math.max(1, NavGenerator.SizeOfCell() or 1)
     return math.floor(distance / sizeOfCell) + 1
@@ -208,6 +235,7 @@ end
 ---@param layer NavLayers
 ---@return NavGrid?
 ---@return 'InvalidLayer'?
+-- @intent Looks up NavGenerator.NavGrids[layer], returning (grid) or (nil, 'InvalidLayer').
 local function FindGrid(layer)
     local grid = NavGenerator.NavGrids[layer] --[[@as NavGrid]]
     if not grid then
@@ -222,6 +250,10 @@ end
 ---@param z number
 ---@return boolean | nil
 ---@return 'OutsideMap' | nil
+-- @intent Checks whether world point (x, z) on grid is clear of unpathable or narrow (Size <= 4) obstacle leaves within 16 units, returning true/false or (nil, 'OutsideMap').
+-- @verify L2
+-- @param x : Scalar
+-- @param z : Scalar
 local function FreeOfObstaclesXZ(grid, label, x, z)
     -- check position argument
     local leaf = grid:FindLeafXZ(x, z)
@@ -272,6 +304,9 @@ end
 ---@param position Vector
 ---@return boolean | nil
 ---@return 'OutsideMap' | nil
+-- @intent Delegates 3D position obstacle clearance check to FreeOfObstaclesXZ.
+-- @verify L2
+-- @param position : Pos3
 local function FreeOfObstacles(grid, label, position)
     return FreeOfObstaclesXZ(grid, label, position[1], position[3])
 end
@@ -280,6 +315,9 @@ end
 ---@param position Vector
 ---@return NavLeaf | nil
 ---@return 'OutsideMap' | nil
+-- @intent Resolves the NavLeaf at 3D position (reusing resolvedLeaf if supplied); when unpathable (-1), snaps to the nearest pathable neighbor within 2*neighbor.Size if one exists.
+-- @verify L2
+-- @param position : Pos3
 local function FindLeaf(grid, position, resolvedLeaf)
     -- Reuse an exact lookup when the caller already has the unpathable leaf.
     local leaf = resolvedLeaf or grid:FindLeafXZ(position[1], position[3])
@@ -326,6 +364,9 @@ local NavSectionStack = { }
 ---@param position Vector
 ---@return NavSection | nil
 ---@return 'OutsideMap' | nil
+-- @intent Resolves the NavSection containing 3D position on grid via FindLeaf, or returns (nil, msg) if outside map.
+-- @verify L2
+-- @param position : Pos3
 local function FindSection(grid, position)
     local leaf, msg = FindLeaf(grid, position)
     if not leaf then
@@ -342,6 +383,11 @@ end
 ---@param cache NavSection[]    # Cache to store the intermediate results in
 ---@return NavSection[] | nil
 ---@return number | ('NotGenerated'| 'OutsideMap' | 'NoResults')?
+-- @intent Flood-fills all reachable NavSections starting at position within world radius distance into cache (preserving sectionOrigin at cache[1] with head=2), returning (cache, count) or (nil, error).
+-- @verify L2
+-- @param position : Pos3
+-- @param distance : Scalar
+-- @requires distance >= 0
 local function FindSections(grid, position, distance, cache)
     -- check if generated
     if not NavGenerator.IsGenerated() then
@@ -370,7 +416,7 @@ local function FindSections(grid, position, distance, cache)
     local current = 1
 
     cache[1] = sectionOrigin
-    local head = 1
+    local head = 2
 
     -- allows us to skip the square root
     local distanceSquared = distance * distance
@@ -414,6 +460,7 @@ end
 ---@param cache? NavLeaf[]
 ---@return Vector[]
 ---@return number   # Number of points in path
+-- @intent Reconstructs and reverses the HeapFrom leaf chain ending at destination into cache using Lua 5.0-safe math.floor(0.5*head), returning (cache, count).
 local function TraceLeaves(destination, cache)
     -- local scope for performance
     local NavLeaves = NavGenerator.NavLeaves
@@ -445,7 +492,7 @@ local function TraceLeaves(destination, cache)
     end
 
     -- reverse the path
-    for k = 1, (0.5 * head) ^ 0 do
+    for k = 1, math.floor(0.5 * head) do
         local temp = cache[k]
         cache[k] = cache[head - k]
         cache[head - k] = temp
@@ -460,6 +507,7 @@ end
 ---@param cache? NavSection[]
 ---@return Vector[]
 ---@return number   # Number of points in path
+-- @intent Reconstructs and reverses the HeapFrom section chain ending at destination into cache using Lua 5.0-safe math.floor(0.5*head), returning (cache, count).
 local function TraceSections(destination, cache)
 
     -- local scope for performance
@@ -492,7 +540,7 @@ local function TraceSections(destination, cache)
     end
 
     -- reverse the path
-    for k = 1, (0.5 * head) ^ 0 do
+    for k = 1, math.floor(0.5 * head) do
         local temp = cache[k]
         cache[k] = cache[head - k]
         cache[head - k] = temp
@@ -509,6 +557,11 @@ end
 ---@param destination Vector
 ---@param sections NavSection[]
 ---@param count number
+-- @intent Converts a traced NavSection sequence into smoothed world waypoints ending at destination (clamping outCount >= 1) and returns (positions, count, totalDistance).
+-- @verify L2
+-- @param destination : Pos3
+-- @param count : Int
+-- @requires count >= 1
 local function SectionsToPositions(grid, label, origin, destination, sections, count)
     ---@type number
     local distance = 0
@@ -530,8 +583,9 @@ local function SectionsToPositions(grid, label, origin, destination, sections, c
     end
 
     -- add in the destination
-    local count = count - 1
-    positions[count] = destination
+    local outCount = math.max(1, count - 1)
+    positions[outCount] = destination
+    count = outCount
 
     -- basic path smoothing
     if count > 3 then
@@ -569,6 +623,11 @@ end
 ---@param destination Vector
 ---@param leaves NavLeaf[]
 ---@param count number
+-- @intent Converts a traced NavLeaf sequence into surface-height world waypoints ending at destination (clamping outCount >= 1) and returns (positions, count, totalDistance).
+-- @verify L2
+-- @param destination : Pos3
+-- @param count : Int
+-- @requires count >= 1
 local function LeavesToPositions(grid, label, origin, destination, leaves, count)
     ---@type number
     local distance = 0
@@ -593,8 +652,9 @@ local function LeavesToPositions(grid, label, origin, destination, leaves, count
     end
 
     -- add in the destination
-    local count = count - 1
-    positions[count] = destination
+    local outCount = math.max(1, count - 1)
+    positions[outCount] = destination
+    count = outCount
 
     return positions, count, distance
 end
@@ -605,6 +665,10 @@ end
 ---@param destination Vector
 ---@return boolean?
 ---@return ('SystemError' | 'NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'OriginOutsideMap' | 'OriginUnpathable' | 'DestinationOutsideMap' | 'DestinationUnpathable' | 'Unpathable')?
+-- @intent Tests whether origin and destination share the same positive connected-component label on layer, returning true, (false, 'Unpathable'), or (nil, errorReason).
+-- @verify L2
+-- @param origin : Pos3
+-- @param destination : Pos3
 function CanPathTo(layer, origin, destination)
     -- check if generated
     if not NavGenerator.IsGenerated() then
@@ -658,6 +722,10 @@ end
 ---@param destination Vector
 ---@return boolean?
 ---@return ('SystemError' | 'NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'OriginOutsideMap' | 'OriginUnpathable' | 'DestinationOutsideMap' | 'Unpathable')?
+-- @intent Tests coarsely whether the destination's root NavTree contains origin's connected-component label on layer, returning true, (false, 'Unpathable'), or (nil, errorReason).
+-- @verify L2
+-- @param origin : Pos3
+-- @param destination : Pos3
 function CanPathToCell (layer, origin, destination)
     -- check if generated
     if not NavGenerator.IsGenerated() then
@@ -705,6 +773,10 @@ end
 ---@return Vector[]?            # List of positions
 ---@return ('SystemError' | 'NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'OriginOutsideMap' | 'OriginUnpathable' | 'DestinationOutsideMap' | 'DestinationUnpathable' | 'Unpathable') | number   # Error message, or the number of positions
 ---@return number?              # Length of path
+-- @intent Validates navmesh generation, layer, origin/destination bounds, pathability, and shared label; returns (grid, originLeaf, destinationLeaf) or (nil, errorReason).
+-- @verify L2
+-- @param origin : Pos3
+-- @param destination : Pos3
 local function ResolvePathLeaves(layer, origin, destination)
     if not NavGenerator.IsGenerated() then
         return nil, 'NotGenerated'
@@ -739,6 +811,12 @@ local function ResolvePathLeaves(layer, origin, destination)
     return grid, originLeaf, destinationLeaf
 end
 
+-- @intent Runs leaf-level A* from origin to destination on layer (allowing entry into destinationLeaf even below thresholdLeafSize, biasing toward larger leaves), returning (positions, count, distance) or (nil, error).
+-- @verify L2
+-- @param origin : Pos3
+-- @param destination : Pos3
+-- @param thresholdLeafSize : Scalar?
+-- @param multiplierLeafSize : Scalar?
 function DetailedPathTo(layer, origin, destination, thresholdLeafSize, multiplierLeafSize)
 
     thresholdLeafSize = thresholdLeafSize or 4
@@ -785,7 +863,7 @@ function DetailedPathTo(layer, origin, destination, thresholdLeafSize, multiplie
         -- continue state
         for k = 1, TableGetn(leaf) do
             local neighbor = NavLeaves[leaf[k]]
-            if neighbor.Label > 0 and (neighbor.HeapIdentifier != seenIdentifier) and (neighbor.Size >= thresholdLeafSize) then
+            if neighbor.Label > 0 and (neighbor.HeapIdentifier != seenIdentifier) and (neighbor == destinationLeaf or neighbor.Size >= thresholdLeafSize) then
         neighbor.HeapIdentifier = seenIdentifier
         neighbor.HeapFrom = leaf.Identifier
         neighbor.HeapAcquiredCosts = leaf.HeapAcquiredCosts + DistanceToLeaf(leaf, neighbor) + multiplierLeafSize * 0.01 * (513 - neighbor.Size)
@@ -816,6 +894,10 @@ end
 ---@return Vector[]?            # List of positions
 ---@return ('SystemError' | 'NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'OriginOutsideMap' | 'OriginUnpathable' | 'DestinationOutsideMap' | 'DestinationUnpathable' | 'Unpathable') | number   # Error message, or the number of positions
 ---@return number?              # Length of path
+-- @intent Runs section-level A* from origin to destination on layer with path smoothing, returning (positions, count, distance) or (nil, errorReason).
+-- @verify L2
+-- @param origin : Pos3
+-- @param destination : Pos3
 function PathTo(layer, origin, destination)
     local grid, originLeaf, destinationLeaf = ResolvePathLeaves(layer, origin, destination)
     if not grid then
@@ -901,6 +983,12 @@ ThreatFunctions = Shared.ThreatFunctions
 ---@return number?  # Length of path
 ---@return BrainPositionThreat[]? # all locations with their threat that is at least the threat threshold
 ---@return number? # number of threat found
+-- @intent Runs section-level A* avoiding sections where threatFunc exceeds threatThreshold (recording blocked threats and registering debug paths under 'PathToWithThreatThreshold'), returning (positions, count, distance, threats, threatCount) or (nil, error, nil, threats, threatCount).
+-- @verify L2
+-- @param origin : Pos3
+-- @param destination : Pos3
+-- @param threatThreshold : Scalar
+-- @param threatRadius : Scalar
 function PathToWithThreatThreshold(layer, origin, destination, aibrain, threatFunc, threatThreshold, threatRadius)
     local grid, originLeaf, destinationLeaf = ResolvePathLeaves(layer, origin, destination)
     if not grid then
@@ -978,7 +1066,7 @@ function PathToWithThreatThreshold(layer, origin, destination, aibrain, threatFu
     local positions, positionCount, distance = SectionsToPositions(grid, originSection.Label, originSection, destination, sections, sectionCount)
 
     -- debugging!
-    DebugRegisterPath('PathTo', positions, origin, destination)
+    DebugRegisterPath('PathToWithThreatThreshold', positions, origin, destination)
 
     -- return all the goodies!!
     return positions, positionCount, distance, threats, tHead - 1
@@ -990,6 +1078,9 @@ end
 ---@param position Vector
 ---@return number?
 ---@return ('NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'SystemError' | 'Unpathable')?
+-- @intent Returns the positive connected-component label at position on layer (snapping to the nearest pathable neighbor if unpathable), or (nil, errorReason).
+-- @verify L2
+-- @param position : Pos3
 function GetLabel(layer, position)
     -- check if generated
     if not NavGenerator.IsGenerated() then
@@ -1026,6 +1117,10 @@ end
 ---@param gz number
 ---@return table<number, number>?
 ---@return ('NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'SystemError' | 'Unpathable')?
+-- @intent Returns the label-to-area-ratio map for 1-based iMAP grid cell (gx, gz) on layer, or (nil, errorReason).
+-- @verify L2
+-- @param gx : Int
+-- @param gz : Int
 function GetLabelsofIMAP(layer, gx, gz)
     -- check if generated
     if not NavGenerator.IsGenerated() then
@@ -1058,6 +1153,10 @@ end
 ---@param z number
 ---@return number?
 ---@return ('NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'SystemError' | 'Unpathable')?
+-- @intent Returns the exact terrain connected-component label at world (x, z) on layer without neighbor snapping, or (nil, errorReason).
+-- @verify L2
+-- @param x : Scalar
+-- @param z : Scalar
 function GetTerrainLabelXZ(layer, x, z)
     -- check if generated
     if not NavGenerator.IsGenerated() then
@@ -1093,6 +1192,9 @@ end
 ---@param position Vector
 ---@return number?
 ---@return ('NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'SystemError' | 'Unpathable')?
+-- @intent Returns the exact terrain connected-component label at 3D world position on layer via GetTerrainLabelXZ without neighbor snapping.
+-- @verify L2
+-- @param position : Pos3
 function GetTerrainLabel(layer, position)
     return GetTerrainLabelXZ(layer, position[1], position[3])
 end
@@ -1104,6 +1206,11 @@ end
 ---@param cache? Vector[]
 ---@return Vector[] | nil
 ---@return number | ('NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'SystemError' | 'Unpathable' | 'NoData' | 'NoResults')?
+-- @intent Collects NavSection centers within world distance of position that exist on layer into cache, returning (cache, count) or (nil, errorReason).
+-- @verify L2
+-- @param position : Pos3
+-- @param distance : Scalar
+-- @requires distance >= 0
 function GetPositionsInRadius(layer, position, distance, thresholdSize, cache)
     -- check layer argument
     local grid = FindGrid(layer)
@@ -1153,6 +1260,12 @@ end
 ---@param cache? Vector[]
 ---@return Vector[] | nil
 ---@return number | ('NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'SystemError' | 'Unpathable' | 'NoData' | 'NoResults')?
+-- @intent Collects NavLeaf surface positions strictly larger than (thresholdSize or 0) across sections within distance of position on layer into cache, returning (cache, count) or (nil, errorReason).
+-- @verify L2
+-- @param position : Pos3
+-- @param distance : Scalar
+-- @param thresholdSize : Scalar?
+-- @requires distance >= 0
 function GetDetailedPositionsInRadius(layer, position, distance, thresholdSize, cache)
     -- check layer argument
     local grid = FindGrid(layer)
@@ -1183,10 +1296,11 @@ function GetDetailedPositionsInRadius(layer, position, distance, thresholdSize, 
         -- see if the section exists in the layer/grid that we're interested in
         local section = FindSection(grid, sectionCenter)
         if section then
+            local minSize = thresholdSize or 0
             local leaves = section.Leaves
             for l = 1, TableGetn(leaves) do
                 local leaf = leaves[l]
-                if leaf.Size > thresholdSize then
+                if leaf.Size > minSize then
                     cache[head] = { leaf.px, GetSurfaceHeight(leaf.px, leaf.pz), leaf.pz }
                     head = head + 1
                 end
@@ -1206,6 +1320,9 @@ end
 ---@param id number
 ---@return NavLabelMetadata?
 ---@return ('NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'SystemError' | 'Unpathable' | 'NoData' )?
+-- @intent Returns NavLabelMetadata for connected-component id when generated and valid, or (nil, errorReason).
+-- @verify L2
+-- @param id : Int
 function GetLabelMetadata(id)
     -- check if generated
     if not NavGenerator.IsGenerated() then
@@ -1237,6 +1354,11 @@ end
 ---@param cache? Vector[]
 ---@return Vector[] | nil
 ---@return number | ('NotGenerated' | 'OutsideMap' | 'NoResults' | 'InvalidLayer')
+-- @intent Returns reachable NavSection perimeter waypoints farther than distance from origin on layer in cache, or (nil, 'NoResults'/error) when none lie beyond distance.
+-- @verify L2
+-- @param origin : Pos3
+-- @param distance : Scalar
+-- @requires distance >= 0
 function DirectionsFrom(layer, origin, distance, threshold, cache)
     -- check if generated
     if not NavGenerator.IsGenerated() then
@@ -1281,6 +1403,10 @@ function DirectionsFrom(layer, origin, distance, threshold, cache)
         cache[k] = nil
     end
 
+    if head == 1 then
+        return nil, 'NoResults'
+    end
+
     return cache, head - 1
 end
 
@@ -1296,6 +1422,13 @@ end
 ---@return number | ('NotGenerated' | 'OutsideMap' | 'NoResults' | 'InvalidLayer' | 'TooMuchThreat')
 ---@return BrainPositionThreat[]? # all locations with their threat that is at least the threat threshold
 ---@return number? # number of threat found
+-- @intent Returns reachable NavSection waypoints within distance of origin on layer whose threatFunc score is below threatThreshold, or (nil, 'TooMuchThreat'/error, threats, threatCount).
+-- @verify L2
+-- @param origin : Pos3
+-- @param distance : Scalar
+-- @param threatThreshold : Scalar
+-- @param threatRadius : Scalar
+-- @requires distance >= 0
 function DirectionsFromWithThreatThreshold(layer, origin, distance, aibrain, threatFunc, threatThreshold, threatRadius)
     -- check if generated
     if not NavGenerator.IsGenerated() then
@@ -1349,6 +1482,11 @@ end
 ---@param distance number
 ---@return Vector | nil
 ---@return ('NotGenerated' | 'OutsideMap' | 'NoResults')?
+-- @intent Picks a uniformly random reachable perimeter waypoint at distance from origin on layer via DirectionsFrom, or returns (nil, errorReason).
+-- @verify L2
+-- @param origin : Pos3
+-- @param distance : Scalar
+-- @requires distance >= 0
 function RandomDirectionFrom(layer, origin, distance)
     -- TODO: use a cache as we're not interested in all the positions
     local positions, count = DirectionsFrom(layer, origin, distance)
@@ -1369,6 +1507,12 @@ end
 ---@param distance number
 ---@return Vector | nil
 ---@return ('NotGenerated' | 'OutsideMap' | 'NoResults')?
+-- @intent Selects the reachable perimeter waypoint at distance from origin on layer minimizing dot-product alignment with the vector toward threat (guarding zero-length norms), or returns (nil, errorReason).
+-- @verify L2
+-- @param origin : Pos3
+-- @param threat : Pos3
+-- @param distance : Scalar
+-- @requires distance >= 0
 function RetreatDirectionFrom(layer, origin, threat, distance)
     -- TODO: use a cache as we're not interested in all the positions
     local positions, count = DirectionsFrom(layer, origin, distance)
@@ -1426,7 +1570,12 @@ end
 ---@param destination Vector
 ---@return Vector?
 ---@return ('SystemError' | 'NotGenerated' | 'InvalidLayer' | 'OutsideMap' | 'OriginOutsideMap' | 'OriginUnpathable' | 'DestinationOutsideMap' | 'DestinationUnpathable' | 'Unpathable') | number
+-- @intent Computes a surface waypoint at arc-length distance along PathTo(layer, origin, destination) (returning destination when shorter than distance, guarding zero-length segments), or (nil, errorReason).
+-- @verify L2
+-- @param origin : Pos3
+-- @param destination : Pos3
 -- @param distance : Scalar
+-- @requires distance >= 0
 function DirectionTo(layer, origin, destination, distance)
     local path, count, length = PathTo(layer, origin, destination)
 
@@ -1472,11 +1621,15 @@ end
 ---@param origin Vector
 ---@param offset number | nil
 ---@return boolean
+-- @intent Returns true iff 3D world position origin lies within PlayableRect (falling back to ScenarioInfo.size) shrunk inward by optional offset.
+-- @verify L2
+-- @param origin : Pos3
+-- @param offset : Scalar?
 function IsInPlayableArea(origin, offset)
     offset = offset or 0
 
     -- determine playable area
-    local playableArea = ScenarioInfo.MapData.PlayableRect
+    local playableArea = ScenarioInfo.MapData and ScenarioInfo.MapData.PlayableRect
     local tlx, tlz, brx, brz
     if playableArea then
         tlx = playableArea[1]
@@ -1505,6 +1658,9 @@ end
 --- Returns true when the origin is in the buildable area
 ---@param origin Vector
 ---@return boolean
+-- @intent Returns true iff 3D world position origin lies at least 8 oGrids inside the playable area via IsInPlayableArea(origin, 8).
+-- @verify L2
+-- @param origin : Pos3
 function IsInBuildableArea(origin)
     return IsInPlayableArea(origin, 8)
 end

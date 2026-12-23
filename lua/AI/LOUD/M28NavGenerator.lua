@@ -96,6 +96,9 @@ NavTrees = {}
 ---@type table<NavSectionIdentifier, NavSection>
 NavSections = {}
 
+-- @intent Checks via DiskGetFileInfo whether file path name exists on disk, returning true or false.
+-- @verify L2
+-- @param name : String
 local file_exists = function(name)
     local file = DiskGetFileInfo(name)
     if file == false or file == nil then
@@ -107,12 +110,18 @@ end
 
 local Generated = false
 ---@return boolean
+-- @intent Returns true iff the navigation mesh has finished generating.
 function IsGenerated()
     return Generated
 end
 
 local CellIdentifier = 0
 ---@return number
+-- @intent Increments and returns the next monotonically increasing positive NavLeaf identifier.
+-- @verify L2
+-- @param CellIdentifier : Int
+-- @requires CellIdentifier >= 0
+-- @ensures result >= 1
 local function GenerateCellIdentifier()
     CellIdentifier = CellIdentifier + 1
     return CellIdentifier
@@ -120,6 +129,11 @@ end
 
 local SectionIdentifier = 0
 ---@return number
+-- @intent Increments and returns the next monotonically increasing positive NavSection identifier.
+-- @verify L2
+-- @param SectionIdentifier : Int
+-- @requires SectionIdentifier >= 0
+-- @ensures result >= 1
 local function GenerateSectionIdentifier()
     SectionIdentifier = SectionIdentifier + 1
     return SectionIdentifier
@@ -127,6 +141,11 @@ end
 
 local TreeIdentifier = 0
 ---@return number
+-- @intent Increments and returns the next monotonically increasing positive NavTree identifier.
+-- @verify L2
+-- @param TreeIdentifier : Int
+-- @requires TreeIdentifier >= 0
+-- @ensures result >= 1
 local function GenerateTreeIdentifier()
     TreeIdentifier = TreeIdentifier + 1
     return TreeIdentifier
@@ -134,6 +153,11 @@ end
 
 local LabelIdentifier = 0
 ---@return number
+-- @intent Increments and returns the next monotonically increasing positive connected-component NavLabel identifier.
+-- @verify L2
+-- @param LabelIdentifier : Int
+-- @requires LabelIdentifier >= 0
+-- @ensures result >= 1
 local function GenerateLabelIdentifier()
     LabelIdentifier = LabelIdentifier + 1
     return LabelIdentifier
@@ -141,6 +165,8 @@ end
 
 --- Returns the size of a cell in oGrids
 ---@return number
+-- @intent Returns the world-space oGrid width of one top-level compression tree (max map dimension divided by LabelCompressionTreesPerAxis).
+-- @verify L2
 function SizeOfCell()
     ---@type number
     local MapSize = MathMax(ScenarioInfo.size[1], ScenarioInfo.size[2])
@@ -164,6 +190,12 @@ local br = { 0, 0, 0 }
 ---@param pz number
 ---@param c number
 ---@param color string
+-- @intent Draws a 4-edge terrain-conforming debug wireframe square at world (px, pz) of width c with optional inset in color.
+-- @verify L2
+-- @param px : Scalar
+-- @param pz : Scalar
+-- @param c : Scalar
+-- @param inset : Scalar?
 function DrawSquare(px, pz, c, color, inset)
     inset = inset or 0
     tl[1], tl[2], tl[3] = px + inset, GetSurfaceHeight(px + inset, pz + inset), pz + inset
@@ -178,6 +210,7 @@ function DrawSquare(px, pz, c, color, inset)
 end
 
 local FactoryNavGrid = {
+    -- @intent Instantiates a NavGrid object for layer and treeSize, attaches its metatable, and invokes OnCreate.
     __call = function(self, layer, treeSize)
         local instance = {}
         setmetatable(instance, self)
@@ -189,6 +222,7 @@ local FactoryNavGrid = {
 ---@generic T: fa-class
 ---@param specs T
 ---@return T
+-- @intent Sets specs.__index = specs and binds FactoryNavGrid as metatable to construct the callable NavGrid class.
 local ClassNavGrid = function(specs)
     specs.__index = specs
     return setmetatable(specs, FactoryNavGrid)
@@ -202,6 +236,11 @@ NavGrid = ClassNavGrid {
 
     ---@param self NavGrid
     ---@param layer NavLayers
+    -- @intent Initializes NavGrid layer, TreeSize, and empty 0-based tree rows 0..LabelCompressionTreesPerAxis-1.
+    -- @verify L2
+    -- @param layer : String
+    -- @param treeSize : Scalar
+    -- @requires treeSize > 0
     OnCreate = function(self, layer, treeSize)
         self.Layer = layer
         self.TreeSize = treeSize
@@ -216,6 +255,10 @@ NavGrid = ClassNavGrid {
     ---@param z number index
     ---@param x number index
     ---@param labelTree NavTree
+    -- @intent Registers labelTree at self.Trees[z][x] and computes its world-space Center at the tile midpoint.
+    -- @verify L2
+    -- @param z : Int
+    -- @param x : Int
     AddTree = function(self, z, x, labelTree)
         self.Trees[z][x] = labelTree
 
@@ -229,6 +272,9 @@ NavGrid = ClassNavGrid {
     ---@param position Vector A position in world space
     ---@return number?
     ---@return number?
+    -- @intent Maps a 3D world position to 0-based (bx, bz) compression-tree grid indices via ToGridSpaceXZ.
+    -- @verify L2
+    -- @param position : Pos3
     ToGridSpace = function(self, position)
         return self:ToGridSpaceXZ(position[1], position[3])
     end,
@@ -238,6 +284,11 @@ NavGrid = ClassNavGrid {
     ---@param z number z-coordinate, in world space
     ---@return number?
     ---@return number?
+    -- @intent Maps positive world (x, z) to 0-based (bx, bz) grid indices when self.TreeSize > 0 and cell exists; returns (nil, nil) otherwise.
+    -- @verify L2
+    -- @param x : Scalar
+    -- @param z : Scalar
+    -- @param self.TreeSize : Scalar?
     ToGridSpaceXZ = function(self, x, z)
         if x > 0 and z > 0 then
             local size = self.TreeSize
@@ -247,7 +298,8 @@ NavGrid = ClassNavGrid {
 
             local bx = MathFloor(x / size)
             local bz = MathFloor(z / size)
-            if trees[bz][bx] then
+            local row = trees[bz]
+            if row and row[bx] then
                 return bx, bz
             else
                 return nil, nil
@@ -260,6 +312,9 @@ NavGrid = ClassNavGrid {
     ---@param self NavGrid
     ---@param position Vector A position in world space
     ---@return NavTree?
+    -- @intent Returns the root NavTree containing 3D world position, or nil if out of bounds.
+    -- @verify L2
+    -- @param position : Pos3
     FindRoot = function(self, position)
         return self:FindRootXZ(position[1], position[3])
     end,
@@ -268,6 +323,11 @@ NavGrid = ClassNavGrid {
     ---@param x number x-coordinate, in world space
     ---@param z number z-coordinate, in world space
     ---@return NavTree?
+    -- @intent Returns the root NavTree at world (x, z) guarded against non-positive coords/TreeSize and out-of-bounds rows, or nil.
+    -- @verify L2
+    -- @param x : Scalar
+    -- @param z : Scalar
+    -- @param self.TreeSize : Scalar?
     FindRootXZ = function(self, x, z)
         if x > 0 and z > 0 then
             local size = self.TreeSize
@@ -277,7 +337,8 @@ NavGrid = ClassNavGrid {
 
             local bx = MathFloor(x / size)
             local bz = MathFloor(z / size)
-            local root = trees[bz][bx] --[[@as NavTree]]
+            local row = trees[bz]
+            local root = row and row[bx] --[[@as NavTree]]
             return root
         end
 
@@ -288,14 +349,22 @@ NavGrid = ClassNavGrid {
     ---@param gx number x-coordinate, in grid space
     ---@param gz number z-coordinate, in grid space
     ---@return NavTree?
+    -- @intent Safely returns self.Trees[gz][gx] for 0-based grid coordinates (gx, gz), or nil if out of bounds.
+    -- @verify L2
+    -- @param gx : Int
+    -- @param gz : Int
     FindRootGridspaceXZ = function(self, gx, gz)
-        return self.Trees[gz][gx] --[[@as NavTree]]
+        local row = self.Trees[gz]
+        return row and row[gx] --[[@as NavTree]]
     end,
 
     --- Returns the leaf that encompasses the position, or nil if no leaf does
     ---@param self NavGrid
     ---@param position Vector A position in world space
     ---@return NavLeaf?
+    -- @intent Returns the NavLeaf enclosing 3D world position via FindLeafXZ, or nil if out of bounds.
+    -- @verify L2
+    -- @param position : Pos3
     FindLeaf = function(self, position)
         return self:FindLeafXZ(position[1], position[3])
     end,
@@ -305,6 +374,11 @@ NavGrid = ClassNavGrid {
     ---@param x number x-coordinate, in world space
     ---@param z number z-coordinate, in world space
     ---@return NavLeaf?
+    -- @intent Directly traverses the compressed quadtree for world (x, z) to return the containing NavLeaf without extra method dispatch, or nil when outside bounds.
+    -- @verify L2
+    -- @param x : Scalar
+    -- @param z : Scalar
+    -- @param self.TreeSize : Scalar?
     FindLeafXZ = function(self, x, z)
         if x > 0 and z > 0 then
 
@@ -346,6 +420,7 @@ NavGrid = ClassNavGrid {
     end,
 
     ---@param self NavGrid
+    -- @intent Generates direct orthogonal and diagonal neighbor leaf IDs across all 16x16 trees in this NavGrid.
     GenerateNeighbors = function(self)
         local size = self.TreeSize
         local trees = self.Trees
@@ -358,6 +433,7 @@ NavGrid = ClassNavGrid {
     end,
 
     ---@param self NavGrid
+    -- @intent Runs connected-component DFS labeling across all 16x16 trees in this NavGrid and records total created labels in NavLayerData[self.Layer].Labels.
     GenerateLabels = function(self)
         local labelStart = LabelIdentifier
         local stack = {}
@@ -373,6 +449,7 @@ NavGrid = ClassNavGrid {
 
     --- Draws all trees with the correct layer color
     ---@param self NavGrid
+    -- @intent Debug-renders all trees in this NavGrid along with inter-section neighbor edges colored by label.
     Draw = function(self)
         for z = 0, LabelCompressionTreesPerAxis - 1 do
             for x = 0, LabelCompressionTreesPerAxis - 1 do
@@ -398,6 +475,7 @@ NavGrid = ClassNavGrid {
 
     --- Draws all trees with their corresponding labels
     ---@param self NavGrid
+    -- @intent Debug-renders all leaves across this NavGrid colored by their connected-component labels.
     DrawLabels = function(self, inset)
         for z = 0, LabelCompressionTreesPerAxis - 1 do
             for x = 0, LabelCompressionTreesPerAxis - 1 do
@@ -409,6 +487,7 @@ NavGrid = ClassNavGrid {
 }
 
 local FactoryCompressedLabelTree = {
+    -- @intent Instantiates a CompressedLabelTree object, attaches its metatable, and invokes OnCreate.
     __call = function(self)
         local instance = {}
         setmetatable(instance, self)
@@ -420,6 +499,7 @@ local FactoryCompressedLabelTree = {
 ---@generic T: fa-class
 ---@param specs T
 ---@return T
+-- @intent Sets specs.__index = specs and binds FactoryCompressedLabelTree as metatable to construct the callable CompressedLabelTree class.
 local ClassCompressedLabelTree = function(specs)
     specs.__index = specs
     return setmetatable(specs, FactoryCompressedLabelTree)
@@ -459,6 +539,7 @@ end
 CompressedLabelTree = ClassCompressedLabelTree {
 
     ---@param self NavTree
+    -- @intent Assigns a unique TreeIdentifier and registers this CompressedLabelTree in NavTrees.
     OnCreate = function(self)
         local identifier = GenerateTreeIdentifier()
         self.Identifier = identifier
@@ -474,6 +555,12 @@ CompressedLabelTree = ClassCompressedLabelTree {
     ---@param z number
     ---@param s number
     ---@param rCache NavLabelCache
+    -- @intent Checks whether the s x s sub-block of rCache starting at (x+1, z+1) has one uniform label, returning (true, value) or (false, -2).
+    -- @verify L2
+    -- @param x : Int
+    -- @param z : Int
+    -- @param s : Int
+    -- @requires s >= 1
     CheckArea = function(self, x, z, s, rCache)
         local value = rCache[z + 1][x + 1]
         for lz = z + 1, z + s do
@@ -496,6 +583,15 @@ CompressedLabelTree = ClassCompressedLabelTree {
     ---@param size number
     ---@param label number
     ---@return table
+    -- @intent Allocates a NavLeaf at (bx+ox+0.5*size, bz+oz+0.5*size), registers it in NavLeaves, updates pathable/unpathable statistics, and returns it.
+    -- @verify L2
+    -- @param bx : Scalar
+    -- @param bz : Scalar
+    -- @param ox : Scalar
+    -- @param oz : Scalar
+    -- @param size : Scalar
+    -- @param label : Int
+    -- @requires size > 0
     CreateLeaf = function(self, bx, bz, ox, oz, size,label, statistics)
         -- statistics
         if label >= 0 then
@@ -532,6 +628,11 @@ CompressedLabelTree = ClassCompressedLabelTree {
     ---@param rCache NavLabelCache
     ---@param compressionThreshold number
     ---@param layer NavLayers
+    -- @intent Iteratively quadtree-compresses rCache into uniform leaves or culled -1 leaves down to compressionThreshold, populating self and subdivision statistics.
+    -- @verify L2
+    -- @param size : Scalar
+    -- @param compressionThreshold : Scalar
+    -- @requires size > 0 and compressionThreshold > 0
     Compress = function(self, bx, bz, ox, oz, size, root, rCache, compressionThreshold, layer)
 
         -- localize for performance
@@ -676,6 +777,11 @@ CompressedLabelTree = ClassCompressedLabelTree {
     ---@param size number           # Element count starting at { bx + ox, bz + oz }
     ---@param label -1 | 0
     ---@param layer NavLayers
+    -- @intent Replaces the quadtree with a single root leaf at self[1] covering the full block with uniform label.
+    -- @verify L2
+    -- @param size : Scalar
+    -- @param label : Int
+    -- @requires size > 0
     Flatten = function(self, bx, bz, ox, oz, size, root, label, layer)
         self[1] = self:CreateLeaf(bx, bz, ox, oz, size, label, NavLayerData[layer])
     end,
@@ -684,6 +790,7 @@ CompressedLabelTree = ClassCompressedLabelTree {
     ---@param self NavLeaf
     ---@param grid NavGrid
     ---@param layer NavLayers
+    -- @intent Scans all four leaf edges (stepping by max(1, neighbor.Size)) and four diagonals (deduplicated by integer neighbor.Identifier with orthogonal clearance check) to record direct neighbor leaf IDs.
     GenerateDirectNeighbors = function(self, grid, layer)
 
         -- local scope for performance
@@ -720,13 +827,13 @@ CompressedLabelTree = ClassCompressedLabelTree {
                 --- 0 | 1 | 0
 
                 -- scan top-left -> top-right
-                for k = x1, x2 - 1 do
-                    local x = k + 0.5
-                    -- DrawCircle({x, GetSurfaceHeight(x, z1Outside), z1Outside}, 0.5, 'ff0000')
+                local kScan = x1
+                while kScan <= x2 - 1 do
+                    local x = kScan + 0.5
                     local neighbor = FindLeafXZ(grid, x, z1Outside)
                     if neighbor then
                         local identifier = neighbor.Identifier
-                        k = k + neighbor.Size - 1
+                        kScan = kScan + MathMax(1, neighbor.Size)
                         if not seen[identifier] then
                             seen[identifier] = true
                             TableInsert(instance, identifier)
@@ -737,13 +844,13 @@ CompressedLabelTree = ClassCompressedLabelTree {
                 end
 
                 -- scan bottom-left -> bottom-right
-                for k = x1, x2 - 1 do
-                    local x = k + 0.5
-                    -- DrawCircle({x, GetSurfaceHeight(x, z2Outside), z2Outside}, 0.5, 'ff0000')
+                kScan = x1
+                while kScan <= x2 - 1 do
+                    local x = kScan + 0.5
                     local neighbor = FindLeafXZ(grid, x, z2Outside)
                     if neighbor then
                         local identifier = neighbor.Identifier
-                        k = k + neighbor.Size - 1
+                        kScan = kScan + MathMax(1, neighbor.Size)
                         if not seen[identifier] then
                             seen[identifier] = true
                             TableInsert(instance, identifier)
@@ -754,13 +861,13 @@ CompressedLabelTree = ClassCompressedLabelTree {
                 end
 
                 -- scan left-top -> left-bottom
-                for k = z1, z2 - 1 do
-                    local z = k + 0.5
-                    -- DrawCircle({x1Outside, GetSurfaceHeight(x1Outside, z), z}, 0.5, 'ff0000')
+                kScan = z1
+                while kScan <= z2 - 1 do
+                    local z = kScan + 0.5
                     local neighbor = FindLeafXZ(grid, x1Outside, z)
                     if neighbor then
                         local identifier = neighbor.Identifier
-                        k = k + neighbor.Size - 1
+                        kScan = kScan + MathMax(1, neighbor.Size)
                         if not seen[identifier] then
                             seen[identifier] = true
                             TableInsert(instance, identifier)
@@ -771,13 +878,13 @@ CompressedLabelTree = ClassCompressedLabelTree {
                 end
 
                 -- scan right-top -> right-bottom
-                for k = z1, z2 - 1 do
-                    local z = k + 0.5
-                    -- DrawCircle({x2Outside, GetSurfaceHeight(x2Outside, z), z}, 0.5, 'ff0000')
+                kScan = z1
+                while kScan <= z2 - 1 do
+                    local z = kScan + 0.5
                     local neighbor = FindLeafXZ(grid, x2Outside, z)
                     if neighbor then
                         local identifier = neighbor.Identifier
-                        k = k + neighbor.Size - 1
+                        kScan = kScan + MathMax(1, neighbor.Size)
                         if not seen[identifier] then
                             seen[identifier] = true
                             TableInsert(instance, identifier)
@@ -794,8 +901,7 @@ CompressedLabelTree = ClassCompressedLabelTree {
                 -- scan top-left
                 local a, b
                 local neighbor = FindLeafXZ(grid, x1Outside, z1Outside)
-                -- DrawCircle({x1Outside, GetSurfaceHeight(x1Outside, z1Outside), z1Outside}, 0.5, 'ff0000')
-                if neighbor and not seen[neighbor] then
+                if neighbor and not seen[neighbor.Identifier] then
                     local identifier = neighbor.Identifier
                     seen[identifier] = true
                     a = FindLeafXZ(grid, x1Outside + 1, z1Outside)
@@ -808,8 +914,7 @@ CompressedLabelTree = ClassCompressedLabelTree {
 
                 -- scan top-right
                 neighbor = FindLeafXZ(grid, x2Outside, z1Outside)
-                -- DrawCircle({x2Outside, GetSurfaceHeight(x2Outside, z1Outside), z1Outside}, 0.5, 'ff0000')
-                if neighbor and not seen[neighbor] then
+                if neighbor and not seen[neighbor.Identifier] then
                     local identifier = neighbor.Identifier
                     seen[identifier] = true
                     a = FindLeafXZ(grid, x2Outside - 1, z1Outside)
@@ -821,9 +926,8 @@ CompressedLabelTree = ClassCompressedLabelTree {
                 end
 
                 -- scan bottom-left
-                -- DrawCircle({x1Outside, GetSurfaceHeight(x1Outside, z2Outside), z2Outside}, 0.5, 'ff0000')
                 neighbor = FindLeafXZ(grid, x1Outside, z2Outside)
-                if neighbor and not seen[neighbor] then
+                if neighbor and not seen[neighbor.Identifier] then
                     local identifier = neighbor.Identifier
                     seen[identifier] = true
                     a = FindLeafXZ(grid, x1Outside + 1, z2Outside)
@@ -835,9 +939,8 @@ CompressedLabelTree = ClassCompressedLabelTree {
                 end
 
                 -- scan bottom-right
-                -- DrawCircle({x2Outside, GetSurfaceHeight(x2Outside, z2Outside), z2Outside}, 0.5, 'ff0000')
                 neighbor = FindLeafXZ(grid, x2Outside, z2Outside)
-                if neighbor and not seen[neighbor] then
+                if neighbor and not seen[neighbor.Identifier] then
                     local identifier = neighbor.Identifier
                     seen[identifier] = true
                     a = FindLeafXZ(grid, x2Outside - 1, z2Outside)
@@ -856,6 +959,7 @@ CompressedLabelTree = ClassCompressedLabelTree {
     ---@param self NavTree
     ---@param stack table
     ---@param layer NavLayers
+    -- @intent Runs iterative stack DFS from every unlabeled pathable leaf (Label==0), assigning instance.Label and accumulating NavLabels[label].Area across the connected component.
     GenerateLabels = function(self, stack, layer)
 
         -- local scope for performance
@@ -887,7 +991,7 @@ CompressedLabelTree = ClassCompressedLabelTree {
                     local metadata = NavLabels[label]
 
                     -- assign the label, and then search through our neighbors to assign the same label to them
-                    self.Label = label
+                    instance.Label = label
                     metadata.Area = metadata.Area + ((0.01 * instance.Size) * (0.01 * instance.Size))
 
                     -- add our pathable neighbors to the stack
@@ -939,6 +1043,7 @@ CompressedLabelTree = ClassCompressedLabelTree {
     ---@param cache? NavLeaf[]
     ---@return NavLeaf[]
     ---@return number
+    -- @intent Collects all leaf tables in this tree into cache (nil-clearing trailing stale entries) and returns (cache, count).
     FindLeaves = function(self, cache)
         local head = 1
         cache = cache or {}
@@ -966,6 +1071,7 @@ CompressedLabelTree = ClassCompressedLabelTree {
     ---@param cache? NavLeaf[]
     ---@return NavLeaf[]
     ---@return number
+    -- @intent Collects all pathable (Label >= 0) leaf tables in this tree into cache (nil-clearing stale tail entries) and returns (cache, count).
     FindTraversableLeaves = function(self, cache)
         local head = 1
         cache = cache or {}
@@ -992,6 +1098,9 @@ CompressedLabelTree = ClassCompressedLabelTree {
 
     ---@param self NavTree
     ---@return NavLeaf?
+    -- @intent Returns the first NavLeaf in this tree matching label if self.Labels[label] is present, or nil.
+    -- @verify L2
+    -- @param label : Int
     FindLeafOfLabel = function(self, label)
 
         if not self.Labels[label] then
@@ -1017,6 +1126,13 @@ CompressedLabelTree = ClassCompressedLabelTree {
     ---@param size number           # Element count starting at { bx + ox, bz + oz }
     ---@param position Vector       # A position in world space
     ---@return NavLeaf?
+    -- @intent Delegates 3D world position lookup within tree bounds (bx, bz, size) to FindLeafXZ.
+    -- @verify L2
+    -- @param bx : Scalar
+    -- @param bz : Scalar
+    -- @param size : Scalar
+    -- @param position : Pos3
+    -- @requires size > 0
     FindLeaf = function(self, bx, bz, size, position)
         return self:FindLeafXZ(bx, bz, size, position[1], position[3])
     end,
@@ -1029,6 +1145,14 @@ CompressedLabelTree = ClassCompressedLabelTree {
     ---@param x number              # x-coordinate, in world space
     ---@param z number              # z-coordinate, in world space
     ---@return NavLeaf?
+    -- @intent Descends the flat quadtree array from self[1] to locate the NavLeaf containing world (x, z) inside [bx, bx+size] x [bz, bz+size], or nil if outside.
+    -- @verify L2
+    -- @param bx : Scalar
+    -- @param bz : Scalar
+    -- @param size : Scalar
+    -- @param x : Scalar
+    -- @param z : Scalar
+    -- @requires size > 0
     FindLeafXZ = function(self, bx, bz, size, x, z)
         -- check if we're inside in the area
         if x < bx or bx + size < x or z < bz or bz + size < z then
@@ -1084,6 +1208,7 @@ CompressedLabelTree = ClassCompressedLabelTree {
     --- Used for debugging
     ---@param self NavTree
     ---@param color Color
+    -- @intent Debug-renders unpathable (Label < 0) leaves in this tree as red wireframe squares.
     Draw = function(self, color, inset)
 
         -- local scope for performance
@@ -1113,6 +1238,7 @@ CompressedLabelTree = ClassCompressedLabelTree {
     ---
     --- Used for debugging
     ---@param self NavTree
+    -- @intent Debug-renders all leaves in this tree colored by LabelToColor (or red if unpathable).
     DrawLabels = function(self, inset)
 
         -- local scope for performance
@@ -1150,6 +1276,10 @@ CompressedLabelTree = ClassCompressedLabelTree {
 ---@return NavPathCache
 ---@return NavTerrainBlockCache
 ---@return NavLabelCache
+-- @intent Allocates and initializes the 8 reusable 2D terrain, depth, slope, blocking, and label scratch matrices for a cells x cells compression tile.
+-- @verify L2
+-- @param cells : Int
+-- @requires cells >= 1
 function InitCaches(cells)
     local tCache, dCache, daCache, pxCache, pzCache, pCache, bCache, rCache = {}, {}, {}, {}, {}, {}, {}, {}
 
@@ -1193,6 +1323,12 @@ end
 ---@param pzCache NavVerticalPathCache
 ---@param pCache NavPathCache
 ---@param bCache NavTerrainBlockCache
+-- @intent Samples heightmap, water depth, cliff walkability, skirmish PlayableRect bounds, and guarded terrainType.Blocking flags into scratch caches for tile (bx, bz, c).
+-- @verify L2
+-- @param bx : Scalar
+-- @param bz : Scalar
+-- @param c : Int
+-- @requires c >= 1
 function PopulateCaches(tCache, dCache, daCache, pxCache, pzCache, pCache, bCache, bx, bz, c)
     local MathAbs = MathAbs
     local GetTerrainHeight = GetTerrainHeight
@@ -1283,8 +1419,9 @@ function PopulateCaches(tCache, dCache, daCache, pxCache, pzCache, pCache, bCach
         local absZ = bz + z
         for x = 1, c do
             local absX = bx + x
+            local terrainType = GetTerrainType(absX, absZ)
             local blocked = (tlx <= absX and brx >= absX) and (tlz <= absZ and brz >= absZ) and
-                    (not GetTerrainType(absX, absZ).Blocking)
+                    (not (terrainType and terrainType.Blocking))
             bCache[z][x] = blocked
         end
     end
@@ -1297,6 +1434,10 @@ end
 ---@param rCache NavLabelCache
 ---@return boolean # all blocking
 ---@return boolean # all pathable
+-- @intent Populates rCache with 0 (land depth <= 0, non-blocking, walkable angle) or -1, returning (allBlocking, allPathable).
+-- @verify L2
+-- @param size : Int
+-- @requires size >= 1
 function ComputeLandPathingMatrix(size, daCache, pCache, bCache, rCache)
     local allBlocking = true
     local allPathable = true
@@ -1332,6 +1473,10 @@ end
 ---@param rCache NavLabelCache
 ---@return boolean # all blocking
 ---@return boolean # all pathable
+-- @intent Populates rCache with 0 (non-blocking and either water depth >= 1 or walkable angle) or -1, returning (allBlocking, allPathable).
+-- @verify L2
+-- @param size : Int
+-- @requires size >= 1
 function ComputeHoverPathingMatrix(size, daCache, pCache, bCache, rCache)
     local allBlocking = true
     local allPathable = true
@@ -1368,6 +1513,10 @@ end
 ---@param rCache NavLabelCache
 ---@return boolean # all blocking
 ---@return boolean # all pathable
+-- @intent Populates rCache with 0 (non-blocking and water depth >= MinWaterDepthNaval) or -1, returning (allBlocking, allPathable).
+-- @verify L2
+-- @param size : Int
+-- @requires size >= 1
 function ComputeNavalPathingMatrix(size, daCache, pCache, bCache, rCache)
     local allBlocking = true
     local allPathable = true
@@ -1402,6 +1551,10 @@ end
 ---@param rCache NavLabelCache
 ---@return boolean # all blocking
 ---@return boolean # all pathable
+-- @intent Populates rCache with 0 (non-blocking, walkable angle, and water depth <= MaxWaterDepthAmphibious) or -1, returning (allBlocking, allPathable).
+-- @verify L2
+-- @param size : Int
+-- @requires size >= 1
 function ComputeAmphPathingMatrix(size, daCache, pCache, bCache, rCache)
     local allBlocking = true
     local allPathable = true
@@ -1435,6 +1588,11 @@ end
 ---@param size number (square) size of each cell of the compression grid
 ---@param threshold number (square) size of the smallest acceptable leafs, used for culling
 ---@param mapHasWater boolean
+-- @intent Populates 16x16 flattened or quadtree-compressed label trees across Air, Land, Water (and Hover/Amphibious when mapHasWater) using shared scratch caches.
+-- @verify L2
+-- @param size : Int
+-- @param threshold : Int
+-- @requires size >= 1 and threshold >= 1
 local function GenerateCompressionGrids(size, threshold, mapHasWater)
 
     local navAir = NavGrids['Air'] --[[@as NavGrid]]
@@ -1508,6 +1666,7 @@ end
 
 --- Generates graphs that we can traverse, based on the compression grids
 ---@param mapHasWater boolean
+-- @intent Builds direct leaf neighbor lists and connected-component labels for Air, Land, Water (and Hover/Amphibious when mapHasWater).
 local function GenerateGraphs(mapHasWater)
     local navLand = NavGrids['Land'] --[[@as NavGrid]]
     local navWater = NavGrids['Water'] --[[@as NavGrid]]
@@ -1534,6 +1693,7 @@ local function GenerateGraphs(mapHasWater)
 end
 
 --- Culls generated labels that are too small and have no meaning
+-- @intent Flood-fills isolated connected components with Area < 0.16 and zero mass/hydrocarbon markers back to unpathable label -1.
 local function GenerateCullLabels()
     local navLabels = NavLabels
 
@@ -1574,6 +1734,7 @@ end
 
 --- Generates metadata for markers for quick access
 ---@param mapHasWater boolean
+-- @intent Associates Mass and Hydrocarbon markers with their Land/Amphibious/Hover NavLabels metadata (updating separate extractor and hydro counts and guarding nil leaves).
 local function GenerateMarkerMetadata(mapHasWater)
     local navLabels = NavLabels
 
@@ -1590,7 +1751,8 @@ local function GenerateMarkerMetadata(mapHasWater)
     for id, extractor in extractors do
         for _, grid in grids do
             local layer = grid.Layer
-            local label = grid:FindLeaf(extractor.position).Label
+            local leaf = grid:FindLeaf(extractor.position)
+            local label = leaf and leaf.Label or -1
 
             if label > 0 then
                 navLabels[label].NumberOfExtractors = navLabels[label].NumberOfExtractors + 1
@@ -1607,12 +1769,14 @@ local function GenerateMarkerMetadata(mapHasWater)
     local hydrocarbons = import("/lua/sim/markerutilities.lua").GetMarkersByType('Hydrocarbon')
 
     for id, hydro in hydrocarbons do
-        for layer, grid in grids do
-            local label = grid:FindLeaf(hydro.position).Label
+        for _, grid in grids do
+            local layer = grid.Layer
+            local leaf = grid:FindLeaf(hydro.position)
+            local label = leaf and leaf.Label or -1
 
             if label > 0 then
-                navLabels[label].NumberOfExtractors = navLabels[label].NumberOfExtractors + 1
-                table.insert(navLabels[label].ExtractorMarkers, hydro)
+                navLabels[label].NumberOfHydrocarbons = navLabels[label].NumberOfHydrocarbons + 1
+                table.insert(navLabels[label].HydrocarbonMarkers, hydro)
 
                 if not hydro.NavLabel then
                     hydro.NavLabel = label
@@ -1625,10 +1789,11 @@ end
 
 --- Computes various fields for the root nodes
 ---@param mapHasWater boolean
+-- @intent Computes per-tree NavSection clusters, normalized label/section area ratios (using max map dimension), and cross-tree section adjacency across active grids.
 local function ComputeTreeInformation(mapHasWater)
 
     local cache = {}
-    local size = ScenarioInfo.size[1] / LabelCompressionTreesPerAxis
+    local size = MathMax(ScenarioInfo.size[1], ScenarioInfo.size[2]) / LabelCompressionTreesPerAxis
     local area = ((0.01 * size) * (0.01 * size))
 
     local grids = {
@@ -1644,6 +1809,7 @@ local function ComputeTreeInformation(mapHasWater)
 
     ---@param a NavLeaf
     ---@param b NavLeaf
+    -- @intent Comparator sorting NavLeaf entries in descending Size order.
     local function SortLeaves(a, b)
         return a.Size > b.Size
     end
@@ -1651,6 +1817,10 @@ local function ComputeTreeInformation(mapHasWater)
     ---@param tree NavTree
     ---@param leaves NavLeaf[]
     ---@param count number
+    -- @intent Partitions positive-label leaves within tree into contiguous NavSection clusters with size-weighted Center positions and guarded positive-divisor normalization.
+    -- @verify L2
+    -- @param count : Int
+    -- @requires count >= 0
     local function ComputeSections(tree, leaves, count)
         ---@type table <number, NavLeaf[]>
         local output = { }
@@ -1764,6 +1934,7 @@ local function ComputeTreeInformation(mapHasWater)
     end
 
     ---@param tree NavTree
+    -- @intent Computes fractional area coverage ratios for each label and NavSection inside tree, guarding against zero total tile area.
     local function ComputeLabelArea(tree)
         -- sum up the area for the tree as a whole
         local safeArea = math.max(1e-6, area or 0)
@@ -1797,6 +1968,7 @@ local function ComputeTreeInformation(mapHasWater)
     end
 
     ---@param tree NavTree
+    -- @intent Populates cross-tree neighbor section lists for every NavSection in tree, filtering out tiny neighbor sections with Area <= 0.05.
     local function ComputeNeighbors(tree)
 
         local thresholdArea = 0.05
@@ -1854,11 +2026,19 @@ local function ComputeTreeInformation(mapHasWater)
 end
 
 --- Generates a navigational mesh based on the heightmap
+-- @intent Resets all navigation mesh state and ID counters, generates compressed grids, neighbor graphs, marker metadata, label culling, and tree sections, logs memory stats, syncs NavLayerData, and marks Generated = true.
 function Generate()
 
     -- reset state
     NavGrids = {}
     NavLabels = {}
+    NavLeaves = {}
+    NavTrees = {}
+    NavSections = {}
+    HashCache = {}
+    CellIdentifier = 0
+    SectionIdentifier = 0
+    TreeIdentifier = 0
     LabelIdentifier = 0
 
     local start = GetSystemTimeSecondsOnlyForProfileUse()
@@ -1938,7 +2118,4 @@ function Generate()
 
     Sync.NavLayerData = NavLayerData
     Generated = true
-
-    -- allows debugging tools to function
-    import('/mods/M28AI/lua/AI/LOUD/M28NavGenerator.lua')
 end

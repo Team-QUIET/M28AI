@@ -1148,6 +1148,7 @@ LobbyGlobalOptions = {
         help = 'If combined armies are enabled, this determines whether units starting control will be based on their parent/constructing unit',
         key = 'M28CAInherit',
         pref = 'pref_M28CAInherit',
+        bUseKeyAsValueInScenarioInfo = true,
         values = {
             { --By having values in table like this, it means that FAF will record the key in ScenarioInfo.Options (not the text)
                 text = 'Yes',
@@ -1167,6 +1168,7 @@ LobbyGlobalOptions = {
         help = 'If combined armies are enabled, then this prevents factories controlled by the AI from building engineers',
         key = 'M28CAEngi',
         pref = 'pref_M28CAEngi',
+        bUseKeyAsValueInScenarioInfo = true,
         values = {
             { --By having values in table like this, it means that FAF will record the key in ScenarioInfo.Options (not the text)
                 text = 'Disable',
@@ -1186,6 +1188,7 @@ LobbyGlobalOptions = {
         help = 'Should M28 help by assisting player experimentals; gifting asfs to the air player; and gifting mexes it builds in a teammate\'s base',
         key = 'M28Teammate',
         pref = 'pref_M28Teammate',
+        bUseKeyAsValueInScenarioInfo = true,
         values = {
             { --By having values in table like this, it means that FAF will record the key in ScenarioInfo.Options (not the text)
                 text = 'Yes',

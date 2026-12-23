@@ -27,12 +27,20 @@ local MathFloor = math.floor
 Stack = ClassSimple {
 
     ---@param self Stack
+    -- @intent Initializes an empty LIFO Stack with self.Size = 0.
+    -- @verify L2
+    -- @param self : Table
     __init = function(self)
         self.Size = 0
     end,
 
     ---@param self Stack
     ---@param element any
+    -- @intent Pushes element onto the top of the Stack at index self.Size + 1 and increments self.Size.
+    -- @verify L2
+    -- @param self : Table
+    -- @param self.Size : Int
+    -- @requires self.Size >= 0
     Push = function(self, element)
         local size = self.Size
         self[size + 1] = element
@@ -41,6 +49,11 @@ Stack = ClassSimple {
 
     ---@param self Stack
     ---@return any
+    -- @intent Pops and returns the top Stack element while decrementing self.Size when non-empty; returns nil when self.Size <= 0.
+    -- @verify L2
+    -- @param self : Table
+    -- @param self.Size : Int
+    -- @requires self.Size >= 0
     Pop = function(self)
         local size = self.Size
         if size > 0 then
@@ -52,11 +65,19 @@ Stack = ClassSimple {
 
     ---@param self Stack
     ---@return boolean
+    -- @intent Returns true iff the Stack has zero elements (self.Size == 0).
+    -- @verify L2
+    -- @param self : Table
+    -- @param self.Size : Int
+    -- @requires self.Size >= 0
     Empty = function(self)
         return self.Size == 0
     end,
 
     ---@param self Stack
+    -- @intent Resets the Stack logical size to 0 without reallocating backing storage.
+    -- @verify L2
+    -- @param self : Table
     Clear = function(self)
         self.Size = 0
     end,
@@ -68,6 +89,9 @@ Stack = ClassSimple {
 NavHeap = ClassSimple {
 
     ---@param self NavHeap
+    -- @intent Initializes an empty binary min-heap keyed by HeapTotalCosts with self.Heap = {} and self.HeapSize = 0.
+    -- @verify L2
+    -- @param self : Table
     __init = function(self)
         self.Heap = {}
         self.HeapSize = 0
@@ -75,17 +99,36 @@ NavHeap = ClassSimple {
 
     ---@param self NavHeap
     ---@return boolean
+    -- @intent Returns true iff the NavHeap contains zero elements (self.HeapSize == 0).
+    -- @verify L2
+    -- @param self : Table
+    -- @param self.HeapSize : Int
+    -- @requires self.HeapSize >= 0
     IsEmpty = function(self)
         return self.HeapSize == 0
     end,
 
     ---@param self NavHeap
+    -- @intent Clears all active slots 1..self.HeapSize to nil (preventing dead node retention) and resets self.HeapSize = 0.
+    -- @verify L2
+    -- @param self : Table
+    -- @param self.HeapSize : Int
+    -- @requires self.HeapSize >= 0
     Clear = function(self)
+        local heap = self.Heap
+        for i = 1, self.HeapSize do
+            heap[i] = nil
+        end
         self.HeapSize = 0
     end,
 
     ---@param self NavHeap
     ---@return NavPathingData?
+    -- @intent Extracts and returns the minimum-cost root node from NavHeap, promotes the tail element, decrements self.HeapSize, and restores min-heap order via Heapify; returns nil if empty.
+    -- @verify L2
+    -- @param self : Table
+    -- @param self.HeapSize : Int
+    -- @requires self.HeapSize >= 0
     ExtractMin = function(self)
         local heap = self.Heap
         local heapSize = self.HeapSize
@@ -113,6 +156,11 @@ NavHeap = ClassSimple {
 
     --- 'Bubble down' operation, applied when we extract an element from the heap
     ---@param self NavHeap
+    -- @intent Sifts the root element downward to restore min-heap ordering on HeapTotalCosts, stopping on equal-cost ties without redundant swaps.
+    -- @verify L2
+    -- @param self : Table
+    -- @param self.HeapSize : Int
+    -- @requires self.HeapSize >= 0
     Heapify = function(self)
         local heap = self.Heap
         local heapSize = self.HeapSize
@@ -132,9 +180,9 @@ NavHeap = ClassSimple {
                 min = right
             end
 
-            -- if min has higher value than the index it means we restored heap properties
+            -- if min has higher or equal value than the index it means we restored heap properties
             -- and can break the loop
-            if heap[min].HeapTotalCosts > heap[index].HeapTotalCosts then
+            if heap[min].HeapTotalCosts >= heap[index].HeapTotalCosts then
                 return
             end
 
@@ -152,6 +200,11 @@ NavHeap = ClassSimple {
 
     --- 'Bubble up' operation, applied when we insert a new element into the heap
     ---@param self NavHeap
+    -- @intent Sifts the newly appended element at self.HeapSize upward via MathFloor(index / 2) to restore min-heap ordering on HeapTotalCosts, stopping on ties.
+    -- @verify L2
+    -- @param self : Table
+    -- @param self.HeapSize : Int
+    -- @requires self.HeapSize >= 0
     Rootify = function(self)
         local heap = self.Heap
         local index = self.HeapSize
@@ -159,8 +212,8 @@ NavHeap = ClassSimple {
         local parent = MathFloor(index / 2)
         while parent >= 1 do
 
-            -- if parent value is smaller than index value it means we restored correct order of the elements
-            if heap[parent].HeapTotalCosts < heap[index].HeapTotalCosts then
+            -- if parent value is smaller or equal to index value it means we restored correct order of the elements
+            if heap[parent].HeapTotalCosts <= heap[index].HeapTotalCosts then
                 return
             end
 
@@ -178,6 +231,11 @@ NavHeap = ClassSimple {
 
     ---@param self NavHeap
     ---@param element NavPathingData
+    -- @intent Appends element at self.Heap[self.HeapSize + 1] and restores min-heap ordering via Rootify.
+    -- @verify L2
+    -- @param self : Table
+    -- @param self.HeapSize : Int
+    -- @requires self.HeapSize >= 0
     Insert = function(self, element)
         self.HeapSize = self.HeapSize + 1
         self.Heap[self.HeapSize] = element
