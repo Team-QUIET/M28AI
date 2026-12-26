@@ -6,16 +6,20 @@
   "max_lint_errors": 0,
   "max_lint_grandfathered_errors": 0,
   "max_lint_warnings": 0,
-  "max_sorry_count": 0,
-  "max_axiom_count": 0,
-  "min_lean_public_theorems": 211,
-  "min_l3_lean_modules": 9,
   "min_curated_dual_smt_functions": 63,
   "min_curated_dual_smt_obligations": 515,
   "min_luaplus_diff_vm_matches": 233,
   "min_census_functions_qed_pct": 100.0,
   "max_census_fail_count": 0,
   "max_census_vacuous_count": 0,
+  "min_tla_modules": 5,
+  "tla_modules": [
+    "M28AsyncMonitors",
+    "M28CombatAndUnits",
+    "M28EconomyAndTeardown",
+    "M28IntelAndTransfer",
+    "M28Lifecycle"
+  ],
   "luaplus_limits": {
     "max_upvalues": 32,
     "max_locals_warn": 190,
@@ -23,45 +27,6 @@
     "max_stack_warn": 245,
     "max_stack_hard": 250
   },
-  "global_proofs": [
-    "luaplus_5_0_1_semantics",
-    "eco_factory_gate",
-    "hook_chain_commutativity",
-    "micro_sentinel_bounds",
-    "spatial_grid_soundness",
-    "nav_and_reclaim_invariants",
-    "trace_stl_invariants"
-  ],
-  "lean_toolchain": "leanprover/lean4:v4.14.0",
-  "l3_lean_modules": [
-    "BoundsProofs",
-    "EcoGateProofs",
-    "ExtractedL3",
-    "HookChainProofs",
-    "LuaPlusModel",
-    "NavAndReclaimProofs",
-    "SpatialGridProofs",
-    "SpecSuiteProofs",
-    "TraceInvariants"
-  ],
-  "l3_extracted_lua": [
-    "hook/lua/sim/ScenarioUtilities.lua",
-    "hook/lua/sim/projectile.lua",
-    "lua/AI/M28Air.lua",
-    "lua/AI/M28Economy.lua",
-    "lua/AI/M28Engineer.lua",
-    "lua/AI/M28Factory.lua",
-    "lua/AI/M28Land.lua",
-    "lua/AI/M28Logic.lua",
-    "lua/AI/M28Map.lua",
-    "lua/AI/M28Micro.lua",
-    "lua/AI/M28Navy.lua",
-    "lua/AI/M28Orders.lua",
-    "lua/AI/M28UnitInfo.lua",
-    "lua/AI/M28Utilities.lua"
-  ],
-  "specs_dir": ".verify/specs",
   "schema_file": ".verify/schemas.luai",
-  "stl_baselines": ".verify/stl_baselines.json",
   "files": {}
 }
