@@ -8152,12 +8152,17 @@ function CanFundFactoryUpgrade(oFactory, sUpgrade, oAdditionalEngineer)
     local tTeam = M28Team.tTeamData[aiBrain.M28Team]
     local iBrains = math.max(1, tTeam[M28Team.subrefiActiveM28BrainCount] or 1)
     local iMultiplier = math.max(1, tTeam[M28Team.refiHighestBrainResourceMultiplier] or 1)
+    local bSupportAirTransition = not(oAdditionalEngineer)
+        and sUpgrade and EntityCategoryContains(categories.SUPPORTFACTORY, sUpgrade)
+        and not(tTeam[M28Team.subrefbTeamIsStallingEnergy])
+        and (tTeam[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.55
     -- Replacing this factory's production must remain funded after all current spending
     -- and unstarted factory commitments, not merely fit a percentage of gross income.
-    return GetProjectedFactoryResourceAdmission(iCandidateMass - iCurrentMass, iPendingMass, iDuration,
+    -- Unassisted SUPPORTFACTORY transitions whose HQ is already unlocked only need mass-budget + energy admission.
+    return (bSupportAirTransition or GetProjectedFactoryResourceAdmission(iCandidateMass - iCurrentMass, iPendingMass, iDuration,
         tTeam[M28Team.subrefiTeamNetMass] or 0, tTeam[M28Team.subrefiTeamGrossMass] or 0,
         tTeam[M28Team.subrefiTeamMassStored] or 0, iMassCapacity, iFactoryMassStorageReserveRatio,
-        iFactoryNetMassReservePerBrain, iBrains, iMultiplier, iUnassistedDuration, iCurrentMass)
+        iFactoryNetMassReservePerBrain, iBrains, iMultiplier, iUnassistedDuration, iCurrentMass))
         and GetProjectedFactoryResourceAdmission(iCandidateEnergy - iCurrentEnergy, iPendingEnergy, iDuration,
             tTeam[M28Team.subrefiTeamNetEnergy] or 0, tTeam[M28Team.subrefiTeamGrossEnergy] or 0,
             tTeam[M28Team.subrefiTeamEnergyStored] or 0, iEnergyCapacity, iFactoryEnergyStorageReserveRatio,
@@ -8302,6 +8307,13 @@ GetEngineerProductionAllocation = function(aiBrain, oFactory, sBlueprint, iMassD
         end
         if iWanted <= iPendingBuildPower and not(bMassOverflow) then return false, 'EngineerWorkCovered' end
     end
+    -- Cap optional T3 engineer floods so high build-power demand does not hijack factories into 40+ T3 engineers.
+    if iTech >= 3 and (tTeam[M28Team.subrefiTeamAverageMassPercentStored] or 0) < 0.85 then
+        local iMaxT3Workers = math.min(24, math.max(10, math.floor((aiBrain[M28Economy.refiGrossMassBaseIncome] or 0) * 10 / 14)))
+        if iTechWorkers + iPendingTechWorkers >= iMaxT3Workers then
+            return false, 'EngineerTechCapReached'
+        end
+    end
     if EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oFactory.UnitId) and iTech < GetLandProductionTech(oFactory) then
         return false, 'EngineerAwaitingFactoryTransition'
     end
@@ -8355,7 +8367,46 @@ GetLandSupportFactoryTransition = function(aiBrain, oFactory)
     return sUpgrade
 end
 
--- @intent Return true iff enemy air threat is positive, the air subteam lacks air control, and its AirAA threat is below max(300, 90% of enemy total air threat).
+-- @intent Return a SUPPORTFACTORY upgrade blueprint for an under-tech air factory on skirmish maps once this brain's Air HQ has unlocked the higher tech, energy is >=50% and unstalled, and concurrent team air-upgrade count/cost/energy budgets allow; otherwise nil.
+-- @verify L2
+-- @param aiBrain : Object
+-- @param oFactory : Object
+GetAirSupportFactoryTransition = function(aiBrain, oFactory)
+    if M28Map.bIsCampaignMap
+            or (aiBrain[M28Economy.refiOurHighestAirFactoryTech] or 0) <= M28UnitInfo.GetUnitTechLevel(oFactory) then return nil end
+    local sUpgrade = M28UnitInfo.GetUnitUpgradeBlueprint(oFactory, true)
+    if not(sUpgrade) or not(EntityCategoryContains(categories.SUPPORTFACTORY, sUpgrade)) then return nil end
+    local tTeamData = M28Team.tTeamData[aiBrain.M28Team]
+    if GetFactoryEcoState(aiBrain).bStallingEnergy
+            or (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) < 0.5 then return nil end
+    local iMass, iEnergy = GetFactoryBlueprintResourceProfile(oFactory, sUpgrade)
+    if not(iMass) then return nil end
+    iMass, iEnergy = GetFactoryAssistedCombatDrain(oFactory, sUpgrade, iMass, iEnergy)
+    local iRemainingCost = __blueprints[sUpgrade].Economy.BuildCostMass
+    local iUpgrades = 0
+    for _, oOther in GetTeamManagedFactories(aiBrain, aiBrain.M28Team) do
+        if oOther ~= oFactory and EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oOther.UnitId) then
+            local sOther = oOther[refsPendingFactoryUpgradeBlueprint]
+            if oOther:IsUnitState('Upgrading') or oOther:IsUnitState('BeingUpgraded') then
+                sOther = M28UnitInfo.GetUnitUpgradeBlueprint(oOther, true)
+            end
+            if sOther then
+                local iOtherMass, iOtherEnergy = GetFactoryBlueprintResourceProfile(oOther, sOther)
+                if not(iOtherMass) then return nil end
+                iOtherMass, iOtherEnergy = GetFactoryAssistedCombatDrain(oOther, sOther, iOtherMass, iOtherEnergy)
+                iMass, iEnergy = iMass + iOtherMass, iEnergy + iOtherEnergy
+                iRemainingCost = iRemainingCost + __blueprints[sOther].Economy.BuildCostMass * (1 - (oOther:GetWorkProgress() or 0))
+                iUpgrades = iUpgrades + 1
+            end
+        end
+    end
+    if iUpgrades >= math.max(1, tTeamData[M28Team.subrefiActiveM28BrainCount] or 1)
+            or iRemainingCost > (tTeamData[M28Team.subrefiTeamGrossMass] or 0) * 600 * 0.25
+            or iEnergy > (tTeamData[M28Team.subrefiTeamGrossEnergy] or 0) * 0.30 then return nil end
+    return sUpgrade
+end
+
+-- @intent Return true iff enemy air threat is positive, the air subteam lacks air control, and its AirAA threat is below max(300, enemy AirAA * controlFactor, 95% of enemy total air threat).
 -- @verify L2
 -- @param iTeam : Int
 -- @param iAirSubteam : Int
@@ -8363,10 +8414,14 @@ function IsAirSubteamUrgentlyNeedingAirAA(iTeam, iAirSubteam)
     local tTeam = M28Team and M28Team.tTeamData and M28Team.tTeamData[iTeam]
     local tAir = M28Team and M28Team.tAirSubteamData and M28Team.tAirSubteamData[iAirSubteam]
     if not(tTeam and tAir) then return false end
-    local iEnemyAir = (tTeam[M28Team.refiEnemyAirAAThreat] or 0) + (tTeam[M28Team.refiEnemyAirToGroundThreat] or 0)
+    local iEnemyAirAA = tTeam[M28Team.refiEnemyAirAAThreat] or 0
+    local iEnemyAirToGround = tTeam[M28Team.refiEnemyAirToGroundThreat] or 0
+    local iEnemyAir = iEnemyAirAA + iEnemyAirToGround
     if iEnemyAir <= 0 or tAir[M28Team.refbHaveAirControl] then return false end
     local iOurAA = tAir[M28Team.subrefiOurAirAAThreat] or 0
-    return iOurAA < math.max(300, iEnemyAir * 0.9)
+    local iControlFactor = math.max(1.15, tAir[M28Team.refiAirControlFactor] or 1.15)
+    local iTargetAA = math.max(300, iEnemyAirAA * iControlFactor, iEnemyAir * 0.95)
+    return iOurAA < iTargetAA
 end
 
 -- @intent Evaluate whether adding oFactory's sBlueprint (and optional engineer) fits within team combined combat mass (45%) and energy (55%) shares while protecting unused land headroom (unless overflowing or under urgent air/naval defense) and water-map shifts; returns (bBoth, bMassOk, iLandHeadroom, bEnergyOk, iLandMass).
@@ -8426,7 +8481,8 @@ local function IsCombinedCombatBudgetAvailable(aiBrain, oFactory, sBlueprint, iM
     local bNaval = not(bLand) and not(bAir)
     local bMassAvailable = iMassDrain + iLandHeadroom <= iGrossMass * (iCombatMassShare - (bNaval and 0 or iWaterMapShift))
         and not(bLand and iWaterMapShift > 0 and iLandMass > iGrossMass * iLandMassShare * iWaterMapLandShareFactor)
-    local bEnergyAvailable = iEnergyDrain <= (tTeamData[M28Team.subrefiTeamGrossEnergy] or 0) * iCombatEnergyShare
+    local iEffectiveEnergyShare = (bAirDefence and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.60) and math.max(iCombatEnergyShare, 0.65) or iCombatEnergyShare
+    local bEnergyAvailable = iEnergyDrain <= (tTeamData[M28Team.subrefiTeamGrossEnergy] or 0) * iEffectiveEnergyShare
     return bMassAvailable and bEnergyAvailable, bMassAvailable, iLandHeadroom, bEnergyAvailable, iLandMass
 end
 
@@ -8692,14 +8748,30 @@ GetFactoryProductionAdmission = function(aiBrain, oFactory, sBlueprint, oAdditio
     if bSharedCombat then
         bAirBudget, bAirMassAvailable, iAirLandHeadroom, bAirEnergyAvailable = IsCombinedCombatBudgetAvailable(aiBrain, oFactory, sBlueprint, iCandidateMassDrain, iCandidateEnergyDrain, oAdditionalEngineer, toManagedFactories)
     end
+    local bUrgentAirAA = bSharedCombat and M28UnitInfo.refCategoryAirAA
+        and EntityCategoryContains(M28UnitInfo.refCategoryAirAA, sBlueprint)
+        and type(IsAirSubteamUrgentlyNeedingAirAA) == 'function'
+        and IsAirSubteamUrgentlyNeedingAirAA(iTeam, aiBrain.M28AirSubteam)
+    local iGrossMassPerBrain = (tTeamData[M28Team.subrefiTeamGrossMass] or 0) / math.max(1, tDetails.iActiveBrains)
+    local bUrgentAirMassStallBypass = bUrgentAirAA
+        and iGrossMassPerBrain >= 12
+        and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.70
     -- Unassisted air/naval combat within its bounded combat share should not sit idle behind
-    -- engineer mass spending when the team is neither mass-stalling nor energy-stalling.
+    -- engineer mass spending when the team is neither mass-stalling nor energy-stalling; on a
+    -- mature economy (>=120 m/s per brain) urgent AirAA defense also survives engineer mass drain.
     local bContinuousAirReserve = bSharedCombat and bAirBudget
         and not(oAdditionalEngineer)
         and tDetails.iCandidateMassDrain <= iCandidateMassDrain + 0.0001
         and not(tFactoryEco.bStallingEnergy)
-        and not(tFactoryEco.bStallingMass)
+        and (not(tFactoryEco.bStallingMass) or bUrgentAirMassStallBypass)
         and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.45
+    local bUrgentAssistedAirReserve = bSharedCombat and bUrgentAirAA and bAirBudget
+        and oAdditionalEngineer ~= nil
+        and M28UnitInfo.GetBlueprintTechLevel(sBlueprint) >= 3
+        and iGrossMassPerBrain >= 15
+        and not(tFactoryEco.bStallingEnergy)
+        and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.60
+        and tDetails.iCandidateMassDrain <= (tTeamData[M28Team.subrefiTeamGrossMass] or 0) * 0.25
     local bEngineerReserve, sEngineerReason, bRecoveryEngineer
     if EntityCategoryContains(M28UnitInfo.refCategoryEngineer, sBlueprint) then
         bEngineerReserve, sEngineerReason, bRecoveryEngineer = GetEngineerProductionAllocation(aiBrain, oFactory, sBlueprint, iCandidateMassDrain, iCandidateEnergyDrain)
@@ -8767,7 +8839,7 @@ GetFactoryProductionAdmission = function(aiBrain, oFactory, sBlueprint, oAdditio
         local bLandCombined, _, _, _, iLandMass = IsCombinedCombatBudgetAvailable(aiBrain, oFactory, sBlueprint, iCandidateMassDrain, iCandidateEnergyDrain, nil, toManagedFactories)
         bContinuousLandFunded = bLandCombined and (iLandMass or 0) <= (tTeamData[M28Team.subrefiTeamGrossMass] or 0) * iLandMassShare
     end
-    if not(bMassAllowed) and not(bContinuousAirReserve or bContinuousLandFunded or bEngineerReserve or bInitialT3CombatReserve or bContinuousLandReserve) then
+    if not(bMassAllowed) and not(bContinuousAirReserve or bUrgentAssistedAirReserve or bContinuousLandFunded or bEngineerReserve or bInitialT3CombatReserve or bContinuousLandReserve) then
         return FinishAdmission(false, 'ProjectedMassShortfall')
     end
 
@@ -8792,7 +8864,7 @@ GetFactoryProductionAdmission = function(aiBrain, oFactory, sBlueprint, oAdditio
     if bEnergyAllowed then
         oFactory.M28CombatEnergyDemand = nil
         return FinishAdmission(true, bEngineerReserve and sEngineerReason or bMassAllowed and not(tFactoryEco.bStallingMass) and 'ProjectedAffordable'
-            or (bContinuousAirReserve and 'ContinuousAirFunded' or bContinuousLandFunded and 'ContinuousLandFunded' or bInitialT3CombatReserve and 'InitialT3CombatReserve' or 'ContinuousLandReserve'))
+            or ((bContinuousAirReserve or bUrgentAssistedAirReserve) and 'ContinuousAirFunded' or bContinuousLandFunded and 'ContinuousLandFunded' or bInitialT3CombatReserve and 'InitialT3CombatReserve' or 'ContinuousLandReserve'))
     end
 
     RecordCombatEnergyDemand()
@@ -10516,7 +10588,7 @@ function IdleFactoryMonitor(aiBrain)
     end
 end
 
--- @intent Return false for optional air-factory engineer builds once aiBrain owns >=28 engineers, or >=12 engineers while the air subteam urgently needs AirAA; otherwise true.
+-- @intent Return false for optional air-factory engineer builds once aiBrain owns >=28 engineers, >=12 T3 engineers (at T3), or >=12 engineers while the air subteam urgently needs AirAA; otherwise true.
 -- @verify L2
 -- @param aiBrain : Object
 -- @param iTeam : Int
@@ -10524,6 +10596,10 @@ end
 local function ShouldAirFactoryBuildOptionalEngineer(aiBrain, iTeam, iAirSubteam)
     local iEngineers = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer)
     if iEngineers >= 28 then return false end
+    if M28Economy and ((aiBrain[M28Economy.refiOurHighestAirFactoryTech] or 0) >= 3 or (aiBrain[M28Economy.refiOurHighestLandFactoryTech] or 0) >= 3) then
+        local iT3Engineers = aiBrain:GetCurrentUnits((_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategoryEngineer * categories.TECH3)))
+        if iT3Engineers >= 12 then return false end
+    end
     if iEngineers >= 12 and IsAirSubteamUrgentlyNeedingAirAA(iTeam, iAirSubteam) then return false end
     return true
 end
@@ -10701,6 +10777,13 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
         if sUpgrade and M28Team.CanStartAirHQTechCatchup(oFactory, sUpgrade) then
             return sUpgrade
         end
+    end
+
+    -- Upgrade under-tech air support factories to unlocked HQ tech (matching GetLandSupportFactoryTransition)
+    -- instead of idling or building obsolete T1/T2 aircraft while a T3 Air HQ already exists.
+    local sAirSupportUpgrade = type(GetAirSupportFactoryTransition) == 'function' and GetAirSupportFactoryTransition(aiBrain, oFactory) or nil
+    if sAirSupportUpgrade then
+        return sAirSupportUpgrade
     end
 
     -- Preserve the existing first-transport paths before optional reserve building.
@@ -12073,7 +12156,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
                 --Engineers if we need them for our core zone and are at T3 and are defending against arti, and are building <= 2 engineers in this zone
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
-                if tLZTeamData[M28Map.subrefTbWantBP] and iFactoryTechLevel >= 3 and (M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti] or M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 500) then
+                if tLZTeamData[M28Map.subrefTbWantBP] and iFactoryTechLevel >= 3 and ShouldAirFactoryBuildOptionalEngineer(aiBrain, iTeam, iAirSubteam) and (M28Team.tTeamData[iTeam][M28Team.refbDefendAgainstArti] or M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 500) then
                     local iCurBPWanted = tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][1] + tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][2] + tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][3]
                     if iCurBPWanted > 30 and (iEngineersUnderConstruction <= 3 or iPercentOfFactoriesBuildingEngineers < math.max(0.25, M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored])) then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iEngineersUnderConstruction='..iEngineersUnderConstruction..'; bHaveLowMass='..tostring(bHaveLowMass)..'; iCurBPWanted='..iCurBPWanted) end
@@ -12435,7 +12518,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
     end
     --Engineers if thisi s an Air HQ and we need BP of this tech level or lower, and have at least 1k mass stored on our team with positive mass income
     iCurrentConditionToTry = iCurrentConditionToTry + 1
-    if M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 1000 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] > 0 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.35) and EntityCategoryContains(M28UnitInfo.refCategoryAirHQ, oFactory.UnitId) and tLZTeamData[M28Map.subrefTbWantBP] and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 3 then
+    if ShouldAirFactoryBuildOptionalEngineer(aiBrain, iTeam, iAirSubteam) and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 1000 and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetMass] > 0 or M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.35) and EntityCategoryContains(M28UnitInfo.refCategoryAirHQ, oFactory.UnitId) and tLZTeamData[M28Map.subrefTbWantBP] and aiBrain[M28Economy.refiGrossMassBaseIncome] >= 3 then
         local bWantBPOfThisTech = false
         for iCurTech = iFactoryTechLevel, 1, -1 do
             if tLZTeamData[M28Map.subrefTBuildPowerByTechWanted][iCurTech] > 0 then

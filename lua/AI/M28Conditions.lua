@@ -1930,7 +1930,8 @@ function ShouldDelayAirTechForLandPressure(aiBrain, tLZData, tLZTeamData, iTeam)
     local bSevereAirEmergency = TeamIsFarBehindOnAir(iTeam)
             or ((M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] or 0) >= math.max(2500, iEnemyZoneThreat * 1.5)
                 and not(TeamHasAirControl(iTeam))
-                and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] or 0) < 3)
+                and ((M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] or 0) < 3
+                    or (M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] or 0) >= 6000))
 
     local bNeedAirForNavy = aiBrain[M28Overseer.refbPrioritiseNavy]
             and aiBrain.M28AirSubteam
@@ -2860,8 +2861,17 @@ function DoWeWantAirFactoryInsteadOfLandFactory(iTeam, tLZData, tLZTeamData, oOp
         end
 
 
+        local iTeamAirFacCount = (M28Team.tTeamData[iTeam][M28Team.subrefiTotalFactoryCountByType] and M28Team.tTeamData[iTeam][M28Team.subrefiTotalFactoryCountByType][M28Factory.refiFactoryTypeAir]) or 0
+        local bHealthyAirEnergyForScale = not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])
+                and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.55
+                and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossEnergy] or 0) >= 500 * math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or 1)
+        local bUrgentAirFactoryScale = bHealthyAirEnergyForScale
+                and iLandFactoriesHave >= 4
+                and iTeamAirFacCount < 4 * math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or 1)
+                and (TeamIsFarBehindOnAir(iTeam) or (aiBrain.M28AirSubteam and M28Factory.IsAirSubteamUrgentlyNeedingAirAA and M28Factory.IsAirSubteamUrgentlyNeedingAirAA(iTeam, aiBrain.M28AirSubteam)))
+
         --Recently failed to build anything at air fac, and either dont have low power or are on the same island as the nearest enemy base, or have dangerous enemies nearby, or are overflowing mass
-        if GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadNothingToBuildForAirFactory] or -100) <= 10 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] or 0) > 0
+        if not(bUrgentAirFactoryScale) and GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadNothingToBuildForAirFactory] or -100) <= 10 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] or 0) > 0
                 and ((GetGameTimeSeconds() - (tLZTeamData[M28Map.subrefiTimeAirFacHadNothingToBuild] or -100) <= 5 or tLZTeamData[M28Map.subrefbDangerousEnemiesInThisLZ]) or (not(HaveLowPower(iTeam) and GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadNothingToBuildForAirFactory] or -100) <= 1.5)))
                 and (tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] or iLandFactoriesHave < 3 or NavUtils.GetTerrainLabel(M28Map.refPathingTypeLand, tLZData[M28Map.subrefMidpoint]) == NavUtils.GetTerrainLabel(M28Map.refPathingTypeLand, tLZTeamData[M28Map.reftClosestEnemyBase]) or (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= math.min(0.5 + 0.1 * iLandFactoriesHave, 0.95)))
         then
@@ -3102,9 +3112,9 @@ function DoWeWantAirFactoryInsteadOfLandFactory(iTeam, tLZData, tLZTeamData, oOp
                                     end
                                     if iLandFactoriesHave >= 6 and M28Map.iMapSize >= 1000 and not(TeamHasAirControl(iTeam)) then iAirFactoriesForEveryLandFactory = iAirFactoriesForEveryLandFactory * 1.25 end
 
-                                    --If we are far behind on air, prioritize air factory construction heavily
+                                    --If we are far behind on air or urgently needing AirAA with strong energy, prioritize scaling air factories (up to 4 per brain)
                                     local bTeamFarBehindOnAir = TeamIsFarBehindOnAir(iTeam)
-                                    if bTeamFarBehindOnAir then
+                                    if bTeamFarBehindOnAir or bUrgentAirFactoryScale then
                                         --Significantly boost air factory ratio when critically behind on air
                                         iAirFactoriesForEveryLandFactory = math.max(iAirFactoriesForEveryLandFactory * 2, 2)
                                         iLandFactoriesWantedBeforeAir = math.min(iLandFactoriesWantedBeforeAir, 1)
@@ -3127,6 +3137,7 @@ function DoWeWantAirFactoryInsteadOfLandFactory(iTeam, tLZData, tLZTeamData, oOp
                                             end
                                         end
                                         local iAirFactoriesWanted = math.ceil(iLandFactoriesHave * iAirFactoriesForEveryLandFactory)
+                                        if bUrgentAirFactoryScale and iAirFactoriesWanted < 4 then iAirFactoriesWanted = 4 end
                                         if iAirFactoriesWanted < 2 and M28Map.iMapSize >= 512 and iLandFactoriesHave >= 3 and not(aiBrain[M28Overseer.refbPrioritiseLand]) then iAirFactoriesWanted = 2 end
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iAirFactoriesWanted='..iAirFactoriesWanted..'; iAirFactoriesHave='..iAirFactoriesHave..'; In t1 spam mode='..tostring(M28Team.tTeamData[iTeam][M28Team.refbFocusOnT1Spam])) end
                                         if iAirFactoriesHave >= 1 and ZoneWantsT1Spam(tLZTeamData, iTeam) and (iAirFactoriesHave >= 2 or iAirFactoriesWanted < 2 or (M28Map.iMapSize < 512 and (aiBrain[M28Economy.refiOurHighestAirFactoryTech] == 1 or iLandFactoriesHave < 4) and (iLandFactoriesHave < 5 or not(aiBrain:GetFactionIndex() == M28UnitInfo.refFactionCybran))) or iLandFactoriesHave < 3 or aiBrain[M28Overseer.refbPrioritiseLand]) then
