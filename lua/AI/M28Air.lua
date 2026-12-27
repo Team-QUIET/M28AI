@@ -2107,6 +2107,82 @@ local function GetAirExperimentalEscortPoint(iAirSubteam)
     return {tPosition[1], tPosition[2], tPosition[3]}
 end
 
+-- @intent Return a forward screening anchor 45u behind iTeam's active friendly land experimental or largest friendly land army on our half/contested front (modDist <= 0.60), or nil if none qualifies.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iAirSubteam : Int
+local function GetForwardArmyAirScreenPoint(iTeam, iAirSubteam)
+    local tSubteam = M28Team and M28Team.tAirSubteamData and M28Team.tAirSubteamData[iAirSubteam]
+    if not(tSubteam) or not(M28Map) or not(M28Map.tAllPlateaus) then return nil end
+    local tRear = tSubteam[M28Team.reftAirSubRallyPoint] or tSubteam[M28Team.reftAirSubSupportPoint]
+    local tAnchorPos = nil
+    local iBestScore = 0
+    local iBestTieId = nil
+
+    -- Prefer screening our friendly completed Land Experimentals on our side / contested mid-map.
+    if M28UnitInfo.refCategoryLandExperimental and tSubteam[M28Team.subreftoFriendlyM28Brains] then
+        for _, oBrain in tSubteam[M28Team.subreftoFriendlyM28Brains] do
+            if oBrain and oBrain.M28AI then
+                local tExps = oBrain:GetListOfUnits(M28UnitInfo.refCategoryLandExperimental, false, true)
+                if tExps then
+                    for _, oExp in tExps do
+                        if M28UnitInfo.IsUnitValid(oExp) and oExp:GetFractionComplete() == 1 and not(oExp:IsUnitState('Attached')) then
+                            local tPos = oExp:GetPosition()
+                            local _, tLZTeam = M28Map.GetLandOrWaterZoneData(tPos, true, iTeam)
+                            local iMod = (tLZTeam and tLZTeam[M28Map.refiModDistancePercent]) or 0.5
+                            if iMod <= 0.60 then
+                                local iScore = 50000 + ((tLZTeam and tLZTeam[M28Map.subrefLZTThreatAllyCombatTotal]) or 0)
+                                local iId = oExp.EntityId or 0
+                                if iScore > iBestScore or (iScore == iBestScore and (not(iBestTieId) or iId < iBestTieId)) then
+                                    iBestScore = iScore
+                                    iBestTieId = iId
+                                    tAnchorPos = tPos
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Otherwise screen our densest friendly mobile land army on our half / contested front.
+    if not(tAnchorPos) then
+        for iPlateau, tPlateau in M28Map.tAllPlateaus do
+            local tZones = tPlateau and tPlateau[M28Map.subrefPlateauLandZones]
+            if tZones then
+                for iLZ, tLZData in tZones do
+                    local tLZTeam = tLZData and tLZData[M28Map.subrefLZTeamData] and tLZData[M28Map.subrefLZTeamData][iTeam]
+                    if tLZTeam and (tLZTeam[M28Map.refiModDistancePercent] or 1) <= 0.60 then
+                        local iAllyMobile = (tLZTeam[M28Map.subrefLZThreatAllyMobileDFTotal] or 0) + (tLZTeam[M28Map.subrefLZThreatAllyMobileIndirectTotal] or 0)
+                        if iAllyMobile >= 2500 then
+                            local iBonus = (tLZTeam[M28Map.subrefLZbCoreBase] and (tLZTeam[M28Map.subrefTThreatEnemyCombatTotal] or 0) >= 1500) and 20000 or 0
+                            local iScore = iAllyMobile + iBonus
+                            local iKey = iPlateau * 10000 + iLZ
+                            if iScore > iBestScore or (iScore == iBestScore and (not(iBestTieId) or iKey < iBestTieId)) then
+                                iBestScore = iScore
+                                iBestTieId = iKey
+                                tAnchorPos = tLZData[M28Map.subrefMidpoint]
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if not(tAnchorPos) then return nil end
+    if tRear and tRear[1] and tRear[3] then
+        local iDistToRear = M28Utilities.GetDistanceBetweenPositions(tAnchorPos, tRear)
+        if iDistToRear > 45 then
+            local iAngleBack = M28Utilities.GetAngleFromAToB(tAnchorPos, tRear)
+            local tPulled = M28Utilities.MoveInDirection(tAnchorPos, iAngleBack, 45, true, false, M28Map.bIsCampaignMap)
+            if tPulled and tPulled[1] then return {tPulled[1], tPulled[2], tPulled[3]} end
+        end
+    end
+    return {tAnchorPos[1], tAnchorPos[2], tAnchorPos[3]}
+end
+
 -- @intent Return true if oBomber is complete, valid, unattached, and its latest recorded order is an active attack or ground-attack strike (excluding refueling, retreating, or idle bombers).
 -- @verify L2
 function IsBomberActiveForEscort(oBomber)
@@ -4256,6 +4332,31 @@ function GetLocalAirAAFightStrength(oFighter, tPosition)
                 end
             end
         end
+        -- Credit 50% of local friendly ground AA (SAMs/MAA within 85u of target) into defensive air odds.
+        if M28UnitInfo.refCategoryGroundAA then
+            local tGroundCache = tSubteam.M28AllyGroundAACellSnap
+            if not(tGroundCache) or tGroundCache.tick ~= iTick then
+                tGroundCache = {tick = iTick, cells = {}}
+                tSubteam.M28AllyGroundAACellSnap = tGroundCache
+            end
+            local iGCellKey = math.floor(tx / 32) * 65536 + math.floor(tz / 32)
+            local iLocalGroundAA = tGroundCache.cells[iGCellKey]
+            if not(iLocalGroundAA) then
+                iLocalGroundAA = 0
+                local tAllyGroundAA = aiBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryGroundAA, tPosition, 85, 'Ally')
+                if tAllyGroundAA then
+                    for _, oGAA in tAllyGroundAA do
+                        if M28UnitInfo.IsUnitValid(oGAA) and oGAA:GetFractionComplete() == 1 and not(oGAA:IsUnitState('Attached')) then
+                            iLocalGroundAA = iLocalGroundAA + (fnUnitAirThreat(oGAA, false, false, true, false, false, false) or 0)
+                        end
+                    end
+                end
+                tGroundCache.cells[iGCellKey] = iLocalGroundAA
+            end
+            if iLocalGroundAA > 0 then
+                iFriendlyThreat = iFriendlyThreat + iLocalGroundAA * 0.5
+            end
+        end
         return iFriendlyThreat, iEnemyThreat
     end
 
@@ -4267,6 +4368,21 @@ function GetLocalAirAAFightStrength(oFighter, tPosition)
             table.insert(tFriendly,oAlly)
         end
     end
+    local iFriendlyGroundAACredit = 0
+    if M28UnitInfo.refCategoryGroundAA then
+        local tFriendlyGAA = {}
+        local tNearGAA = aiBrain:GetUnitsAroundPoint(M28UnitInfo.refCategoryGroundAA, tPosition, 85, 'Ally')
+        if tNearGAA then
+            for _, oGAA in tNearGAA do
+                if M28UnitInfo.IsUnitValid(oGAA) and oGAA:GetFractionComplete() == 1 and not(oGAA:IsUnitState('Attached')) then
+                    table.insert(tFriendlyGAA, oGAA)
+                end
+            end
+        end
+        if tFriendlyGAA[1] ~= nil then
+            iFriendlyGroundAACredit = (M28UnitInfo.GetAirThreatLevel(tFriendlyGAA, false, false, true, false, false, false) or 0) * 0.5
+        end
+    end
     for _, oEnemy in M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirAA] or {} do
         local tKnown, _, iAge = M28Intel.GetKnownThreatPosition(aiBrain,oEnemy,20)
         if tKnown then
@@ -4276,7 +4392,7 @@ function GetLocalAirAAFightStrength(oFighter, tPosition)
             end
         end
     end
-    return M28UnitInfo.GetAirThreatLevel(tFriendly,false,true,false,false,false,false),
+    return M28UnitInfo.GetAirThreatLevel(tFriendly,false,true,false,false,false,false) + iFriendlyGroundAACredit,
         M28UnitInfo.GetAirThreatLevel(tEnemy,true,true,false,false,false,false)
 end
 
@@ -4319,17 +4435,34 @@ function GetSafeAirAAStagingPoint(tAircraft, iAirSubteam, tCandidate)
     return tResult
 end
 
--- @intent Return true if pursuing oTarget to tTargetPosition exposes oFighter to unacceptable route ground AA (relaxed slightly when peeling an attacker off the protected unit) or unfavorable local AirAA odds.
+-- @intent Return true if pursuing oTarget to tTargetPosition exposes oFighter to unacceptable route ground AA (relaxed for bombers/gunships attacking our side or protected units) or unfavorable local AirAA odds.
 -- @verify L2
 -- @param tTargetPosition : Array<Scalar, 3>
 function ShouldAvoidAirAAPursuit(oFighter, oTarget, tTargetPosition)
     local iOwn, iEnemy = GetLocalAirAAFightStrength(oFighter,tTargetPosition)
     local iGroundRisk = GetStrikeRouteGroundAAThreat(oFighter,oFighter:GetPosition(),tTargetPosition,15)
     local iAllowance = math.max(120,iOwn*0.1)
-    local tSubteam = M28Team.tAirSubteamData[oFighter:GetAIBrain().M28AirSubteam]
-    local oProtected = tSubteam[refoUrgentEscortProtectedUnit]
-    if M28UnitInfo.IsUnitValid(oProtected) and M28Utilities.GetDistanceBetweenPositions(oProtected:GetPosition(),tTargetPosition)<=90
-            and IsAttackAirApproachingProtectedUnit(oTarget,oProtected) then iAllowance=math.max(iAllowance,iOwn*0.35) end
+    local aiBrain = oFighter:GetAIBrain()
+    local tSubteam = M28Team.tAirSubteamData[aiBrain.M28AirSubteam]
+    local oProtected = tSubteam and tSubteam[refoUrgentEscortProtectedUnit]
+    local bStrikeTarget = oTarget and oTarget.UnitId
+        and ((M28UnitInfo.refCategoryBomber and EntityCategoryContains(M28UnitInfo.refCategoryBomber, oTarget.UnitId))
+            or (M28UnitInfo.refCategoryGunship and EntityCategoryContains(M28UnitInfo.refCategoryGunship, oTarget.UnitId)))
+    if M28UnitInfo.IsUnitValid(oProtected) and M28Utilities.GetDistanceBetweenPositions(oProtected:GetPosition(),tTargetPosition)<=(bStrikeTarget and 110 or 90)
+            and IsAttackAirApproachingProtectedUnit(oTarget,oProtected) then
+        iAllowance = math.max(iAllowance, bStrikeTarget and math.max(350, iOwn * 0.45) or (iOwn * 0.35))
+    elseif bStrikeTarget then
+        local bDefendingOwnSide = oFighter[refbLandArmyBomberInterception] and true or false
+        if not(bDefendingOwnSide) and M28Map and type(M28Map.GetLandOrWaterZoneData) == 'function' and aiBrain.M28Team then
+            local _, tZoneTeam = M28Map.GetLandOrWaterZoneData(tTargetPosition, true, aiBrain.M28Team)
+            if tZoneTeam and (tZoneTeam[M28Map.subrefLZbCoreBase] or (tZoneTeam[M28Map.refiModDistancePercent] or 1) <= 0.48) then
+                bDefendingOwnSide = true
+            end
+        end
+        if bDefendingOwnSide then
+            iAllowance = math.max(iAllowance, 350, iOwn * 0.28)
+        end
+    end
     if oFighter[refbLandArmyBomberInterception] and iEnemy > 0 and iEnemy * 1.15 >= iOwn then return true end
     return iGroundRisk > iAllowance or iEnemy > math.max(250,iOwn*1.2)
 end
@@ -5833,29 +5966,46 @@ function IsAttackAirApproachingProtectedUnit(oEnemy, oProtectedUnit)
     return iX * iX + iZ * iZ <= iStrikeRadius * iStrikeRadius
 end
 
--- @intent Find known enemy bombers currently within 90u of or visibly approaching allied land combat/indirect forces for iTeam; returns (tTargets, tbActiveTargets).
+-- @intent Find known enemy bombers and gunships currently within 110u of or visibly approaching allied land combat/indirect/experimental/ACU forces for iTeam, prioritizing unescorted strike targets first; returns (tTargets, tbActiveTargets).
 local function GetLandArmyBomberTargets(iTeam)
     local tTargets, tbActiveTargets = {}, {}
     local aiBrain = M28Team.GetFirstActiveM28Brain(iTeam)
     if not(aiBrain) then return tTargets, tbActiveTargets end
-    -- One allied-army query per known bomber, never a map-wide scan per fighter.
-    local refLandArmy = (_m28Cat and _m28Cat[27] or _m28InitCat and _m28InitCat()[27] or (M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryIndirect))
+    -- One allied-army query per known bomber or gunship, never a map-wide scan per fighter.
+    local refLandArmy = M28UnitInfo.refCategoryLandCombat + M28UnitInfo.refCategoryIndirect
+    if categories and categories.COMMAND then refLandArmy = refLandArmy + categories.COMMAND end
+    if M28UnitInfo.refCategoryLandExperimental then refLandArmy = refLandArmy + M28UnitInfo.refCategoryLandExperimental end
+    local tTargetEscortAA = {}
     for _, oEnemy in M28Team.tTeamData[iTeam][M28Team.reftoEnemyAirToGround] or {} do
-        if M28UnitInfo.IsUnitValid(oEnemy) and EntityCategoryContains(M28UnitInfo.refCategoryBomber, oEnemy.UnitId)
-                and not(oEnemy:IsUnitState('Attached')) and not(tbActiveTargets[oEnemy.EntityId]) then
+        local bIsBomberOrGunship = M28UnitInfo.IsUnitValid(oEnemy)
+            and ((M28UnitInfo.refCategoryBomber and EntityCategoryContains(M28UnitInfo.refCategoryBomber, oEnemy.UnitId))
+                or (M28UnitInfo.refCategoryGunship and EntityCategoryContains(M28UnitInfo.refCategoryGunship, oEnemy.UnitId)))
+        if bIsBomberOrGunship and not(oEnemy:IsUnitState('Attached')) and not(tbActiveTargets[oEnemy.EntityId]) then
             local tKnown, _, iAge = M28Intel.GetKnownThreatPosition(aiBrain, oEnemy, 12)
             if tKnown and M28Conditions.IsLocationInPlayableArea(tKnown) then
                 for _, oAlly in aiBrain:GetUnitsAroundPoint(refLandArmy, tKnown, 280, 'Ally') do
                     if M28UnitInfo.IsUnitValid(oAlly) and oAlly:GetFractionComplete() == 1 and not(oAlly:IsUnitState('Attached'))
-                            and (M28Utilities.GetDistanceBetweenPositions(tKnown, oAlly:GetPosition()) <= 90
+                            and (M28Utilities.GetDistanceBetweenPositions(tKnown, oAlly:GetPosition()) <= 110
                                 or (iAge == 0 and IsAttackAirApproachingProtectedUnit(oEnemy, oAlly))) then
                         table.insert(tTargets, oEnemy)
                         tbActiveTargets[oEnemy.EntityId] = true
+                        if M28Map and type(M28Map.GetLandOrWaterZoneData) == 'function' then
+                            local _, tZoneTeam = M28Map.GetLandOrWaterZoneData(tKnown, true, iTeam)
+                            tTargetEscortAA[oEnemy.EntityId] = (tZoneTeam and tZoneTeam[M28Map.refiEnemyAirAAThreat]) or 0
+                        end
                         break
                     end
                 end
             end
         end
+    end
+    if table.getn(tTargets) > 1 and next(tTargetEscortAA) ~= nil then
+        table.sort(tTargets, function(a, b)
+            local iAA = tTargetEscortAA[a.EntityId] or 0
+            local iBA = tTargetEscortAA[b.EntityId] or 0
+            if iAA ~= iBA then return iAA < iBA end
+            return (a.EntityId or 0) < (b.EntityId or 0)
+        end)
     end
     return tTargets, tbActiveTargets
 end
@@ -7376,9 +7526,17 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                                     -- A slow air experimental outranks bomber escort; following it each cycle (no latch or rear
                                     -- staging) keeps the escort inside the radius its attack gate counts.
                                     local tExperimentalEscortPoint = GetAirExperimentalEscortPoint(iAirSubteam)
+                                    local tForwardScreenPoint = nil
                                     local tMovePoint
                                     local iIdleMoveReissueDistance = tExperimentalEscortPoint and 20 or iAirAAIdleReissueDistance
-                                    if M28Utilities.IsTableEmpty(tEscortIdlePoint) == false then tIdleAnchorCandidate=tEscortIdlePoint end
+                                    if M28Utilities.IsTableEmpty(tEscortIdlePoint) == false then
+                                        tIdleAnchorCandidate = tEscortIdlePoint
+                                    elseif not(tExperimentalEscortPoint) then
+                                        tForwardScreenPoint = GetForwardArmyAirScreenPoint(iTeam, iAirSubteam)
+                                        if M28Utilities.IsTableEmpty(tForwardScreenPoint) == false then
+                                            tIdleAnchorCandidate = tForwardScreenPoint
+                                        end
+                                    end
                                     tMovePoint = tExperimentalEscortPoint or GetLatchedAirAAIdleAnchor(iAirSubteam, tIdleAnchorCandidate, tAvailableAirAA)
                                     if M28Utilities.IsTableEmpty(tMovePoint) then
                                         if M28Utilities.IsTableEmpty(M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint]) == false then tMovePoint = {M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint][1],M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint][2],M28Team.tAirSubteamData[iAirSubteam][M28Team.reftAirSubSupportPoint][3]} end
@@ -7432,7 +7590,11 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                                                 end
                                             else
                                                 if M28Utilities.IsTableEmpty(tMovePoint) == false then
-                                                    M28Orders.IssueTrackedMove(oUnit, tMovePoint, iIdleMoveReissueDistance, false, 'AAIdle', false)
+                                                    if tForwardScreenPoint and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tMovePoint) <= 55 then
+                                                        M28Orders.IssueTrackedAggressiveMove(oUnit, tMovePoint, iIdleMoveReissueDistance, false, 'AAScreen', false)
+                                                    else
+                                                        M28Orders.IssueTrackedMove(oUnit, tMovePoint, iIdleMoveReissueDistance, false, 'AAIdle', false)
+                                                    end
                                                     iIdleAirAACount = iIdleAirAACount + 1
                                                 end
                                             end
@@ -8398,6 +8560,9 @@ function ManageBombers(iTeam, iAirSubteam)
     local iEnemyAirAA = M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] or 0
 
     local iBomberMinWaveThreat = math.max(iBomberBaselineThreat, iEnemyAirAA * 0.3)
+    if M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl] or iAvailableBomberThreat >= 4000 then
+        iBomberMinWaveThreat = math.min(iBomberMinWaveThreat, math.max(iBomberBaselineThreat, 6000))
+    end
     local iBomberPathAirAAThreshold
     do
         local iEscortThreat = M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] or 0
