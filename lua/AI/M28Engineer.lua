@@ -2664,20 +2664,20 @@ function CollectFriendlyStaticAAPositions(iTeam, iPlateau, tLZData, tLZTeamData)
     return tPositions
 end
 
--- @intent Select a static AA anchor position for tLZData: first targeting the highest-value uncovered structure with anti-clump spacing, then spreading surplus turrets onto an 8-point enemy-biased perimeter ring (45-degree steps) on the same hover plateau.
+-- @intent Select a static AA anchor position for tLZData: first targeting the highest-value uncovered structure with anti-clump spacing, then spreading surplus turrets onto a 2-ring 12-bearing enemy-biased perimeter (30-degree steps) on the same hover plateau, returning (nil, true) when >=2 existing AA saturate all >=20u ring points.
 function GetStaticAABuildTargetLocation(oEngineer, sBlueprintToBuild, tLZData, tLZTeamData)
-    if not(tLZData and tLZTeamData) then return nil end
+    if not(tLZData and tLZTeamData) then return nil, false end
     local aiBrain = oEngineer and oEngineer:GetAIBrain()
     local iTeam = aiBrain and aiBrain.M28Team
-    if not(iTeam) then return nil end
+    if not(iTeam) then return nil, false end
     local tMid = tLZData[M28Map.subrefMidpoint]
-    if not(tMid) then return nil end
+    if not(tMid) then return nil, false end
     local iPlateau = 0
     if M28Map.GetPlateauAndLandZoneReferenceFromPosition then
         iPlateau = M28Map.GetPlateauAndLandZoneReferenceFromPosition(tMid) or 0
     end
     local iAARange = GetStaticAARange(sBlueprintToBuild)
-    local iMinSpacing = math.max(18, math.min(28, iAARange * 0.45))
+    local iMinSpacing = math.max(24, math.min(36, iAARange * 0.50))
     local tExistingAA = CollectFriendlyStaticAAPositions(iTeam, iPlateau, tLZData, tLZTeamData)
     local tAllies = tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits] or {}
 
@@ -2774,35 +2774,56 @@ function GetStaticAABuildTargetLocation(oEngineer, sBlueprintToBuild, tLZData, t
         return tGoal
     end
 
-    -- Step 2: All assets already have coverage; spread additional AA onto an interlocking perimeter ring
-    -- biased toward the enemy approach vector while maximizing clearance from existing static AA.
-    local iRingRadius = math.min(34, math.max(18, iAARange * 0.52))
-    if table.getn(tExistingAA) == 0 then
+    -- Step 2: All assets already have coverage; spread additional AA onto 2 concentric interlocking
+    -- perimeter rings (12 bearings, 30-degree steps) biased toward the enemy approach vector while
+    -- requiring >=20u clearance once >=2 static AA turrets already exist in the zone.
+    local iExistingCount = table.getn(tExistingAA)
+    if iExistingCount == 0 then
         if tEnemyAnchor and tEnemyAnchor[1] then
             local iAngle = M28Utilities.GetAngleFromAToB(tCentroid, tEnemyAnchor)
             local tFront = M28Utilities.MoveInDirection(tCentroid, iAngle, math.min(14, iAARange * 0.25), true, false, true)
-            if IsValidSamePlateau(tFront) then return tFront end
+            if IsValidSamePlateau(tFront) then return tFront, false end
         end
-        return tCentroid
+        return tCentroid, false
     end
 
     local iEnemyAngle = (tEnemyAnchor and tEnemyAnchor[1]) and M28Utilities.GetAngleFromAToB(tCentroid, tEnemyAnchor) or 0
+    local iRing1 = math.min(45, math.max(24, iAARange * 0.55))
+    local iRing2 = math.min(75, math.max(42, iAARange * 0.90))
+    local tRings = {iRing1, iRing2}
     local tBestRing
     local iBestRingScore = -100000
-    for iStep = 0, 7 do
-        local iBearing = iEnemyAngle + iStep * 45
-        local tCand = M28Utilities.MoveInDirection(tCentroid, iBearing, iRingRadius, true, false, true)
-        if IsValidSamePlateau(tCand) then
-            local iClearance = NearestAADistAndPos(tCand[1], tCand[3])
-            local iFrontBias = math.cos(iStep * 0.7853981633974483) * 6
-            local iScore = math.min(iClearance, iAARange) + iFrontBias
-            if iScore > iBestRingScore then
-                iBestRingScore = iScore
-                tBestRing = tCand
+    local iBestClearance = 0
+    for iRingIdx = 1, 2 do
+        local iRingRadius = tRings[iRingIdx]
+        for iStep = 0, 11 do
+            local iBearing = iEnemyAngle + iStep * 30
+            local tCand = M28Utilities.MoveInDirection(tCentroid, iBearing, iRingRadius, true, false, true)
+            if IsValidSamePlateau(tCand) then
+                local iClearance = NearestAADistAndPos(tCand[1], tCand[3])
+                if iExistingCount < 2 or iClearance >= 20 then
+                    local iFrontBias = math.cos(iStep * 0.5235987755982988) * 6
+                    local iRingPenalty = (iRingIdx == 2) and -2 or 0
+                    local iScore = math.min(iClearance, iAARange) + iFrontBias + iRingPenalty
+                    if iScore > iBestRingScore then
+                        iBestRingScore = iScore
+                        iBestClearance = iClearance
+                        tBestRing = tCand
+                    end
+                end
             end
         end
     end
-    return tBestRing or tCentroid
+    if not(tBestRing) then
+        if iExistingCount >= 2 then
+            return nil, true
+        end
+        return tCentroid, false
+    end
+    if iExistingCount >= 2 and iBestClearance < 20 then
+        return nil, true
+    end
+    return tBestRing, false
 end
 
 -- @intent Compute the capped static AA threat budget (in [800, 12000]) for a core or minor land zone based on factory tech, T2/T3 mex count, enemy air/experimental presence, and low-mass throttling.
@@ -2822,25 +2843,115 @@ function GetStaticAAZoneThreatCap(tLZData, tLZTeamData, iTeam, bCoreZone, bHaveL
     local iCap
     if bCoreZone then
         if iFacTech < 3 then
-            iCap = bActiveThreat and 2400 or 1600
+            iCap = bActiveThreat and 2200 or 1600
         elseif bEnemyAirExp then
             iCap = 12000
         elseif bActiveThreat then
-            iCap = math.min(7500, math.max(2400, 2000 + iT3Mex * 800 + iT2Mex * 350))
+            iCap = math.min(5500, math.max(2000, 1800 + iT3Mex * 600 + iT2Mex * 300))
         else
-            iCap = math.min(5000, math.max(1800, 1400 + iT3Mex * 700 + iT2Mex * 300))
+            iCap = math.min(3600, math.max(1600, 1200 + iT3Mex * 500 + iT2Mex * 250))
         end
         if bHaveLowMass and not(bEnemyAirExp) and not(bEnemyAirInZone) then
             iCap = math.max(1500, iCap * 0.55)
         end
     else
-        local iEcoBase = math.max(800, iT3Mex * 1400 + iT2Mex * 600)
-        iCap = bActiveThreat and math.min(4500, math.max(iEcoBase, 1600)) or math.min(3200, iEcoBase)
+        local iEcoBase = math.max(800, iT3Mex * 1000 + iT2Mex * 450)
+        iCap = bActiveThreat and math.min(2400, math.max(iEcoBase, 1400)) or math.min(1600, iEcoBase)
         if bHaveLowMass and not(bEnemyAirInZone) then
             iCap = math.max(800, iCap * 0.5)
         end
     end
     return iCap
+end
+
+-- @intent Return true iff non-spare engineers are permitted to assist an Air Factory for aiBrain under urgent AirAA deficit with unstalled energy >= 55% stored.
+-- @verify L2
+-- @param iTeam : Int
+function IsUrgentAirFactoryAssistAllowed(iTeam, aiBrain)
+    if not(iTeam) or not(aiBrain) or not(aiBrain.M28AirSubteam) then return false end
+    local tTeam = M28Team and M28Team.tTeamData and M28Team.tTeamData[iTeam]
+    if not(tTeam) then return false end
+    if tTeam[M28Team.subrefbTeamIsStallingEnergy] then return false end
+    if (tTeam[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) < 0.55 then return false end
+    if not(M28Factory) or type(M28Factory.IsAirSubteamUrgentlyNeedingAirAA) ~= 'function' then return false end
+    return M28Factory.IsAirSubteamUrgentlyNeedingAirAA(iTeam, aiBrain.M28AirSubteam) and true or false
+end
+
+-- @intent Central static AA spending gate enforcing team-wide static AA mass cap (min(22000, max(5000, grossMassPerSec*45)) per brain, 40000 for enemy Air Experimentals), air-cannibalization brake, and per-zone GetStaticAAZoneThreatCap including unfinished/queued AA; returns boolean.
+-- @verify L2
+-- @param iTeam : Int
+function CanTeamBuildMoreStaticAA(iTeam, tLZOrWZData, tLZOrWZTeamData, bIsWaterZone, iMinTechWanted)
+    local tTeam = M28Team and M28Team.tTeamData and M28Team.tTeamData[iTeam]
+    if not(tTeam) then return true end
+    local iNow = type(GetGameTimeSeconds) == 'function' and GetGameTimeSeconds() or 0
+    local iActiveBrains = math.max(1, tTeam[M28Team.subrefiActiveM28BrainCount] or 1)
+    local bEnemyAirExp = tTeam[M28Team.reftEnemyAirExperimentals] ~= nil and next(tTeam[M28Team.reftEnemyAirExperimentals]) ~= nil
+
+    -- 1-second cached total team static AA mass (completed + under-construction).
+    local iTeamStaticAAMass = 0
+    local tCache = tTeam.M28TeamStaticAAMassCache
+    if tCache and iNow - tCache.time < 1 then
+        iTeamStaticAAMass = tCache.mass
+    else
+        local tBrains = tTeam[M28Team.subreftoFriendlyActiveM28Brains] or tTeam[M28Team.subreftoFriendlyM28Brains]
+        if tBrains and M28UnitInfo and M28UnitInfo.refCategoryStructureAA then
+            for _, oBrain in tBrains do
+                if oBrain and oBrain.GetListOfUnits then
+                    local tAAUnits = oBrain:GetListOfUnits(M28UnitInfo.refCategoryStructureAA, false, false)
+                    if tAAUnits then
+                        for _, oAA in tAAUnits do
+                            if M28UnitInfo.IsUnitValid(oAA) then
+                                local iCost = (oAA[M28UnitInfo.refiUnitMassCost]) or (M28UnitInfo.GetUnitMassCost and M28UnitInfo.GetUnitMassCost(oAA)) or 0
+                                iTeamStaticAAMass = iTeamStaticAAMass + iCost
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        tTeam.M28TeamStaticAAMassCache = {time = iNow, mass = iTeamStaticAAMass}
+    end
+
+    local iGrossMassPerSec = (tTeam[M28Team.subrefiTeamGrossMass] or 0) * 10
+    local iMaxMassPerBrain = bEnemyAirExp and 40000 or math.min(22000, math.max(5000, iGrossMassPerSec * 45))
+    if iTeamStaticAAMass >= iMaxMassPerBrain * iActiveBrains then
+        return false
+    end
+
+    local iZoneGroundAA = (tLZOrWZTeamData and tLZOrWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA]) or 0
+    local iOurAirAA = tTeam[M28Team.subrefiOurAirAAThreat] or 0
+    if not(bEnemyAirExp) and iZoneGroundAA >= 800 and iTeamStaticAAMass >= math.max(4000 * iActiveBrains, iOurAirAA * 1.5) then
+        return false
+    end
+
+    if not(bIsWaterZone) and tLZOrWZData and tLZOrWZTeamData then
+        local iZoneEffectiveAA = iZoneGroundAA
+        -- Count under-construction and queued static AA in this zone so multiple engineers cannot bypass the zone cap in the same tick.
+        if M28UnitInfo and M28UnitInfo.refCategoryStructureAA then
+            for _, oAlly in tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits] or {} do
+                if M28UnitInfo.IsUnitValid(oAlly) and oAlly.UnitId and oAlly:GetFractionComplete() < 1
+                        and EntityCategoryContains(M28UnitInfo.refCategoryStructureAA, oAlly.UnitId) then
+                    local iTech = M28UnitInfo.GetUnitTechLevel and M28UnitInfo.GetUnitTechLevel(oAlly) or (iMinTechWanted or 2)
+                    iZoneEffectiveAA = iZoneEffectiveAA + (iTech >= 3 and 900 or (iTech == 2 and 350 or 120))
+                end
+            end
+            for _, tQueued in tLZOrWZTeamData[M28Map.subrefQueuedBuildings] or {} do
+                local sBP = tQueued and tQueued[subrefBuildingID]
+                if sBP and EntityCategoryContains(M28UnitInfo.refCategoryStructureAA, sBP) then
+                    local iTech = (M28UnitInfo.GetBlueprintTechLevel and M28UnitInfo.GetBlueprintTechLevel(sBP)) or (iMinTechWanted or 2)
+                    iZoneEffectiveAA = iZoneEffectiveAA + (iTech >= 3 and 900 or (iTech == 2 and 350 or 120))
+                end
+            end
+        end
+        local bCore = tLZOrWZTeamData[M28Map.subrefLZbCoreBase] and true or false
+        local bLowMass = M28Conditions and type(M28Conditions.TeamHasLowMass) == 'function' and M28Conditions.TeamHasLowMass(iTeam) or false
+        local iEnemyAirToGround = tLZOrWZTeamData[M28Map.refiEnemyAirToGroundThreat] or 0
+        local iZoneCap = GetStaticAAZoneThreatCap(tLZOrWZData, tLZOrWZTeamData, iTeam, bCore, bLowMass, iEnemyAirToGround)
+        if iZoneEffectiveAA >= iZoneCap then
+            return false
+        end
+    end
+    return true
 end
 
 -- @intent Select the buildable blueprint and best placement location for oEngineer (handling tech/cheapest overrides, P17-A2 land-factory mex adjacency with own-power reclaim and non-adjacent fallback, resource/adjacency/zone-cache searches, AA/arti/TMD positioning, and blacklist checks); returns (sBlueprintToBuild, tBestLocation or nil).
@@ -3102,8 +3213,10 @@ function GetBlueprintAndLocationToBuild(aiBrain, oEngineer, iOptionalEngineerAct
                 end
             end
         elseif (iOptionalEngineerAction == refActionBuildAA or EntityCategoryContains(M28UnitInfo.refCategoryStructureAA, sBlueprintToBuild)) and tLZData and tLZTeamData and not(tAlternativePositionToLookFrom) then
-            local tAATarget = GetStaticAABuildTargetLocation(oEngineer, sBlueprintToBuild, tLZData, tLZTeamData)
-            if tAATarget then
+            local tAATarget, bAASaturated = GetStaticAABuildTargetLocation(oEngineer, sBlueprintToBuild, tLZData, tLZTeamData)
+            if bAASaturated then
+                return sBlueprintToBuild, nil
+            elseif tAATarget then
                 tTargetLocation = tAATarget
                 iMaxAreaToSearch = math.max(iMaxAreaToSearch or 0, 120)
             end
@@ -3358,7 +3471,9 @@ function GetBlueprintAndLocationToBuild(aiBrain, oEngineer, iOptionalEngineerAct
                     end
                     if bDebugMessages == true and tLZOrWZData then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Checking if we have searched all segments in the land zone before, tLocation='..repru(tTargetLocation)..'; sBlueprintToBuild='..sBlueprintToBuild..'; iSize='..iSize..'; iPlateauOrZero='..(iPlateauOrZero or 'nil')..'; iLandOrWaterZone='..(iLandOrWaterZone or 'nil')..'; tLZOrWZData[M28Map.subrefBuildLocationsBySizeAndSegment][iSize]='..repru(tLZOrWZData[M28Map.subrefBuildLocationsBySizeAndSegment][iSize])..'; Segments considered for build locations='..repru(tLZOrWZData[M28Map.subrefBuildLocationSegmentCountBySize][iSize])..'; Total segments in LZ (nil if wZ)='..(tLZOrWZData[M28Map.subrefLZTotalSegmentCount] or 'nil')..'; Is table of build locations empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefBuildLocationsBySizeAndSegment][iSize]))..'; Close to unit cap='..tostring(aiBrain[M28Overseer.refbCloseToUnitCap])..'; Is this a t1 pgen='..tostring(EntityCategoryContains(M28UnitInfo.refCategoryT1Power, sBlueprintToBuild))..'; Time='..GetGameTimeSeconds()) end
                     local iCycleSizeLimit
-                    if EntityCategoryContains((_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryFixedShield * categories.TECH3)), sBlueprintToBuild) and (M28Map.bIsCampaignMap or not(aiBrain[M28Overseer.refbCloseToUnitCap])) then
+                    if iOptionalEngineerAction == refActionBuildAA or EntityCategoryContains(M28UnitInfo.refCategoryStructureAA, sBlueprintToBuild) then
+                        iCycleSizeLimit = 20
+                    elseif EntityCategoryContains((_m28Cat and _m28Cat[12] or _m28InitCat and _m28InitCat()[12] or (M28UnitInfo.refCategoryFixedShield * categories.TECH3)), sBlueprintToBuild) and (M28Map.bIsCampaignMap or not(aiBrain[M28Overseer.refbCloseToUnitCap])) then
                         iCycleSizeLimit = 4
                         --early game - do much more detailed search for t1 pgen locations so are more likely to find somewhere in engineer build area
                     elseif not(aiBrain[M28Overseer.refbCloseToUnitCap]) then
@@ -3735,6 +3850,7 @@ function GetBestBuildLocationForTarget(oEngineer, sBlueprintToBuild, tTargetLoca
                     end
 
                     -- Spread static AA turrets so they cover wider arcs and cannot be wiped in a single pass.
+                    -- Hard-reject brick-wall clumping (<22u for T3 SAMs, <16u for T1/T2 AA) once >=2 static AA exist.
                     if tExistingAAPosForSpacing and tExistingAAPosForSpacing[1] then
                         local iNearestAASq = 100000000
                         for _, tAAPos in tExistingAAPosForSpacing do
@@ -3743,10 +3859,16 @@ function GetBestBuildLocationForTarget(oEngineer, sBlueprintToBuild, tTargetLoca
                             local dSq = dx * dx + dz * dz
                             if dSq < iNearestAASq then iNearestAASq = dSq end
                         end
-                        if iNearestAASq < 144 then
-                            iCurPriority = iCurPriority - 14
-                        elseif iNearestAASq < 400 then
-                            iCurPriority = iCurPriority - 7
+                        local iAATech = (M28UnitInfo.GetBlueprintTechLevel and M28UnitInfo.GetBlueprintTechLevel(sBlueprintToBuild)) or 3
+                        local iHardMinSq = (iAATech >= 3) and 484 or 256
+                        if iNearestAASq < iHardMinSq then
+                            if table.getn(tExistingAAPosForSpacing) >= 2 then
+                                iCurPriority = -20000
+                            else
+                                iCurPriority = iCurPriority - 120
+                            end
+                        elseif iNearestAASq < 1225 then
+                            iCurPriority = iCurPriority - 25 * (1 - math.sqrt(iNearestAASq) / 35)
                         end
                     end
 
@@ -6015,7 +6137,12 @@ function TryAssignEngineerConstruction(oEngineer, sKind, oTarget, sBlueprint, tP
     -- Admission, native orders and ownership form one non-yielding transition.
     -- Rejection changes no orders, reservations or build-power accounting.
     if not(CanEngineerAcceptWork(oEngineer)) then return false end
-    if iAction == refActionAssistAirFactory and (not(bSpare) or not(M28Factory.CanAssistAirFactoryProduction(oTarget, oEngineer))) then return false end
+    if iAction == refActionAssistAirFactory then
+        local aiEngBrain = oEngineer and oEngineer.GetAIBrain and oEngineer:GetAIBrain()
+        local iEngTeam = aiEngBrain and aiEngBrain.M28Team
+        local bUrgentAssist = not(bSpare) and iEngTeam and type(IsUrgentAirFactoryAssistAllowed) == 'function' and IsUrgentAirFactoryAssistAllowed(iEngTeam, aiEngBrain)
+        if (not(bSpare) and not(bUrgentAssist)) or not(M28Factory.CanAssistAirFactoryProduction(oTarget, oEngineer)) then return false end
+    end
     if sKind == 'build' then
         if not(sBlueprint and tPosition) or not(oEngineer:CanBuild(sBlueprint)) then return false end
     elseif sKind == 'repair' or sKind == 'guard' then
@@ -12108,7 +12235,11 @@ end
 -- @intent Central work-assignment engine matching available or lower-priority zone engineers to an action and BP target (handling gateway/reclaim/power/unit-cap/experimental gates, assist vs fresh build, P17-A2/P17-A4 policies, atomic construction/travel admission, same-team Selen clearing, strictly-terminating teammate engineer transfer, and unmet BP recording).
 function ConsiderActionToAssign(iActionToAssign, iMinTechWanted, iTotalBuildPowerWanted, vOptionalVariable, bDontIncreaseLZBPWanted, bBPIsInAdditionToExisting, iCurPriority, tLZOrWZData, tLZOrWZTeamData, iTeam, iPlateauOrPond, iLandOrWaterZone, toAvailableEngineersByTech, toAssignedEngineers, bIsWaterZone, iSpecificFactionRequiredOverride, bDontUseLowerTechEngineersToAssist, bMarkAsSpare, bPowerRecovery)
     if iActionToAssign == refActionBuildT3MassFab and M28Conditions.HaveLowPower(iTeam) then return end
-    if iActionToAssign == refActionAssistAirFactory and not(bMarkAsSpare) then return end
+    if iActionToAssign == refActionAssistAirFactory and not(bMarkAsSpare) then
+        local aiAirBrain = tLZOrWZTeamData and ArmyBrains and ArmyBrains[tLZOrWZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex] or 0]
+        if not(type(IsUrgentAirFactoryAssistAllowed) == 'function' and IsUrgentAirFactoryAssistAllowed(iTeam, aiAirBrain)) then return end
+    end
+    if iActionToAssign == refActionBuildAA and type(CanTeamBuildMoreStaticAA) == 'function' and not(CanTeamBuildMoreStaticAA(iTeam, tLZOrWZData, tLZOrWZTeamData, bIsWaterZone, iMinTechWanted)) then return end
     local iRequestedPowerTech = IsPowerBuildAction(iActionToAssign) and iMinTechWanted or 0
     --vOptionalVariable can be a table, nil or a value; used to pass info specific to the action if it needs it
     local sFunctionRef = 'ConsiderActionToAssign'
