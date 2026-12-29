@@ -981,6 +981,23 @@ function DelayedFunction(iDelayInSeconds, fnFunction, tArguments)
     end
 end
 
+-- @intent Return true iff v is callable in LuaPlus 5.0.1 (matches both Lua 'function' and C-bound 'cfunction').
+-- @verify L2
+function IsCallable(v)
+    local sType = type(v)
+    return sType == 'function' or sType == 'cfunction'
+end
+
+-- @intent Return current GetGameTimeSeconds() when callable under LuaPlus 5.0.1 ('function' or 'cfunction'), or nil if unavailable.
+-- @verify L2
+function SafeGetGameTimeSeconds()
+    local fnTime = rawget(_G, 'GetGameTimeSeconds')
+    if fnTime and IsCallable(fnTime) then
+        return fnTime()
+    end
+    return nil
+end
+
 --Below written by ChatGPT; included here instead of in M28Conditions so dont have to load as many modules
 -- @intent Checks whether an AI brain nickname matches M28 AI / M28 Easy / AIx: M28 naming patterns according to optional bOnlyM28Easy and bOnlyAIx filters.
 function DoesAINicknameContainM28(sNickname, bOnlyM28Easy, bOnlyAIx)

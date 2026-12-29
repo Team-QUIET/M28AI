@@ -1442,7 +1442,10 @@ end
 function GetThreatenedCoreBaseForTeam(iTeam, iOptionalPlateau, tRefPos, tOwnBase)
     if not(iTeam) or type(M28Map) ~= 'table' or type(M28Map.tAllPlateaus) ~= 'table' then return nil end
     local fnGetTick = rawget(_G, 'GetGameTick')
-    local iStamp = fnGetTick and fnGetTick() or (type(GetGameTimeSeconds) == 'function' and GetGameTimeSeconds() or 0)
+    local fnTime = rawget(_G, 'GetGameTimeSeconds')
+    local sTickType = type(fnGetTick)
+    local sTimeType = type(fnTime)
+    local iStamp = (sTickType == 'function' or sTickType == 'cfunction') and fnGetTick() or ((sTimeType == 'function' or sTimeType == 'cfunction') and fnTime() or 0)
     local tTeam = type(M28Team) == 'table' and type(M28Team.tTeamData) == 'table' and M28Team.tTeamData[iTeam]
     local iPlatKey = iOptionalPlateau or 0
     local tEntries
@@ -1576,7 +1579,9 @@ function GetBrainLaneState(aiBrain, iTeam, iPlateau)
     local iLiveFriendly = table.getn(tLiveFriendly)
     if iLiveFriendly <= 1 then return nil, nil end
 
-    local iNow = type(GetGameTimeSeconds) == 'function' and GetGameTimeSeconds() or 0
+    local fnTime = rawget(_G, 'GetGameTimeSeconds')
+    local sTimeType = type(fnTime)
+    local iNow = (sTimeType == 'function' or sTimeType == 'cfunction') and fnTime() or 0
     local tCacheRoot = tTeam.M28LaneStateCache
     local tHit = tCacheRoot and tCacheRoot[iPlateau]
     if tHit and iNow - tHit.time < 1 and tHit.liveFriendlyCount == iLiveFriendly and tHit.byBrain[aiBrain] then
@@ -1839,7 +1844,9 @@ function UpdateTeamCombinedPush(iTeam, iPlateau, tLaneCache)
     local tPlat = type(M28Map) == 'table' and type(M28Map.tAllPlateaus) == 'table' and M28Map.tAllPlateaus[iPlateau]
     local tZones = tPlat and tPlat[M28Map.subrefPlateauLandZones]
     if not(tTeam) or not(tZones) then return nil end
-    local iNow = type(GetGameTimeSeconds) == 'function' and GetGameTimeSeconds() or 0
+    local fnTime = rawget(_G, 'GetGameTimeSeconds')
+    local sTimeType = type(fnTime)
+    local iNow = (sTimeType == 'function' or sTimeType == 'cfunction') and fnTime() or 0
     tTeam.M28CombinedPush = tTeam.M28CombinedPush or {}
     tTeam.M28CombinedPushCooldown = tTeam.M28CombinedPushCooldown or {}
     local tPush = tTeam.M28CombinedPush[iPlateau]
@@ -2027,7 +2034,9 @@ function GetTeamPrimaryLandFront(iTeam, iPlateau, aiBrain)
     local tPlat = M28Map.tAllPlateaus[iPlateau]
     local tZones = tPlat and tPlat[M28Map.subrefPlateauLandZones]
     if not(tZones) then return nil, 0, 0, false end
-    local iNow = type(GetGameTimeSeconds) == 'function' and GetGameTimeSeconds() or 0
+    local fnTime = rawget(_G, 'GetGameTimeSeconds')
+    local sTimeType = type(fnTime)
+    local iNow = (sTimeType == 'function' or sTimeType == 'cfunction') and fnTime() or 0
     local tTeam = type(M28Team) == 'table' and type(M28Team.tTeamData) == 'table' and M28Team.tTeamData[iTeam]
     if tTeam and tTeam.M28PrimaryLandFrontCache then
         local tHit = tTeam.M28PrimaryLandFrontCache[iPlateau]
