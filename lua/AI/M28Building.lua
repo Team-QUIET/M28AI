@@ -1325,7 +1325,12 @@ function RecordIfUnitsWantTMDCoverageAgainstLandZone(iTeam, tUnits, bCalledDueTo
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Want TMD for this unit, iUnitPlateau='..(iUnitPlateau or 'nil')..'; iUnitLandZone='..(iUnitLandZone or 'nil')..'; Unit owner='..oUnit:GetAIBrain().Nickname..'; iTMDInRange='..iTMDInRange..'; oUnit[refiMinTMDWantedForUnit]='..(oUnit[refiMinTMDWantedForUnit] or 'nil')) end
                     if (iUnitLandZone or 0) > 0 and (iUnitPlateau or 0) > 0 then
                         local tLZTeamData = M28Map.tAllPlateaus[iUnitPlateau][M28Map.subrefPlateauLandZones][iUnitLandZone][M28Map.subrefLZTeamData][iTeam]
-                        table.insert(tLZTeamData[M28Map.reftUnitsWantingTMD], oUnit)
+                        if tLZTeamData then
+                            if not(tLZTeamData[M28Map.reftUnitsWantingTMD]) then
+                                tLZTeamData[M28Map.reftUnitsWantingTMD] = {}
+                            end
+                            table.insert(tLZTeamData[M28Map.reftUnitsWantingTMD], oUnit)
+                        end
                     end
                     oUnit[refbUnitWantsMoreTMD] = true
                 end

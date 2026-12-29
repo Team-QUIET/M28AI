@@ -4272,6 +4272,7 @@ end
 function DelayedConsiderationOfWhetherToIgnoreFriendlyBase(tLZData, tLZTeamData, iTeam, iPlateau, iLandZone, iDelayInSeconds)
     local sFunctionRef = 'DelayedConsiderationOfWhetherToIgnoreFriendlyBase'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelMap, sFunctionRef)
+    if not(tLZData) or not(tLZTeamData) then return end
     if not(tLZTeamData['DelayedConsiderNearestFriendlyCheck']) then
         tLZTeamData['DelayedConsiderNearestFriendlyCheck'] = true
         WaitSeconds(iDelayInSeconds)
