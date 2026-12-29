@@ -8307,6 +8307,12 @@ GetEngineerProductionAllocation = function(aiBrain, oFactory, sBlueprint, iMassD
         end
         if iWanted <= iPendingBuildPower and not(bMassOverflow) then return false, 'EngineerWorkCovered' end
     end
+    -- Cap optional early T1 engineer floods (prevents 50+ T1 engineer bloat before T2 land/mexes).
+    if iTech == 1 and (tTeam[M28Team.subrefiTeamAverageMassPercentStored] or 0) < 0.75
+            and (aiBrain[M28Economy.refiOurHighestLandFactoryTech] or 1) <= 1
+            and iWorkers + iPendingWorkers >= 28 then
+        return false, 'EngineerT1CapReached'
+    end
     -- Cap optional T3 engineer floods so high build-power demand does not hijack factories into 40+ T3 engineers.
     if iTech >= 3 and (tTeam[M28Team.subrefiTeamAverageMassPercentStored] or 0) < 0.85 then
         local iMaxT3Workers = math.min(24, math.max(10, math.floor((aiBrain[M28Economy.refiGrossMassBaseIncome] or 0) * 10 / 14)))
@@ -8753,12 +8759,19 @@ GetFactoryProductionAdmission = function(aiBrain, oFactory, sBlueprint, oAdditio
         and type(IsAirSubteamUrgentlyNeedingAirAA) == 'function'
         and IsAirSubteamUrgentlyNeedingAirAA(iTeam, aiBrain.M28AirSubteam)
     local iGrossMassPerBrain = (tTeamData[M28Team.subrefiTeamGrossMass] or 0) / math.max(1, tDetails.iActiveBrains)
+    local tAirSubteamData = aiBrain.M28AirSubteam and M28Team.tAirSubteamData and M28Team.tAirSubteamData[aiBrain.M28AirSubteam]
+    local iEnemyA2GThreat = tTeamData[M28Team.refiEnemyAirToGroundThreat] or 0
+    local iOurAirAAThreat = tAirSubteamData and (tAirSubteamData[M28Team.subrefiOurAirAAThreat] or 0) or 0
+    local bCriticalA2GDefense = iEnemyA2GThreat >= 900 or (iEnemyA2GThreat >= 600 and iOurAirAAThreat < 10)
     local bUrgentAirMassStallBypass = bUrgentAirAA
-        and iGrossMassPerBrain >= 12
-        and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.70
+        and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.60
+        and (iGrossMassPerBrain >= 12 or (iGrossMassPerBrain >= 3.0 and bCriticalA2GDefense and iOurAirAAThreat < iEnemyA2GThreat * 0.5))
     -- Unassisted air/naval combat within its bounded combat share should not sit idle behind
-    -- engineer mass spending when the team is neither mass-stalling nor energy-stalling; on a
-    -- mature economy (>=120 m/s per brain) urgent AirAA defense also survives engineer mass drain.
+    -- engineer/land mass spending when the team is neither mass-stalling nor energy-stalling;
+    -- during a mass stall with healthy energy (>= 60%), urgent AirAA survives once per-brain
+    -- gross income reaches 120 m/s (>= 12/tick) OR >= 30 m/s (>= 3.0/tick) under severe
+    -- uncontested enemy A2G threat (>= 900, or >= 600 with < 10 AirAA) so air factories do not
+    -- starve at 0M while gunships kill front-line armies and ACUs.
     local bContinuousAirReserve = bSharedCombat and bAirBudget
         and not(oAdditionalEngineer)
         and tDetails.iCandidateMassDrain <= iCandidateMassDrain + 0.0001
@@ -10840,8 +10853,11 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
         --Emergency AirAA if enemy air to ground threat overall and we haven't built many inties, or is air to gorund threat in this zone, subject to if we are power stalling
         iCurrentConditionToTry = iCurrentConditionToTry + 1
-        if M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.95 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] > 0 and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) then
-            if tLZTeamData[M28Map.refiEnemyAirToGroundThreat] > 0 or (M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] > 0 and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirAA) <= 2) then
+        local bUrgentAirRec = IsAirSubteamUrgentlyNeedingAirAA(iTeam, iAirSubteam)
+        if not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])
+                and ((M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] >= 0.95 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamNetEnergy] > 0)
+                    or (bUrgentAirRec and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.65)) then
+            if bUrgentAirRec or tLZTeamData[M28Map.refiEnemyAirToGroundThreat] > 0 or (M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] > 0 and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirAA) <= 2) then
                 if ConsiderBuildingCategory(M28UnitInfo.refCategoryAirAA) then return sBPIDToBuild end
             end
         end

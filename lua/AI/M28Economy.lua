@@ -825,12 +825,28 @@ function GetMinimumActiveMexUpgradeFloor(iTeam)
     local iGrossMass = tCurTeamData[M28Team.subrefiTeamGrossMass] or 0
     local iHighestFactoryTech = tCurTeamData[M28Team.subrefiHighestFriendlyFactoryTech] or 1
     local bBufferedEco = DoesTeamHaveBufferedMexUpgradeEco(iTeam)
+    local iEnergyRatio = tCurTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0
+    local bStallingEnergy = tCurTeamData[M28Team.subrefbTeamIsStallingEnergy] or false
     local iMinimumActiveMexUpgrades = 1
     if iHighestFactoryTech >= 2 or iGrossMass >= 4 * iActiveBrains or bBufferedEco then
         iMinimumActiveMexUpgrades = 2
     end
     if iHighestFactoryTech >= 3 or (iGrossMass >= 7 * iActiveBrains and bBufferedEco) then
         iMinimumActiveMexUpgrades = 3
+    end
+    -- Scale concurrent mex upgrade floor per active brain in multi-brain games (e.g. 4v4)
+    -- so healthy-energy teams do not stall at 0.5 mex upgrades per player behind T1 spam.
+    if iActiveBrains >= 2 and not(bStallingEnergy) and iEnergyRatio >= 0.50 and iGrossMass >= 3.5 * iActiveBrains then
+        iMinimumActiveMexUpgrades = math.max(iMinimumActiveMexUpgrades, iActiveBrains)
+        if iEnergyRatio >= 0.60 and iGrossMass >= 5.5 * iActiveBrains then
+            local tMexByTech = tCurTeamData[M28Team.refiMexCountByTech]
+            local iOurT2Plus = type(tMexByTech) == 'table' and ((tMexByTech[2] or 0) + (tMexByTech[3] or 0)) or 0
+            local iEnemyT2Plus = (M28Conditions and type(M28Conditions.GetHighestOtherTeamT2AndT3MexCount) == 'function')
+                and (M28Conditions.GetHighestOtherTeamT2AndT3MexCount(iTeam) or 0) or 0
+            if iEnemyT2Plus > iOurT2Plus or iOurT2Plus < 3 * iActiveBrains then
+                iMinimumActiveMexUpgrades = math.max(iMinimumActiveMexUpgrades, math.ceil(iActiveBrains * 1.5))
+            end
+        end
     end
     if (tCurTeamData[M28Team.subrefbTeamIsStallingMass] or false) or M28Conditions.TeamHasLowMass(iTeam) then
         iMinimumActiveMexUpgrades = math.max(iMinimumActiveMexUpgrades, GetMinimumMexUpgradesToKeepDuringMassStall(iTeam))
@@ -1053,6 +1069,19 @@ function GetMinimumMexUpgradesToKeepDuringMassStall(iTeam)
     end
     if DoesTeamHaveBufferedMexUpgradeEco(iTeam) then
         iMexRecoveryFloor = math.max(iMexRecoveryFloor, 1 + math.ceil(iActiveBrains * 0.5))
+    end
+    local iEnergyRatio = tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0
+    if iActiveBrains >= 2 and not(tTeamData[M28Team.subrefbTeamIsStallingEnergy]) and iEnergyRatio >= 0.50 and iGrossMass >= 3.5 * iActiveBrains then
+        iMexRecoveryFloor = math.max(iMexRecoveryFloor, iActiveBrains)
+        if iEnergyRatio >= 0.60 and iGrossMass >= 5.5 * iActiveBrains then
+            local tMexByTech = tTeamData[M28Team.refiMexCountByTech]
+            local iOurT2Plus = type(tMexByTech) == 'table' and ((tMexByTech[2] or 0) + (tMexByTech[3] or 0)) or 0
+            local iEnemyT2Plus = (M28Conditions and type(M28Conditions.GetHighestOtherTeamT2AndT3MexCount) == 'function')
+                and (M28Conditions.GetHighestOtherTeamT2AndT3MexCount(iTeam) or 0) or 0
+            if iEnemyT2Plus > iOurT2Plus or iOurT2Plus < 3 * iActiveBrains then
+                iMexRecoveryFloor = math.max(iMexRecoveryFloor, math.ceil(iActiveBrains * 1.5))
+            end
+        end
     end
     return iMexRecoveryFloor
 end

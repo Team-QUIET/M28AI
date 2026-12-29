@@ -2432,19 +2432,36 @@ function WantMoreFactories(iTeam, iPlateau, iLandZone, bIgnoreMainEcoConditions)
             bWantMoreFactories = true
         end
     end
-    -- QUIET late-game per-brain Land Factory cap (prevents 20+ T3 Land Factory bloat from choking core base space and economy).
-    if bWantMoreFactories and M28Utilities.bQuietModActive and not(GetWantAirInsteadOfLand())
-            and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] or 0) >= 2 then
+    -- QUIET per-brain Land Factory cap:
+    --   - At T1 (Option A): cap at 3/brain while < 4 T2+ mexes (4/brain once >= 4 T2+ mexes, 5 only at >= 80% mass overflow)
+    --     so early T1 factory spam cannot starve T2 mexes, T2 HQ, and AirAA (preserving P8-A3 0-factory rebuild).
+    --   - At T2+: cap at min(10, max(4, floor(grossMassPerSec / 75))) (<=12 at mrat >= 0.90 with >= 2 exps).
+    if bWantMoreFactories and M28Utilities.bQuietModActive and not(GetWantAirInsteadOfLand()) then
+        local iHighestLandTech = M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] or 0
         local iBrainLandFacs = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryLandFactory)
-        local iBrainGrossMassPerSec = (aiBrain[M28Economy.refiGrossMassBaseIncome] or 0) * 10
-        local iQuietLandFacCap = math.min(10, math.max(4, math.floor(iBrainGrossMassPerSec / 75)))
-        if (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] or 0) >= 0.90
-                and (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] or 0) >= 2 then
-            iQuietLandFacCap = math.min(12, iQuietLandFacCap + 2)
-        end
-        if iBrainLandFacs >= iQuietLandFacCap then
-            bWantMoreFactories = false
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': QUIET per-brain Land Factory cap reached ('..iBrainLandFacs..'/'..iQuietLandFacCap..')') end
+        if iHighestLandTech == 1 and iBrainLandFacs >= 1 then
+            local iBrainT2PlusMex = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryT2Mex)
+                + aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryT3Mex)
+            local iTeamMassRatio = M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] or 0
+            local iQuietT1LandFacCap = (iBrainT2PlusMex >= 4 or iTeamMassRatio >= 0.70) and 4 or 3
+            if iTeamMassRatio >= 0.80 and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy]) then
+                iQuietT1LandFacCap = 5
+            end
+            if iBrainLandFacs >= iQuietT1LandFacCap then
+                bWantMoreFactories = false
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': QUIET T1 per-brain Land Factory cap reached ('..iBrainLandFacs..'/'..iQuietT1LandFacCap..')') end
+            end
+        elseif iHighestLandTech >= 2 then
+            local iBrainGrossMassPerSec = (aiBrain[M28Economy.refiGrossMassBaseIncome] or 0) * 10
+            local iQuietLandFacCap = math.min(10, math.max(4, math.floor(iBrainGrossMassPerSec / 75)))
+            if (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] or 0) >= 0.90
+                    and (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] or 0) >= 2 then
+                iQuietLandFacCap = math.min(12, iQuietLandFacCap + 2)
+            end
+            if iBrainLandFacs >= iQuietLandFacCap then
+                bWantMoreFactories = false
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': QUIET per-brain Land Factory cap reached ('..iBrainLandFacs..'/'..iQuietLandFacCap..')') end
+            end
         end
     end
 
@@ -2665,6 +2682,21 @@ function HaveEnoughThreatToAttack(iPlateau, iLandZone, tLZData, tLZTeamData, iOu
     else iDefaultThreatRatioWanted = 0.90
     end
     iDefaultThreatRatioWanted = math.max(0.8,iDefaultThreatRatioWanted - math.min(0.15,M28Land.GetLandStrategicAttackAdjustment(iTeam)))
+    local iZoneModDist = tLZTeamData and (tLZTeamData[M28Map.refiModDistancePercent] or 0) or 0
+    if iZoneModDist > 0.52 and not(tLZTeamData[M28Map.subrefLZbCoreBase]) then
+        local iEnemyHalfMinRatio = 1.25
+        if M28Land and type(M28Land.GetTeamDefensiveFrontHoldState) == 'function' then
+            local iBrainIdx = tLZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex]
+            local oZoneBrain = iBrainIdx and ArmyBrains and ArmyBrains[iBrainIdx] or nil
+            local tHold = M28Land.GetTeamDefensiveFrontHoldState(iTeam, iPlateau, oZoneBrain)
+            if tHold and tHold.bHoldFront then
+                iEnemyHalfMinRatio = 1.50
+            end
+        end
+        if iDefaultThreatRatioWanted < iEnemyHalfMinRatio then
+            iDefaultThreatRatioWanted = iEnemyHalfMinRatio
+        end
+    end
 
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Deciding if have enough combat threat to attack, iOurCombatThreat='..iOurCombatThreat..'; iEnemyCombatThreat='..iEnemyCombatThreat..'; iFirebaseThreatAdjust='..iFirebaseThreatAdjust..'; bHaveSignificantCombatCloserToFirebase='..tostring(bHaveSignificantCombatCloserToFirebase)..'; iTeam='..(iTeam or 'nil')..'; LZ value='..tLZTeamData[M28Map.subrefLZTValue]..'; Map size='..M28Map.iMapSize..'; Time='..GetGameTimeSeconds()..'; subrefLZSValue='..tLZTeamData[M28Map.subrefLZSValue]..'; tLZTeamData[M28Map.refiModDistancePercent]='..tLZTeamData[M28Map.refiModDistancePercent]) end
     if iOurCombatThreat > iEnemyCombatThreat * iDefaultThreatRatioWanted then
