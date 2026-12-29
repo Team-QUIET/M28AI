@@ -7675,7 +7675,9 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                                 end
                             end
                         else
-                            M28Utilities.ErrorHandler('No other land or water zones identified, likely error')
+                            if bDebugMessages == true then
+                                M28Profiler.DebugLog(tDebugContext, sFunctionRef..': No other land or water zones available (single-zone endgame); keeping current staging')
+                            end
                         end
                     end
                 end

@@ -2086,8 +2086,8 @@ function GetACUEarlyGameOrders(aiBrain, oACU)
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': We ahve mexes in land zone and we havent built on all of them so will build a mex') end
                                 ACUActionBuildMex(aiBrain, oACU)
                                 if M28Utilities.IsTableEmpty(oACU[M28Orders.reftiLastOrders]) then
-                                    if M28Orders.bDontConsiderCombinedArmy or oACU.M28Active then
-                                        M28Utilities.ErrorHandler('ACU wants to build a mex but failed to find anywhere')
+                                    if bDebugMessages == true and (M28Orders.bDontConsiderCombinedArmy or oACU.M28Active) then
+                                        M28Profiler.DebugLog(tDebugContext, sFunctionRef..': ACU found no remaining unbuilt mex in zone; falling through to backup order logic')
                                     end
                                 end
                             elseif not(M28Utilities.bQuietModActive) and aiBrain[M28Economy.refiGrossEnergyBaseIncome] < 10 * iResourceMod and (iResourceMod <= 1.7 or aiBrain:GetEconomyStored('MASS') <= 80) and (iResourceMod <= 1.4 or aiBrain[M28Economy.refiBrainBuildRateMultiplier] <= 1.4 or iClosestHydroDist <= 40 or aiBrain:GetEconomyStored('ENERGY') <= 450) then
@@ -4442,18 +4442,40 @@ function DoesACUWantToReturnToCoreBase(iPlateauOrZero, iLandOrWaterZone, tLZOrWZ
             return true
         end
 
-        --Consider running from very large enemy air to ground threat if we are relatively far from base
+        --Consider running from uncontested enemy air-to-ground threat if we are overextended far from base
         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if want to run from enemy air threat, M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]='..M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat]..'; Our groundAA='..(tLZOrWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0)..'; Dist to friendly base='..M28Utilities.GetDistanceBetweenPositions(oACU:GetPosition(), tLZOrWZTeamData[M28Map.reftClosestFriendlyBase])..'; Do we have air control='..tostring(M28Conditions.TeamHasAirControl(iTeam))..'; Highest enemy brain air to ground threat='..M28Conditions.GetHighestAirToGroundThreatForIndividualEnemyBrain(iTeam)) end
-        if M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] >= 5000 and (tLZOrWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0) <= 1000 and M28Utilities.GetDistanceBetweenPositions(oACU:GetPosition(), tLZOrWZTeamData[M28Map.reftClosestFriendlyBase]) >= 180 and not(M28Conditions.TeamHasAirControl(iTeam)) and M28Conditions.GetHighestAirToGroundThreatForIndividualEnemyBrain(iTeam) >= 4000 then
-            --if we are overextending or enemy has nearby air to ground threat then retreat
+        if not(M28Conditions.TeamHasAirControl(iTeam)) then
+            local iTeamEnemyA2G = M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] or 0
+            local iIndivEnemyA2G = M28Conditions.GetHighestAirToGroundThreatForIndividualEnemyBrain(iTeam) or 0
+            local iLocalGroundAA = tLZOrWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0
             local iDistToFriendlyBase = M28Utilities.GetDistanceBetweenPositions(oACU:GetPosition(), tLZOrWZTeamData[M28Map.reftClosestFriendlyBase])
-            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will retreat if overextending, iDistToFriendlyBase='..iDistToFriendlyBase..'; Mod dist%='..tLZOrWZTeamData[M28Map.refiModDistancePercent]..'; Enemy nearby air to ground (aborting at threshold)='..M28Conditions.GetNearbyEnemyAirToGroundThreat(tLZOrWZData, tLZOrWZTeamData, iTeam, 175, 800)) end
-            if tLZOrWZTeamData[M28Map.refiModDistancePercent] >= 0.2 and iDistToFriendlyBase >= 200 and ((iDistToFriendlyBase >= 300 and tLZOrWZTeamData[M28Map.refiModDistancePercent] >= 0.45) or M28Conditions.GetNearbyEnemyAirToGroundThreat(tLZOrWZData, tLZOrWZTeamData, iTeam, 175, 800)) then
+            local iACUModDist = tLZOrWZTeamData[M28Map.refiModDistancePercent] or 0
+            if (iTeamEnemyA2G >= 1500 and iIndivEnemyA2G >= 1000 and iLocalGroundAA <= 500
+                    and ((iACUModDist >= 0.42 and iDistToFriendlyBase >= 180)
+                        or (iDistToFriendlyBase >= 180 and M28Conditions.GetNearbyEnemyAirToGroundThreat(tLZOrWZData, tLZOrWZTeamData, iTeam, 175, 600))))
+                    or (iTeamEnemyA2G >= 5000 and iLocalGroundAA <= 1000 and iDistToFriendlyBase >= 180 and iIndivEnemyA2G >= 4000
+                        and iACUModDist >= 0.2 and iDistToFriendlyBase >= 200
+                        and ((iDistToFriendlyBase >= 300 and iACUModDist >= 0.45) or M28Conditions.GetNearbyEnemyAirToGroundThreat(tLZOrWZData, tLZOrWZTeamData, iTeam, 175, 800))) then
                 return true
             end
         end
         return false
 
+    end
+    -- Early overextended-ACU air-snipe retreat: if the enemy fields >=1500 team (>=1000 single-brain)
+    -- uncontested A2G air (e.g. early T2 gunship rush) while our ACU is far from base with weak
+    -- local zone AA (<=500), pull home before gunships snipe it (even if adjacent zones have scattered MAA).
+    if not(tLZOrWZTeamData[M28Map.subrefLZbCoreBase]) and not(M28Conditions.TeamHasAirControl(iTeam)) then
+        local iTeamEnemyA2G = M28Team.tTeamData[iTeam][M28Team.refiEnemyAirToGroundThreat] or 0
+        local iIndivEnemyA2G = M28Conditions.GetHighestAirToGroundThreatForIndividualEnemyBrain(iTeam) or 0
+        local iLocalGroundAA = (tLZOrWZTeamData[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0) + (tLZOrWZTeamData[M28Map.subrefLZThreatAllyMAA] or 0)
+        local iDistToFriendlyBase = M28Utilities.GetDistanceBetweenPositions(oACU:GetPosition(), tLZOrWZTeamData[M28Map.reftClosestFriendlyBase])
+        local iACUModDist = tLZOrWZTeamData[M28Map.refiModDistancePercent] or 0
+        if iTeamEnemyA2G >= 1500 and iIndivEnemyA2G >= 1000 and iLocalGroundAA <= 500 and iDistToFriendlyBase >= 180
+                and (iACUModDist >= 0.42 or M28Conditions.GetNearbyEnemyAirToGroundThreat(tLZOrWZData, tLZOrWZTeamData, iTeam, 175, 600)) then
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Overextended ACU retreating from uncontested enemy A2G (team='..iTeamEnemyA2G..', indiv='..iIndivEnemyA2G..', mod='..iACUModDist..', dist='..iDistToFriendlyBase..', localAA='..iLocalGroundAA..')') end
+            return true
+        end
     end
     --First row - dangerous for ACUs related conditions
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Condition1 (dangerousforACUs): M28Team.tTeamData[iTeam][M28Team.refbDangerousForACUs]='..tostring(M28Team.tTeamData[iTeam][M28Team.refbDangerousForACUs])..'; Cond1a='..tostring((GetGameTimeSeconds() >= 1080 and (GetGameTimeSeconds() >= 1200 or M28Team.tTeamData[iTeam][M28Team.refbAssassinationOrSimilar])))..';Cond1b='..tostring( M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] > 0)..'; Cond1c='..tostring((M28Team.tTeamData[iTeam][M28Team.refbAssassinationOrSimilar] and GetGameTimeSeconds() >= 300 and (((oACU:GetAIBrain()[M28Economy.refiOurHighestFactoryTechLevel] >= 3 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyGroundTech] >= 3 or M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] >= 3 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[13] or _m28InitCat and _m28InitCat()[13] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3))) >= 2)) and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyGroundTech] >= 3 or M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] >= 3 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[13] or _m28InitCat and _m28InitCat()[13] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3))) >= 2))  or tLZOrWZTeamData[M28Map.refiModDistancePercent] >= 0.45 or (M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][3] or 0) >= 3 or ((M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][2] or 0) >= 5 and M28Conditions.GetHighestOtherTeamT2AndT3MexCount(iTeam) * 1.25 < (M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][3] or 0) +  (M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][2] or 0)))))..'; cond1d='..tostring(M28UnitInfo.GetUnitHealthPercent(oACU) < 0.9)..'; cond1e='..tostring(M28UnitInfo.GetUnitHealthPercent(oACU) < 0.9)..'; cond1f='..tostring((tLZOrWZTeamData[M28Map.refiModDistancePercent] >= 0.25 and (M28Team.tTeamData[iTeam][M28Team.refbAssassinationOrSimilar] or M28Utilities.GetDistanceBetweenPositions(tLZOrWZData[M28Map.subrefMidpoint], tLZOrWZTeamData[M28Map.reftClosestFriendlyBase]) >= 150 + 50 * M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount])))..'; cond1c broken out in more detail:refiOurHighestFactoryTechLevel='..oACU:GetAIBrain()[M28Economy.refiOurHighestFactoryTechLevel]..'; Moddist%='..tLZOrWZTeamData[M28Map.refiModDistancePercent]..'; T3 mexes='..M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][3]..';T2 mexes='..M28Team.tTeamData[iTeam][M28Team.refiMexCountByTech][2]..'; Enemy T2+T3 mexes='..M28Conditions.GetHighestOtherTeamT2AndT3MexCount(iTeam)..'; Our fac and enemy fac or our LC t3='..tostring(oACU:GetAIBrain()[M28Economy.refiOurHighestFactoryTechLevel] >= 3 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyGroundTech] >= 3 or M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] >= 3 or M28Conditions.GetTeamLifetimeBuildCount(iTeam, (_m28Cat and _m28Cat[13] or _m28InitCat and _m28InitCat()[13] or (M28UnitInfo.refCategoryLandCombat * categories.TECH3))) >= 2))..'; Dist to base='..M28Utilities.GetDistanceBetweenPositions(tLZOrWZData[M28Map.subrefMidpoint], tLZOrWZTeamData[M28Map.reftClosestFriendlyBase])) end
@@ -5622,6 +5644,13 @@ local function CanACUAdvanceToZone(oACU, iPlateau, tZoneData, tZoneTeamData)
     local iTeam = aiBrain and aiBrain.M28Team
     local tTeamData = iTeam and M28Team.tTeamData[iTeam]
     local iModDist = tZoneTeamData[M28Map.refiModDistancePercent] or 0
+    if tTeamData and iModDist > 0.48 and (oACU[refiUpgradeCount] or 0) < 2
+            and type(M28Land) == 'table' and type(M28Land.GetTeamDefensiveFrontHoldState) == 'function' then
+        local tHold = M28Land.GetTeamDefensiveFrontHoldState(iTeam, iPlateau, aiBrain)
+        if tHold and tHold.bHoldFront then
+            return false
+        end
+    end
     if tTeamData and iModDist > 0.55 then
         local iEnemyAirToGround = tTeamData[M28Team.refiEnemyAirToGroundThreat] or 0
         local tAirData = aiBrain.M28AirSubteam and M28Team.tAirSubteamData[aiBrain.M28AirSubteam]

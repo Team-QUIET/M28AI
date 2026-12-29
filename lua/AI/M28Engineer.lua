@@ -23936,6 +23936,10 @@ function CheckDestroyedBuildingLocations()
             break
         end
     end
+    if not(aiBrain) or aiBrain.M28IsDefeated or not(M28Utilities.bM28AIInGame) then
+        tRecentlyDestroyedBuildings = {}
+        return
+    end
 
     for iEntry, tSubtable in tRecentlyDestroyedBuildings do
         --As a rough test, in sandbox it looked like an Aeon T2 shield took about 3.5s to complete, so will go with 3.9s to be safe
