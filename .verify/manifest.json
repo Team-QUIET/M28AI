@@ -12,12 +12,13 @@
   "min_census_functions_qed_pct": 100.0,
   "max_census_fail_count": 0,
   "max_census_vacuous_count": 0,
-  "min_tla_modules": 5,
+  "min_tla_modules": 6,
   "tla_modules": [
     "M28AsyncMonitors",
     "M28CombatAndUnits",
     "M28EconomyAndTeardown",
     "M28IntelAndTransfer",
+    "M28Land2v2Coordination",
     "M28Lifecycle"
   ],
   "luaplus_limits": {
