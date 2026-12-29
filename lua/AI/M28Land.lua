@@ -571,7 +571,7 @@ function GetLandObjectiveFixedResponse(tData)
     return iFixed
 end
 
--- @intent Computes the total expected opposition (iResponse + bounded intel-uncertainty margin) and raw known opposition iResponse for tZone on iPlateau/iTeam, weighting adjacent mobile enemies at 0.5x.
+-- @intent Computes the total expected opposition (iResponse + bounded intel-uncertainty margin) and raw known opposition iResponse for tZone on iPlateau/iTeam, weighting adjacent mobile enemies by proximity and lane ownership.
 -- @verify L2
 -- @param iPlateau : Int
 -- @param iTeam : Int
@@ -579,13 +579,37 @@ end
 function GetLandObjectiveResponse(tZone, iPlateau, iTeam)
     local tZones = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones]
     local tData = tZone[M28Map.subrefLZTeamData][iTeam]
+    local tMid = tZone[M28Map.subrefMidpoint]
+    local tOwnBase = tData[M28Map.reftClosestFriendlyBase]
     local iResponse = (tData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0)
         + (tData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
         + GetLandObjectiveFixedResponse(tData)
     for _, iAdjacent in tZone[M28Map.subrefLZAdjacentLandZones] or {} do
-        local tAdjacent = tZones[iAdjacent][M28Map.subrefLZTeamData][iTeam]
-        iResponse = iResponse + ((tAdjacent[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0)
-            + (tAdjacent[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)) * 0.5
+        local tAdjZone = tZones[iAdjacent]
+        local tAdjacent = tAdjZone and tAdjZone[M28Map.subrefLZTeamData] and tAdjZone[M28Map.subrefLZTeamData][iTeam]
+        if tAdjacent then
+            local iAdjMobile = (tAdjacent[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0)
+                + (tAdjacent[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
+            if iAdjMobile > 0 then
+                local iWeight = 0.5
+                local tAdjMid = tAdjZone[M28Map.subrefMidpoint]
+                if tMid and tAdjMid then
+                    local iDist = M28Utilities.GetDistanceBetweenPositions(tMid, tAdjMid)
+                    local tAdjBase = tAdjacent[M28Map.reftClosestFriendlyBase]
+                    local bCrossBase = tOwnBase and tAdjBase and M28Utilities.GetDistanceBetweenPositions(tOwnBase, tAdjBase) > 10
+                    if bCrossBase and iDist > 130 then
+                        iWeight = 0.10
+                    elseif iDist <= 180 then
+                        iWeight = 0.45
+                    elseif iDist <= 260 then
+                        iWeight = 0.25
+                    else
+                        iWeight = 0.10
+                    end
+                end
+                iResponse = iResponse + iAdjMobile * iWeight
+            end
+        end
     end
     -- Absence of sightings is not evidence of an empty lane. Charge a bounded
     -- response margin for stale/absent coverage without making scouting a veto.
@@ -826,6 +850,7 @@ function GetLandStrategicAttackAdjustment(iTeam)
     -- Global superiority changes the required local margin, never the strength
     -- actually present in a wave. Only recorded enemy intel enters this estimate.
     local iAlly, iEnemy, iConfidence, iScoutedZones = 0, 0, 0, 0
+    local iFrontConfidence, iFrontScoutedZones = 0, 0
     local iEnemyBuildRate, iAllyBuildRate = 0, 0
     local tSeenFactories = {}
     for _, tPlateau in M28Map.tAllPlateaus do
@@ -833,10 +858,19 @@ function GetLandStrategicAttackAdjustment(iTeam)
             local tData = tZone[M28Map.subrefLZTeamData][iTeam]
             if tData then
                 iAlly = iAlly + (tData[M28Map.subrefLZThreatAllyMobileDFTotal] or 0) + (tData[M28Map.subrefLZThreatAllyMobileIndirectTotal] or 0)
-                iEnemy = iEnemy + (tData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
-                if (tData[M28Map.refiModDistancePercent] or 0) >= 0.5 then
-                    iConfidence = iConfidence + M28Intel.GetZoneIntelConfidence(tData,iTeam,2)
-                    iScoutedZones = iScoutedZones + 1
+                local iZoneEnemy = (tData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
+                iEnemy = iEnemy + iZoneEnemy
+                local iMod = tData[M28Map.refiModDistancePercent] or 0
+                if iMod >= 0.4 then
+                    local iZConf = M28Intel.GetZoneIntelConfidence(tData,iTeam,2)
+                    if iMod >= 0.5 then
+                        iConfidence = iConfidence + iZConf
+                        iScoutedZones = iScoutedZones + 1
+                    end
+                    if iZConf > 0 or iZoneEnemy > 0 then
+                        iFrontConfidence = iFrontConfidence + iZConf
+                        iFrontScoutedZones = iFrontScoutedZones + 1
+                    end
                 end
                 for _, oFactory in tData[M28Map.subrefTEnemyUnits] or {} do
                     if not(tSeenFactories[oFactory]) and M28UnitInfo.IsUnitValid(oFactory)
@@ -866,8 +900,11 @@ function GetLandStrategicAttackAdjustment(iTeam)
         end
     end
     -- Unseen armies and factories are not proof of a lead. Confidence in enemy
-    -- territory scales both bonuses; neither bonus can authorize a hopeless fight.
-    local iIntelScale = iScoutedZones > 0 and math.max(0,math.min(1,(iConfidence/iScoutedZones-40)/35)) or 0
+    -- territory (including actively scouted frontline zones without omni) scales both bonuses.
+    local iGlobalAvgConf = iScoutedZones > 0 and (iConfidence / iScoutedZones) or 0
+    local iFrontAvgConf = iFrontScoutedZones >= 2 and (iFrontConfidence / iFrontScoutedZones) * 0.85 or 0
+    local iEffConf = iGlobalAvgConf >= iFrontAvgConf and iGlobalAvgConf or iFrontAvgConf
+    local iIntelScale = math.max(0, math.min(1, (iEffConf - 35) / 35))
     local iLandBonus = iEnemy > 0 and math.max(0,math.min(1,iAlly/math.max(200,iEnemy)-1))*0.25 or 0
     local iProductionBonus = iEnemyBuildRate > 0 and math.max(0,math.min(1,iAllyBuildRate/iEnemyBuildRate-1))*0.15 or 0
     local iAdjustment = (iLandBonus+iProductionBonus)*iIntelScale
@@ -1066,14 +1103,15 @@ end
 
 local _tWavePaceX, _tWavePaceZ = {}, {}
 
--- @intent Computes combined combat threat of tUnits plus nearby same-team allied combat cohorts within 85u of centroid (skipping spatial queries in 1v1), returning (iCombinedForce, iAllyForce, tAlliedTargetForce).
+-- @intent Computes deduplicated combined combat threat of tUnits plus nearby same-team allied combat cohorts within 130u of centroid (crediting same/adjacent objective waves, assembling allies within 85u or same front, and idle allies within 75u; skips queries in 1v1), returning (iCombinedForce, iAllyForce, tAlliedTargetForce).
 -- @verify L2
 -- @param tUnits : Table?
 -- @param iTeam : Int
 -- @param iOwnForceIn : Scalar?
+-- @param iPlateau : Int?
 -- @requires iTeam >= 1
 -- @ensures (isNil(tUnits) or len(tUnits) == 0) => (result == 0)
-local function GetCombinedAlliedWaveForce(tUnits, iTeam, iTargetZone, iOwnForceIn)
+function GetCombinedAlliedWaveForce(tUnits, iTeam, iTargetZone, iOwnForceIn, iPlateau)
     if not(tUnits) or table.getn(tUnits) == 0 then return 0, 0 end
     local iOwnForce = iOwnForceIn or M28UnitInfo.GetCombatThreatRating(tUnits)
     -- Skip C++ GetUnitsAroundPoint completely on solo/1v1 teams with no human or AI allies.
@@ -1083,34 +1121,55 @@ local function GetCombinedAlliedWaveForce(tUnits, iTeam, iTargetZone, iOwnForceI
     local aiBrain = tUnits[1].GetAIBrain and tUnits[1]:GetAIBrain()
     if not(aiBrain and aiBrain.GetUnitsAroundPoint) then return iOwnForce, 0 end
     local iUnitCount = table.getn(tUnits)
+    local tWaveSet = {[tUnits[1]] = true}
     local tSearchOrigin = tUnits[1]:GetPosition()
     local ox, oz = tSearchOrigin[1], tSearchOrigin[3]
     if iUnitCount > 1 then
         local iSumX, iSumZ = ox, oz
         for iIdx = 2, iUnitCount do
-            local p = tUnits[iIdx]:GetPosition()
+            local oWaveUnit = tUnits[iIdx]
+            tWaveSet[oWaveUnit] = true
+            local p = oWaveUnit:GetPosition()
             iSumX = iSumX + p[1]
             iSumZ = iSumZ + p[3]
         end
         ox, oz = iSumX / iUnitCount, iSumZ / iUnitCount
         tSearchOrigin = {ox, tSearchOrigin[2], oz}
     end
+    local tAdjacentTargets
+    if iTargetZone and iPlateau and M28Map and M28Map.tAllPlateaus and M28Map.tAllPlateaus[iPlateau] then
+        local tZones = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones]
+        local tTgtZone = tZones and tZones[iTargetZone]
+        local tTgtMid = tTgtZone and tTgtZone[M28Map.subrefMidpoint]
+        if tTgtZone and tTgtMid then
+            for _, iAdjZ in tTgtZone[M28Map.subrefLZAdjacentLandZones] or {} do
+                local tAdjZ = tZones[iAdjZ]
+                local tAdjMid = tAdjZ and tAdjZ[M28Map.subrefMidpoint]
+                if tAdjMid and M28Utilities.GetDistanceBetweenPositions(tTgtMid, tAdjMid) <= 140 then
+                    tAdjacentTargets = tAdjacentTargets or {}
+                    tAdjacentTargets[iAdjZ] = true
+                end
+            end
+        end
+    end
     local iCategory = (_m28Cat and _m28Cat[1] or _m28InitCat and _m28InitCat()[1] or (categories.LAND*categories.MOBILE*(categories.DIRECTFIRE+categories.INDIRECTFIRE)
         - categories.COMMAND - categories.EXPERIMENTAL - categories.ENGINEER - categories.SCOUT))
     local fnUnitThreat = type(M28UnitInfo.GetUnitCombatThreat) == 'function' and M28UnitInfo.GetUnitCombatThreat
     local iAllyForce = 0
     local tAlliedTargetForce
-    local tNearby = aiBrain:GetUnitsAroundPoint(iCategory, tSearchOrigin, 85, 'Ally')
+    local tNearby = aiBrain:GetUnitsAroundPoint(iCategory, tSearchOrigin, 130, 'Ally')
     if tNearby then
         for _, oAlly in tNearby do
-            local oAllyBrain = oAlly.GetAIBrain and oAlly:GetAIBrain()
+            local oAllyBrain = not(tWaveSet[oAlly]) and oAlly.GetAIBrain and oAlly:GetAIBrain()
             if oAllyBrain and oAllyBrain ~= aiBrain and oAllyBrain.M28Team == iTeam and M28UnitInfo.IsUnitValid(oAlly) then
                 local bCountAlly = false
                 local tAllyObj = oAlly.M28LandObjective
                 if tAllyObj then
                     if not(tAllyObj.cancelled) and tAllyObj.target then
                         if iTargetZone then
-                            if tAllyObj.target == iTargetZone then bCountAlly = true end
+                            if tAllyObj.target == iTargetZone or (tAdjacentTargets and tAdjacentTargets[tAllyObj.target]) then
+                                bCountAlly = true
+                            end
                         else
                             local iAllyThreat = fnUnitThreat and fnUnitThreat(oAlly) or M28UnitInfo.GetCombatThreatRating({oAlly})
                             tAlliedTargetForce = tAlliedTargetForce or {}
@@ -1125,14 +1184,18 @@ local function GetCombinedAlliedWaveForce(tUnits, iTeam, iTargetZone, iOwnForceI
                         local ax, az = tAllyPos[1], tAllyPos[3]
                         local tMateRoute = oAlly.M28LandAssemblyRoute
                         if tMateRoute and not(tMateRoute.cancelled) and tMateRoute.path then
-                            local tMateEnd = tMateRoute.path[table.getn(tMateRoute.path)]
-                            if tMateEnd then
-                                local dx, dz = ax - tMateEnd[1], az - tMateEnd[3]
-                                if dx * dx + dz * dz <= 2025 then bCountAlly = true end
+                            if tMateRoute.combinedPush or (iTargetZone and (tMateRoute.target == iTargetZone or (tAdjacentTargets and tAdjacentTargets[tMateRoute.target]))) then
+                                bCountAlly = true
+                            else
+                                local tMateEnd = tMateRoute.path[table.getn(tMateRoute.path)]
+                                if tMateEnd then
+                                    local dx, dz = ax - tMateEnd[1], az - tMateEnd[3]
+                                    if dx * dx + dz * dz <= 7225 then bCountAlly = true end
+                                end
                             end
                         else
                             local dx, dz = ax - ox, az - oz
-                            if dx * dx + dz * dz <= 3025 then bCountAlly = true end
+                            if dx * dx + dz * dz <= 5625 then bCountAlly = true end
                         end
                     end
                 end
@@ -1152,7 +1215,7 @@ end
 -- @ensures (len(tMembers) == 0) => (result == false)
 function IsLandObjectiveRouteSafe(tGroup, tMembers, iPrecomputedForce)
     if table.getn(tMembers) == 0 then return false end
-    local iCombinedForce = iPrecomputedForce or GetCombinedAlliedWaveForce(tMembers, tGroup.team, tGroup.target)
+    local iCombinedForce = iPrecomputedForce or GetCombinedAlliedWaveForce(tMembers, tGroup.team, tGroup.target, nil, tGroup.plateau)
     local tDefenses, _, tAdmitted, tAvoidanceCache = GetLandObjectiveAvoidance(tMembers, tGroup.plateau, tGroup.team, iCombinedForce)
     tGroup.admitted = tAdmitted
     local tDefenseIndex = GetLandObjectiveAvoidanceIndex(tAvoidanceCache)
@@ -1373,10 +1436,10 @@ function GetLandZoneSideFactor(tZone, tData, tOwnBase)
     return iFactor * iFactor
 end
 
--- @intent Return the highest-threat actively endangered friendly core base for iTeam (ACU in trouble, >=1500 local enemy mobile, or >=4000 combined local+adjacent enemy mobile within 260u exceeding 0.75x core allies), per-tick cached; returns (iCoreLZ, tCorePos, iThreat, iDistToCore, tEnemyThreatPos, iCorePlateau) or nil.
+-- @intent Return the highest-threat actively endangered friendly core base for iTeam (preferring tOwnBase when provided so a brain defends its own burning core first), per-tick cached; returns (iCoreLZ, tCorePos, iThreat, iDistToCore, tEnemyThreatPos, iCorePlateau) or nil.
 -- @verify L2
 -- @param iTeam : Int
-function GetThreatenedCoreBaseForTeam(iTeam, iOptionalPlateau, tRefPos)
+function GetThreatenedCoreBaseForTeam(iTeam, iOptionalPlateau, tRefPos, tOwnBase)
     if not(iTeam) or type(M28Map) ~= 'table' or type(M28Map.tAllPlateaus) ~= 'table' then return nil end
     local fnGetTick = rawget(_G, 'GetGameTick')
     local iStamp = fnGetTick and fnGetTick() or (type(GetGameTimeSeconds) == 'function' and GetGameTimeSeconds() or 0)
@@ -1462,6 +1525,16 @@ function GetThreatenedCoreBaseForTeam(iTeam, iOptionalPlateau, tRefPos)
     if table.getn(tEntries) == 0 then return nil end
     local tBest = tEntries[1]
     local iBestDist = tRefPos and M28Utilities.GetDistanceBetweenPositions(tRefPos, tBest.pos) or 0
+    if tOwnBase and table.getn(tEntries) > 1 then
+        for i = 1, table.getn(tEntries) do
+            local tCand = tEntries[i]
+            if M28Utilities.GetDistanceBetweenPositions(tOwnBase, tCand.pos) <= 80 then
+                tBest = tCand
+                iBestDist = tRefPos and M28Utilities.GetDistanceBetweenPositions(tRefPos, tBest.pos) or 0
+                return tBest.zone, tBest.pos, tBest.threat, iBestDist, tBest.enemyPos, tBest.plateau
+            end
+        end
+    end
     if tRefPos and table.getn(tEntries) > 1 then
         for i = 2, table.getn(tEntries) do
             local tCand = tEntries[i]
@@ -1475,13 +1548,481 @@ function GetThreatenedCoreBaseForTeam(iTeam, iOptionalPlateau, tRefPos)
     return tBest.zone, tBest.pos, tBest.threat, iBestDist, tBest.enemyPos, tBest.plateau
 end
 
--- @intent Compute iTeam's dominant contested/defensive land front zone and largest enemy army cluster on iPlateau (1s cached) so cohorts consolidate instead of fragmenting against a concentrated deathball; returns (iPrimaryZone, iMaxEnemyCluster, iTotalTeamLand, bConcentratedEnemyArmy).
+-- @intent Computes and caches (1s TTL per plateau) deterministic 1-to-1 friendly-to-enemy lane pairings and per-brain own-lane threat, primary front, core-threat, and lane-stabilization metrics for multi-brain teams; returns (tBrainState, tCache) or (nil, nil) on solo/1v1 teams.
 -- @verify L2
 -- @param iTeam : Int
 -- @param iPlateau : Int
-function GetTeamPrimaryLandFront(iTeam, iPlateau)
+function GetBrainLaneState(aiBrain, iTeam, iPlateau)
+    if not(aiBrain) or not(iTeam) or not(iPlateau) or type(M28Map) ~= 'table' or type(M28Map.tAllPlateaus) ~= 'table' then
+        return nil, nil
+    end
+    local tTeam = type(M28Team) == 'table' and type(M28Team.tTeamData) == 'table' and M28Team.tTeamData[iTeam]
+    if not(tTeam) then return nil, nil end
+    local tFriendlyAll = tTeam[M28Team.subreftoFriendlyHumanAndAIBrains]
+    if not(tFriendlyAll) or table.getn(tFriendlyAll) <= 1 then return nil, nil end
+    local tPlat = M28Map.tAllPlateaus[iPlateau]
+    local tZones = tPlat and tPlat[M28Map.subrefPlateauLandZones]
+    if not(tZones) then return nil, nil end
+
+    local tLiveFriendly = {}
+    for _, oFBrain in tFriendlyAll do
+        if oFBrain and not(oFBrain.M28IsDefeated) and (not(oFBrain.IsDefeated) or not(oFBrain:IsDefeated())) then
+            local tFBase = M28Map.GetPlayerStartPosition(oFBrain)
+            if tFBase and tFBase[1] and tFBase[3] then
+                table.insert(tLiveFriendly, {brain = oFBrain, base = tFBase})
+            end
+        end
+    end
+    local iLiveFriendly = table.getn(tLiveFriendly)
+    if iLiveFriendly <= 1 then return nil, nil end
+
+    local iNow = type(GetGameTimeSeconds) == 'function' and GetGameTimeSeconds() or 0
+    local tCacheRoot = tTeam.M28LaneStateCache
+    local tHit = tCacheRoot and tCacheRoot[iPlateau]
+    if tHit and iNow - tHit.time < 1 and tHit.liveFriendlyCount == iLiveFriendly and tHit.byBrain[aiBrain] then
+        return tHit.byBrain[aiBrain], tHit
+    end
+
+    local tLiveEnemies = {}
+    for _, oEBrain in tTeam[M28Team.subreftoEnemyBrains] or {} do
+        if oEBrain and not(oEBrain.M28IsDefeated) and (not(oEBrain.IsDefeated) or not(oEBrain:IsDefeated())) then
+            local tEBase = M28Map.GetPlayerStartPosition(oEBrain)
+            if tEBase and tEBase[1] and tEBase[3] then
+                table.insert(tLiveEnemies, {brain = oEBrain, base = tEBase})
+            end
+        end
+    end
+    local iLiveEnemies = table.getn(tLiveEnemies)
+
+    -- Deterministic 1-to-1 friendly <-> enemy lane pairing minimizing total start-base distance.
+    local tPairedEnemy = {}
+    if iLiveFriendly == 2 and iLiveEnemies == 2 then
+        local d11 = M28Utilities.GetDistanceBetweenPositions(tLiveFriendly[1].base, tLiveEnemies[1].base)
+        local d22 = M28Utilities.GetDistanceBetweenPositions(tLiveFriendly[2].base, tLiveEnemies[2].base)
+        local d12 = M28Utilities.GetDistanceBetweenPositions(tLiveFriendly[1].base, tLiveEnemies[2].base)
+        local d21 = M28Utilities.GetDistanceBetweenPositions(tLiveFriendly[2].base, tLiveEnemies[1].base)
+        if d11 + d22 <= d12 + d21 then
+            tPairedEnemy[1], tPairedEnemy[2] = tLiveEnemies[1], tLiveEnemies[2]
+        else
+            tPairedEnemy[1], tPairedEnemy[2] = tLiveEnemies[2], tLiveEnemies[1]
+        end
+    elseif iLiveEnemies >= 1 then
+        local tUsedEnemy = {}
+        local tUsedFriendly = {}
+        local iPairs = iLiveFriendly < iLiveEnemies and iLiveFriendly or iLiveEnemies
+        for _ = 1, iPairs do
+            local iBestF, iBestE, iBestD
+            for iF = 1, iLiveFriendly do
+                if not(tUsedFriendly[iF]) then
+                    for iE = 1, iLiveEnemies do
+                        if not(tUsedEnemy[iE]) then
+                            local iD = M28Utilities.GetDistanceBetweenPositions(tLiveFriendly[iF].base, tLiveEnemies[iE].base)
+                            if not(iBestD) or iD < iBestD then
+                                iBestF, iBestE, iBestD = iF, iE, iD
+                            end
+                        end
+                    end
+                end
+            end
+            if iBestF and iBestE then
+                tUsedFriendly[iBestF] = true
+                tUsedEnemy[iBestE] = true
+                tPairedEnemy[iBestF] = tLiveEnemies[iBestE]
+            end
+        end
+        for iF = 1, iLiveFriendly do
+            if not(tPairedEnemy[iF]) then
+                local iBestE, iBestD
+                for iE = 1, iLiveEnemies do
+                    local iD = M28Utilities.GetDistanceBetweenPositions(tLiveFriendly[iF].base, tLiveEnemies[iE].base)
+                    if not(iBestD) or iD < iBestD then
+                        iBestE, iBestD = iE, iD
+                    end
+                end
+                if iBestE then tPairedEnemy[iF] = tLiveEnemies[iBestE] end
+            end
+        end
+    end
+
+    local tByBrain = {}
+    local tStates = {}
+    for iF = 1, iLiveFriendly do
+        local tEntry = tLiveFriendly[iF]
+        local tPair = tPairedEnemy[iF]
+        local tState = {
+            brain = tEntry.brain,
+            ownBase = tEntry.base,
+            pairedEnemyBrain = tPair and tPair.brain or nil,
+            pairedEnemyBase = tPair and tPair.base or nil,
+            pairedEnemyDefeated = (tPair == nil),
+            ownLaneEnemyThreat = 0,
+            ownLaneFrontEnemy = 0,
+            ownLaneAllyThreat = 0,
+            ownLaneMaxCluster = 0,
+            ownLanePrimaryZone = nil,
+            ownLaneBestFrontScore = 0,
+            ownLaneConcentrated = false,
+            ownCoreZone = nil,
+            ownCorePos = nil,
+            ownCoreThreat = 0,
+            ownCoreThreatened = false,
+            ownCoreInterceptZone = nil,
+            ownCoreInterceptEnemy = 0,
+            ownDoorstepThreat = 0,
+            laneStabilized = false,
+            zoneMap = {},
+        }
+        tByBrain[tEntry.brain] = tState
+        tStates[iF] = tState
+    end
+
+    -- Partition every plateau land zone by closest alive friendly base (+35u midline seam tolerance)
+    -- and aggregate per-lane threat, primary front, and core-base danger.
+    for iZ, tZone in tZones do
+        local tData = tZone and tZone[M28Map.subrefLZTeamData] and tZone[M28Map.subrefLZTeamData][iTeam]
+        local tMid = tZone and tZone[M28Map.subrefMidpoint]
+        if tData and tMid then
+            local iOwnerF, iBestBaseDist
+            local tDists = {}
+            for iF = 1, iLiveFriendly do
+                local iD = M28Utilities.GetDistanceBetweenPositions(tMid, tLiveFriendly[iF].base)
+                tDists[iF] = iD
+                if not(iBestBaseDist) or iD < iBestBaseDist then
+                    iOwnerF, iBestBaseDist = iF, iD
+                end
+            end
+            if iOwnerF and iBestBaseDist then
+                local tOwnerState = tStates[iOwnerF]
+                local iAlly = (tData[M28Map.subrefLZThreatAllyMobileDFTotal] or 0) + (tData[M28Map.subrefLZThreatAllyMobileIndirectTotal] or 0)
+                local iEnemy = (tData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
+                local iMod = tData[M28Map.refiModDistancePercent] or 1
+                local iCluster = iEnemy
+                if iEnemy > 0 and tZone[M28Map.subrefLZAdjacentLandZones] then
+                    for _, iAdj in tZone[M28Map.subrefLZAdjacentLandZones] do
+                        local tAdjZ = tZones[iAdj]
+                        local tAdjD = tAdjZ and tAdjZ[M28Map.subrefLZTeamData] and tAdjZ[M28Map.subrefLZTeamData][iTeam]
+                        local tAdjMid = tAdjZ and tAdjZ[M28Map.subrefMidpoint]
+                        if tAdjD and tAdjMid and M28Utilities.GetDistanceBetweenPositions(tMid, tAdjMid) <= 160 then
+                            iCluster = iCluster + ((tAdjD[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tAdjD[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)) * 0.75
+                        end
+                    end
+                end
+                for iF = 1, iLiveFriendly do
+                    if tDists[iF] <= iBestBaseDist + 35 then
+                        tStates[iF].zoneMap[iZ] = true
+                    end
+                end
+                tOwnerState.ownLaneAllyThreat = tOwnerState.ownLaneAllyThreat + iAlly
+                if iMod <= 0.65 then
+                    tOwnerState.ownLaneEnemyThreat = tOwnerState.ownLaneEnemyThreat + iEnemy
+                    if iCluster > tOwnerState.ownLaneFrontEnemy then
+                        tOwnerState.ownLaneFrontEnemy = iCluster
+                    end
+                end
+                if iMod <= 0.35 then
+                    tOwnerState.ownDoorstepThreat = tOwnerState.ownDoorstepThreat + iEnemy
+                end
+                if iCluster > tOwnerState.ownLaneMaxCluster then
+                    tOwnerState.ownLaneMaxCluster = iCluster
+                end
+                if tData[M28Map.subrefLZbCoreBase] then
+                    local iAdjEnemy = 0
+                    for _, iAdj in tZone[M28Map.subrefLZAdjacentLandZones] or {} do
+                        local tAdjZ = tZones[iAdj]
+                        local tAdjD = tAdjZ and tAdjZ[M28Map.subrefLZTeamData] and tAdjZ[M28Map.subrefLZTeamData][iTeam]
+                        local tAdjMid = tAdjZ and tAdjZ[M28Map.subrefMidpoint]
+                        if tAdjD and tAdjMid and M28Utilities.GetDistanceBetweenPositions(tMid, tAdjMid) <= 260 then
+                            iAdjEnemy = iAdjEnemy + (tAdjD[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tAdjD[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
+                        end
+                    end
+                    local iCoreTotal = iEnemy + iAdjEnemy
+                    local iCoreAlly = tData[M28Map.subrefLZTThreatAllyCombatTotal] or 0
+                    local bCoreHot = (tData[M28Map.refbACUInTrouble] == true)
+                        or (iEnemy >= 1500)
+                        or (iCoreTotal >= 3500 and iCoreTotal > iCoreAlly * 0.75)
+                    if not(tOwnerState.ownCoreZone) or iCoreTotal > tOwnerState.ownCoreThreat then
+                        tOwnerState.ownCoreZone = iZ
+                        tOwnerState.ownCorePos = tMid
+                        tOwnerState.ownCoreThreat = math.max(iCoreTotal, tData[M28Map.refbACUInTrouble] and 2000 or 0)
+                    end
+                    if bCoreHot then
+                        tOwnerState.ownCoreThreatened = true
+                    end
+                end
+                if iMod <= 0.65 and iCluster >= 1500 then
+                    local iScore = iCluster * (1.25 - math.min(0.65, iMod) * 0.5)
+                    if iScore > tOwnerState.ownLaneBestFrontScore or (iScore == tOwnerState.ownLaneBestFrontScore and (not(tOwnerState.ownLanePrimaryZone) or iZ < tOwnerState.ownLanePrimaryZone)) then
+                        tOwnerState.ownLaneBestFrontScore = iScore
+                        tOwnerState.ownLanePrimaryZone = iZ
+                    end
+                end
+            end
+        end
+    end
+
+    for iF = 1, iLiveFriendly do
+        local tS = tStates[iF]
+        if tS.ownCoreThreatened and tS.ownCorePos then
+            for iZ, _ in tS.zoneMap do
+                local tZone = tZones[iZ]
+                local tData = tZone and tZone[M28Map.subrefLZTeamData] and tZone[M28Map.subrefLZTeamData][iTeam]
+                local tMid = tZone and tZone[M28Map.subrefMidpoint]
+                if tData and tMid then
+                    local iEn = (tData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
+                    if iEn >= 1500 then
+                        if iZ == tS.ownCoreZone and iEn + 5000 > tS.ownCoreInterceptEnemy then
+                            tS.ownCoreInterceptEnemy = iEn + 5000
+                            tS.ownCoreInterceptZone = iZ
+                        elseif M28Utilities.GetDistanceBetweenPositions(tMid, tS.ownCorePos) <= 260 and iEn > tS.ownCoreInterceptEnemy then
+                            tS.ownCoreInterceptEnemy = iEn
+                            tS.ownCoreInterceptZone = iZ
+                        end
+                    end
+                end
+            end
+            if tS.ownCoreInterceptZone and tS.ownCoreThreat >= 3500 then
+                tS.ownLanePrimaryZone = tS.ownCoreInterceptZone
+            end
+        end
+        tS.ownLaneConcentrated = tS.ownLaneMaxCluster >= math.max(5000, tS.ownLaneAllyThreat * 0.45)
+        tS.laneStabilized = tS.pairedEnemyDefeated
+            or (not(tS.ownCoreThreatened) and tS.ownDoorstepThreat < 1000
+                and (tS.ownLaneEnemyThreat < 1500 or tS.ownLaneAllyThreat >= math.max(5000, tS.ownLaneEnemyThreat * 1.8)))
+    end
+
+    local tResult = {
+        time = iNow,
+        liveFriendlyCount = iLiveFriendly,
+        states = tStates,
+        byBrain = tByBrain,
+    }
+    tTeam.M28LaneStateCache = tTeam.M28LaneStateCache or {}
+    tTeam.M28LaneStateCache[iPlateau] = tResult
+    return tByBrain[aiBrain], tResult
+end
+
+-- @intent Computes lane-scoped effective defense priority for (iZone, tData) so each AI defends its own lane first and only diverts cross-lane for true teammate core/ACU emergencies, active combined pushes, or when its own lane is calm.
+-- @verify L2
+-- @param iDefense : Scalar
+-- @param iSide : Scalar
+-- @param iLocalEnemyMobile : Scalar
+-- @param iZone : Int
+-- @ensures result >= 0
+function GetEffectiveLaneDefensePriority(iDefense, iSide, tData, iLocalEnemyMobile, tBrainLane, tCombinedPush, aiBrain, iZone)
+    local iDef = iDefense or 0
+    if iDef <= 0 then return 0 end
+    if not(tBrainLane) or (iSide or 1) < 1.35 then return iDef end
+    if tCombinedPush and tCombinedPush.targetZone == iZone
+            and (tCombinedPush.leadBrain == aiBrain or tCombinedPush.helperBrain == aiBrain) then
+        return iDef
+    end
+    if tBrainLane.ownCoreThreatened then return 0 end
+    local bTrueMateCoreEmergency = tData and ((tData[M28Map.refbACUInTrouble] == true)
+        or (tData[M28Map.subrefLZbCoreBase] == true and (iLocalEnemyMobile or 0) >= 2500))
+    if tBrainLane.ownLaneEnemyThreat >= 1500 and not(bTrueMateCoreEmergency) then
+        return 0
+    end
+    if bTrueMateCoreEmergency and tBrainLane.ownLaneEnemyThreat < 4000 then
+        local iSafeSide = iSide > 1 and iSide or 1
+        return iDef / math.max(1, math.sqrt(iSafeSide))
+    end
+    return iDef / math.max(1, iSide or 1)
+end
+
+-- @intent Manages the team's conditional 2v1 combined-push state machine (Mode 1 defensive counter-crush or Mode 2 winning-lane knockout) on iPlateau, coordinating a shared stagingPos and synchronized commit release without leaving an active lane unguarded.
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPlateau : Int
+function UpdateTeamCombinedPush(iTeam, iPlateau, tLaneCache)
+    if not(tLaneCache) or (tLaneCache.liveFriendlyCount or 0) <= 1 then return nil end
+    local tTeam = type(M28Team) == 'table' and type(M28Team.tTeamData) == 'table' and M28Team.tTeamData[iTeam]
+    local tPlat = type(M28Map) == 'table' and type(M28Map.tAllPlateaus) == 'table' and M28Map.tAllPlateaus[iPlateau]
+    local tZones = tPlat and tPlat[M28Map.subrefPlateauLandZones]
+    if not(tTeam) or not(tZones) then return nil end
+    local iNow = type(GetGameTimeSeconds) == 'function' and GetGameTimeSeconds() or 0
+    tTeam.M28CombinedPush = tTeam.M28CombinedPush or {}
+    tTeam.M28CombinedPushCooldown = tTeam.M28CombinedPushCooldown or {}
+    local tPush = tTeam.M28CombinedPush[iPlateau]
+    if tPush and tPush.lastEval == iNow then return tPush end
+
+    local iCatCombat = (_m28Cat and _m28Cat[1] or _m28InitCat and _m28InitCat()[1] or (categories.LAND*categories.MOBILE*(categories.DIRECTFIRE+categories.INDIRECTFIRE)
+        - categories.COMMAND - categories.EXPERIMENTAL - categories.ENGINEER - categories.SCOUT))
+
+    -- 1. Validate / advance active combined push.
+    if tPush then
+        local tLeadState = tLaneCache.byBrain[tPush.leadBrain]
+        local tHelperState = tLaneCache.byBrain[tPush.helperBrain]
+        local tTargetZone = tZones[tPush.targetZone]
+        local tTargetData = tTargetZone and tTargetZone[M28Map.subrefLZTeamData] and tTargetZone[M28Map.subrefLZTeamData][iTeam]
+        local bTargetCleared = true
+        if tTargetZone and tTargetData then
+            local iEnMob = (tTargetData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tTargetData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
+            local iEnVal = M28Map.CalculateZoneValue(iPlateau, tPush.targetZone, iTeam)
+            local iDefPri = M28Map.GetLandZoneDefensePriority(tTargetZone, tTargetData, iPlateau, iTeam)
+            bTargetCleared = (iEnMob == 0 and iEnVal == 0 and iDefPri == 0)
+        end
+        local bHelperEndangered = not(tHelperState)
+            or tHelperState.ownCoreThreatened
+            or tHelperState.ownDoorstepThreat >= 2500
+            or (tPush.mode == 'knockout' and tHelperState.ownLaneEnemyThreat >= 3000 and tHelperState.ownLaneAllyThreat < tHelperState.ownLaneEnemyThreat * 1.4)
+        if not(tLeadState) or bHelperEndangered or bTargetCleared or iNow >= tPush.expiresAt then
+            tTeam.M28CombinedPush[iPlateau] = nil
+            if not(bTargetCleared) then
+                tTeam.M28CombinedPushCooldown[iPlateau] = iNow + 15
+            end
+            return nil
+        else
+            tPush.lastEval = iNow
+            if tPush.status == 'staging' and tTargetZone then
+                local iStagedLead, iStagedHelper = 0, 0
+                local tReadyUnits = {}
+                local oQueryBrain = tPush.leadBrain.GetUnitsAroundPoint and tPush.leadBrain or (tPush.helperBrain.GetUnitsAroundPoint and tPush.helperBrain or nil)
+                if oQueryBrain and tPush.stagingPos then
+                    local tNear = oQueryBrain:GetUnitsAroundPoint(iCatCombat, tPush.stagingPos, 120, 'Ally')
+                    if tNear then
+                        local fnUnitThreat = type(M28UnitInfo.GetUnitCombatThreat) == 'function' and M28UnitInfo.GetUnitCombatThreat
+                        for _, oU in tNear do
+                            if M28UnitInfo.IsUnitValid(oU) then
+                                local oB = oU.GetAIBrain and oU:GetAIBrain()
+                                if oB == tPush.leadBrain or oB == tPush.helperBrain then
+                                    local iUThr = fnUnitThreat and fnUnitThreat(oU) or M28UnitInfo.GetCombatThreatRating({oU})
+                                    if oB == tPush.leadBrain then
+                                        iStagedLead = iStagedLead + iUThr
+                                    else
+                                        iStagedHelper = iStagedHelper + iUThr
+                                    end
+                                    table.insert(tReadyUnits, oU)
+                                end
+                            end
+                        end
+                    end
+                end
+                local iStagedTotal = iStagedLead + iStagedHelper
+                local iTargetResp = GetLandObjectiveResponse(tTargetZone, iPlateau, iTeam)
+                local bHasFixed = tTargetData and (tTargetData[M28Map.subrefThreatEnemyDFStructures] or 0) > 0
+                local iNeededCommit = math.max(1200, iTargetResp * (bHasFixed and 1.25 or 1.15))
+                local bBothNear = iStagedLead >= 800 and iStagedHelper >= 800
+                if iStagedTotal >= iNeededCommit and (bBothNear or iNow - tPush.startTime >= 20) then
+                    tPush.status = 'committed'
+                    tPush.commitTime = iNow
+                    tPush.expiresAt = iNow + 30
+                    -- Wake both cohorts out of DFGather / asmD simultaneously so they push on the same cycle.
+                    for _, oU in tReadyUnits do
+                        oU.M28LandAssemblyComplete = nil
+                        if oU.M28LandAssemblyRoute and oU.M28LandAssemblyRoute.target == tPush.targetZone then
+                            oU.M28LandAssemblyRoute = nil
+                        end
+                    end
+                elseif iNow - tPush.startTime >= 28 and iStagedTotal < iTargetResp * 0.95 then
+                    tTeam.M28CombinedPush[iPlateau] = nil
+                    tTeam.M28CombinedPushCooldown[iPlateau] = iNow + 25
+                    return nil
+                end
+            end
+            return tPush
+        end
+    end
+
+    if (tTeam.M28CombinedPushCooldown[iPlateau] or 0) > iNow then return nil end
+
+    -- 2. Activate a new conditional 2v1 combined push (Option A: Lane-First, Mode 1 Defense or Mode 2 Knockout).
+    local oLeadBrain, oHelperBrain, iTargetZone, sMode
+    local tLeadStateSel, tHelperStateSel
+    -- Mode 1: Defensive Counter-Crush (teammate's core/doorstep overwhelmed while helper's lane is safe).
+    for _, tLead in tLaneCache.states do
+        if tLead.brain.M28AI ~= false and (tLead.ownCoreThreatened or (tLead.ownDoorstepThreat >= 3500 and tLead.ownDoorstepThreat > tLead.ownLaneAllyThreat * 1.35)) then
+            local iCandTarget = tLead.ownLanePrimaryZone or tLead.ownCoreZone
+            if iCandTarget and tZones[iCandTarget] then
+                for _, tHelper in tLaneCache.states do
+                    if tHelper.brain ~= tLead.brain and tHelper.brain.M28AI ~= false
+                            and not(tHelper.ownCoreThreatened) and tHelper.ownDoorstepThreat < 1500
+                            and tHelper.ownLaneAllyThreat >= 2000
+                            and (tHelper.ownLaneEnemyThreat < 2500 or tHelper.ownLaneAllyThreat >= tHelper.ownLaneEnemyThreat * 1.5) then
+                        oLeadBrain, oHelperBrain, iTargetZone, sMode = tLead.brain, tHelper.brain, iCandTarget, 'defense'
+                        tLeadStateSel, tHelperStateSel = tLead, tHelper
+                        break
+                    end
+                end
+            end
+            if iTargetZone then break end
+        end
+    end
+    -- Mode 2: Winning-Lane 2v1 Knockout (helper stabilized/won own lane and combines with teammate on a contested front).
+    if not(iTargetZone) then
+        for _, tHelper in tLaneCache.states do
+            if tHelper.brain.M28AI ~= false and tHelper.laneStabilized and tHelper.ownLaneAllyThreat >= 3500 then
+                for _, tLead in tLaneCache.states do
+                    if tLead.brain ~= tHelper.brain and tLead.brain.M28AI ~= false
+                            and tLead.ownLanePrimaryZone and tLead.ownLaneFrontEnemy >= 2000 then
+                        local tCandZone = tZones[tLead.ownLanePrimaryZone]
+                        if tCandZone then
+                            local iResp = GetLandObjectiveResponse(tCandZone, iPlateau, iTeam)
+                            if tHelper.ownLaneAllyThreat + tLead.ownLaneAllyThreat >= math.max(1500, iResp * 1.25) then
+                                oLeadBrain, oHelperBrain, iTargetZone, sMode = tLead.brain, tHelper.brain, tLead.ownLanePrimaryZone, 'knockout'
+                                tLeadStateSel, tHelperStateSel = tLead, tHelper
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+            if iTargetZone then break end
+        end
+    end
+    if not(iTargetZone) or not(tLeadStateSel) or not(tHelperStateSel) then return nil end
+
+    -- Compute shared staging point 110u back from target midpoint toward the team's approach vector.
+    local tTgtMid = tZones[iTargetZone][M28Map.subrefMidpoint]
+    local tLeadBase = tLeadStateSel.ownBase
+    local tHelperBase = tHelperStateSel.ownBase
+    if not(tTgtMid) or not(tLeadBase) or not(tHelperBase) then return nil end
+    local tAnchor = sMode == 'defense' and (tLeadStateSel.ownCorePos or tLeadBase)
+        or {(tLeadBase[1] + tHelperBase[1]) * 0.5, tTgtMid[2], (tLeadBase[3] + tHelperBase[3]) * 0.5}
+    local dx, dz = tAnchor[1] - tTgtMid[1], tAnchor[3] - tTgtMid[3]
+    local iLenSq = dx * dx + dz * dz
+    local tStagingPos = {tTgtMid[1], tTgtMid[2], tTgtMid[3]}
+    if iLenSq > 100 then
+        local iLen = math.sqrt(iLenSq)
+        local iBack = iLen < 110 and (iLen * 0.5) or 110
+        tStagingPos = {tTgtMid[1] + (dx / iLen) * iBack, tTgtMid[2], tTgtMid[3] + (dz / iLen) * iBack}
+    end
+    tPush = {
+        mode = sMode,
+        status = 'staging',
+        leadBrain = oLeadBrain,
+        helperBrain = oHelperBrain,
+        targetZone = iTargetZone,
+        stagingPos = tStagingPos,
+        startTime = iNow,
+        commitTime = nil,
+        expiresAt = iNow + 30,
+        lastEval = iNow,
+    }
+    tTeam.M28CombinedPush[iPlateau] = tPush
+    return tPush
+end
+
+-- @intent Compute iTeam's dominant contested/defensive land front zone and largest enemy army cluster on iPlateau (scoped to aiBrain's own lane or active M28CombinedPush in multi-brain games, team-wide in 1v1 or when aiBrain is omitted); returns (iPrimaryZone, iMaxEnemyCluster, iTotalTeamLand, bConcentratedEnemyArmy).
+-- @verify L2
+-- @param iTeam : Int
+-- @param iPlateau : Int
+function GetTeamPrimaryLandFront(iTeam, iPlateau, aiBrain)
     if not(iTeam) or not(iPlateau) or type(M28Map) ~= 'table' or type(M28Map.tAllPlateaus) ~= 'table' then
         return nil, 0, 0, false
+    end
+    if aiBrain then
+        local tBrainLane, tLaneCache = GetBrainLaneState(aiBrain, iTeam, iPlateau)
+        if tBrainLane then
+            local tPush = UpdateTeamCombinedPush(iTeam, iPlateau, tLaneCache)
+            if tPush and (tPush.leadBrain == aiBrain or tPush.helperBrain == aiBrain) then
+                local tLeadState = tLaneCache.byBrain[tPush.leadBrain]
+                local tHelperState = tLaneCache.byBrain[tPush.helperBrain]
+                local iCombMax = math.max(tLeadState and tLeadState.ownLaneMaxCluster or 0, tHelperState and tHelperState.ownLaneMaxCluster or 0)
+                local iCombAlly = (tLeadState and tLeadState.ownLaneAllyThreat or 0) + (tHelperState and tHelperState.ownLaneAllyThreat or 0)
+                return tPush.targetZone, iCombMax, iCombAlly, true
+            end
+            return tBrainLane.ownLanePrimaryZone, tBrainLane.ownLaneMaxCluster, tBrainLane.ownLaneAllyThreat, tBrainLane.ownLaneConcentrated
+        end
     end
     local tPlat = M28Map.tAllPlateaus[iPlateau]
     local tZones = tPlat and tPlat[M28Map.subrefPlateauLandZones]
@@ -1575,7 +2116,8 @@ function ResolveExperimentalCoreDefenseRetreatTarget(oUnit, tRetreatTarget)
     if not(tUnitPos) then return tRetreatTarget, false, false end
     local iHP = M28UnitInfo.GetUnitHealthPercent(oUnit)
     local tAssigned = M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam and oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam] and oUnit[M28UnitInfo.reftAssignedPlateauAndLandZoneByTeam][iTeam]
-    local iCoreLZ, tCorePos, _, iDistToCore, tEnemyPos = GetThreatenedCoreBaseForTeam(iTeam, tAssigned and tAssigned[1], tUnitPos)
+    local tOwnBase = M28Map and M28Map.GetPlayerStartPosition and M28Map.GetPlayerStartPosition(aiBrain) or nil
+    local iCoreLZ, tCorePos, _, iDistToCore, tEnemyPos = GetThreatenedCoreBaseForTeam(iTeam, tAssigned and tAssigned[1], tUnitPos, tOwnBase)
     if not(iCoreLZ) or not(tCorePos) or not(iDistToCore) or iDistToCore > 300 then
         return tRetreatTarget, false, false
     end
@@ -1616,7 +2158,7 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
         iForce = iPrecomputedForce
         tAlliedTargetForce = tPrecomputedAlliedTargets
     else
-        iForce, _, tAlliedTargetForce = GetCombinedAlliedWaveForce(tUnits, iTeam, iRequiredTarget or (tPrevious and tPrevious.target) or nil)
+        iForce, _, tAlliedTargetForce = GetCombinedAlliedWaveForce(tUnits, iTeam, iRequiredTarget or (tPrevious and tPrevious.target) or nil, nil, iPlateau)
     end
     local tDefenses, _, tAdmitted, tAvoidanceCache = GetLandObjectiveAvoidance(tUnits,iPlateau,iTeam,iForce)
     local tCommanderPlan,tCommanderZones = GetLandCommanderSupportPlan(tUnits,iPlateau,iSource,iTeam,tLayers,tDefenses,iForce,tPrevious,tExcluded)
@@ -1626,22 +2168,31 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
     -- determines which fight the cohort is already approaching.
     local bUrgentDefense, bOwnSideInvaded = false, false
     local tOwnBase = M28Map.GetPlayerStartPosition(aiBrain)
+    local tBrainLane, tLaneCache = GetBrainLaneState(aiBrain, iTeam, iPlateau)
+    local tCombinedPush = tLaneCache and UpdateTeamCombinedPush(iTeam, iPlateau, tLaneCache) or nil
+    local bInCombinedPush = tCombinedPush ~= nil and (tCombinedPush.leadBrain == aiBrain or tCombinedPush.helperBrain == aiBrain)
     for iZone, tZone in tZones do
         local tData = tZone[M28Map.subrefLZTeamData][iTeam]
-        local iPriority = M28Map.GetLandZoneDefensePriority(tZone,tData,iPlateau,iTeam)
-        if iPriority>500 or tData[M28Map.refbACUInTrouble] then
+        local iRawPriority = M28Map.GetLandZoneDefensePriority(tZone,tData,iPlateau,iTeam)
+        local iZoneSide = GetLandZoneSideFactor(tZone,tData,tOwnBase)
+        local iZoneLocalMob = (tData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
+        local iPriority = GetEffectiveLaneDefensePriority(iRawPriority, iZoneSide, tData, iZoneLocalMob, tBrainLane, tCombinedPush, aiBrain, iZone)
+        if iPriority>500 or (tData[M28Map.refbACUInTrouble] and (not(tBrainLane) or not(tBrainLane.ownCoreThreatened) or iZoneSide < 1.5)) then
             bUrgentDefense = true
-            -- Invading armies are usually avoided by the route search below, so record the invasion here. A larger
-            -- invasion further toward a teammate's side also counts, so both armies gather against it.
-            -- Do not treat enemies standing on their own half of the map (mod > 0.50) without a substantial
-            -- friendly expansion in that zone as an invasion of our side, or armies cancel forward marches across open flanks.
+            -- Invading armies are usually avoided by the route search below, so record the invasion here.
+            -- In multi-brain teams, keep bOwnSideInvaded scoped to own lane (or a true teammate core emergency
+            -- when our own lane is calm) so a skirmish on a teammate's lane never halts our push on our own opponent.
             local bThreatOnOurSide = (tData[M28Map.refiModDistancePercent] or 1) <= 0.50
                 or (tData[M28Map.subrefLZSValue] or 0) >= 500
                 or tData[M28Map.subrefLZbCoreBase]
                 or tData[M28Map.refbACUInTrouble]
-            if bThreatOnOurSide and iPriority > 500 * GetLandZoneSideFactor(tZone,tData,tOwnBase) then
-                bOwnSideInvaded = true
-                break
+            if bThreatOnOurSide and iPriority > 500 * iZoneSide then
+                if not(tBrainLane) or iZoneSide < 1.5
+                        or (not(tBrainLane.ownCoreThreatened) and tBrainLane.ownLaneEnemyThreat < 1500
+                            and (tData[M28Map.refbACUInTrouble] or (tData[M28Map.subrefLZbCoreBase] and iZoneLocalMob >= 2500))) then
+                    bOwnSideInvaded = true
+                    break
+                end
             end
         end
     end
@@ -1741,8 +2292,8 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
     end
     local bPathUnavailable = false
     local iSourceForward = tZones[iSource][M28Map.subrefLZTeamData][iTeam][M28Map.refiModDistancePercent] or 0
-    local iPrimaryFrontZone, iMaxEnemyCluster, iTotalTeamLand, bConcentratedEnemyArmy = GetTeamPrimaryLandFront(iTeam, iPlateau)
-    local iThreatenedCoreLZ, tThreatenedCorePos = GetThreatenedCoreBaseForTeam(iTeam, iPlateau, tUnits[1]:GetPosition())
+    local iPrimaryFrontZone, iMaxEnemyCluster, iTotalTeamLand, bConcentratedEnemyArmy = GetTeamPrimaryLandFront(iTeam, iPlateau, aiBrain)
+    local iThreatenedCoreLZ, tThreatenedCorePos = GetThreatenedCoreBaseForTeam(iTeam, iPlateau, tUnits[1]:GetPosition(), tOwnBase)
     local bHasLandExperimental = false
     if M28UnitInfo.refCategoryLandExperimental then
         for _, oMember in tUnits do
@@ -1792,49 +2343,66 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
             -- reasons to turn an advancing combat force back toward home.
             iBenefit = iStructureBenefit
         end
-        local iDefense = M28Map.GetLandZoneDefensePriority(tZone, tData, iPlateau, iTeam, iPresent + iIncoming)
+        local iRawDefense = M28Map.GetLandZoneDefensePriority(tZone, tData, iPlateau, iTeam, iPresent + iIncoming)
+        local iLocalEnemyMobile = (tData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
+        local iDefense = GetEffectiveLaneDefensePriority(iRawDefense, iSide, tData, iLocalEnemyMobile, tBrainLane, tCombinedPush, aiBrain, iCurrent)
         local iCoreAdjThreat = tCoreAdjacentThreatZones and tCoreAdjacentThreatZones[iCurrent]
-        if iCoreAdjThreat then
+        if iCoreAdjThreat and (not(tBrainLane) or iSide < 1.5 or not(tBrainLane.ownCoreThreatened)) then
             iDefense = math.max(iDefense, 5000 + iCoreAdjThreat)
         end
+        local bCombinedTargetMatch = bInCombinedPush and tCombinedPush.targetZone == iCurrent
+        local bCombinedCommitted = bCombinedTargetMatch and tCombinedPush.status == 'committed'
+        local bCombinedStagingWait = bCombinedTargetMatch and tCombinedPush.status == 'staging' and tCombinedPush.helperBrain == aiBrain and iForce < iResponse * 1.35
         -- Enemy structures need a full wave; free mexes and reclaim need only enough for the response, or
         -- valuable empty ground waits for a wave that trickling production never assembles.
         -- Own-side defensive intercepts scale down to the actual raid size so small peel-off squads answer light raids.
         local iMinRequiredForce = (iDefense > 0 and (tData[M28Map.refiModDistancePercent] or 1) <= 0.6)
             and math.max(50, math.min(200, iResponse * 1.5)) or 200
-        local iNeeded = math.max(iMinRequiredForce, iResponse * (1.35-(iDefense > 0 and 0 or GetLandStrategicAttackAdjustment(iTeam))), math.min(1200, iStructureBenefit * 0.5))
+        local iAttackMult = bCombinedCommitted and 1.15 or (1.35-(iDefense > 0 and 0 or GetLandStrategicAttackAdjustment(iTeam)))
+        local iNeeded = math.max(iMinRequiredForce, iResponse * iAttackMult, math.min(1200, iStructureBenefit * 0.5))
         -- The same commander cap as the defence priority, or a raided base with its ACU never needs support.
         local iShortfall = math.max(0, iNeeded - M28Map.GetLandZoneDefendingThreat(tData, iPresent, iResponse) - iIncoming)
         local iRequired = math.max(iMinRequiredForce, iShortfall)
-        local iLocalEnemyMobile = (tData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
         -- An approaching enemy on our half gives the core base defence priority for awareness,
         -- but an empty core base must not pull frontline groups home while enemies are still far away.
         local bEmptyApproachCore = tData[M28Map.subrefLZbCoreBase] and iBenefit == 0 and iLocalEnemyMobile == 0 and not(tData[M28Map.refbACUInTrouble])
-        local bWaiveExcluded = bHasLandExperimental and (iCoreAdjThreat ~= nil or iCurrent == iPrimaryFrontZone)
-        if iCurrent ~= iSource and not(bEmptyApproachCore) and (not(iRequiredTarget) or iCurrent == iRequiredTarget) and (bWaiveExcluded or not(tExcluded and tExcluded[iCurrent])) and (iShortfall > 0 or (bHasLandExperimental and iCoreAdjThreat ~= nil))
+        -- Prevent the asymmetric-resistance vacuum: in multi-brain games, do not abandon our own active lane
+        -- for pure offensive targets on a teammate's lane unless authorized by an active M28CombinedPush.
+        local bBlockCrossLaneOffense = tBrainLane ~= nil and iSide >= 1.5 and iDefense == 0 and not(bCombinedTargetMatch)
+            and (tBrainLane.ownCoreThreatened or tBrainLane.ownLaneEnemyThreat >= 1000 or not(tBrainLane.laneStabilized))
+        local bWaiveExcluded = (bHasLandExperimental and (iCoreAdjThreat ~= nil or iCurrent == iPrimaryFrontZone)) or bCombinedCommitted
+        if iCurrent ~= iSource and not(bEmptyApproachCore) and not(bBlockCrossLaneOffense) and not(bCombinedStagingWait)
+                and (not(iRequiredTarget) or iCurrent == iRequiredTarget) and (bWaiveExcluded or not(tExcluded and tExcluded[iCurrent])) and (iShortfall > 0 or (bHasLandExperimental and iCoreAdjThreat ~= nil) or bCombinedCommitted)
                 and not(tCommanderZones and tCommanderZones[iCurrent])
-                and (iBenefit > 0 or iDefense > 0)
+                and (iBenefit > 0 or iDefense > 0 or bCombinedCommitted)
                 -- While our side is invaded, only our side's objectives or defence anywhere.
                 and (not(bOwnSideInvaded) or iSide < 1.5 or iDefense > 0)
                 -- Army groups are planned a few units at a time; any of them may reinforce a raided core base,
                 -- and incoming reinforcements lower its defence value until the raid is covered. An army still
                 -- approaching is met by the gathered wave instead, not by groups waiting at home.
                 and (iForce >= iRequired or iDefense > 0 and ((tData[M28Map.subrefLZbCoreBase] and iLocalEnemyMobile > 0) or (bHasLandExperimental and iCoreAdjThreat ~= nil))) then
-            local iScore = (iBenefit / (1 + math.max(0, iResponse) / math.max(1,iForce)) / math.max(0.1, iSide) + iDefense * 3) / (1 + math.max(0, iCost) / 300)
-            if bHasLandExperimental and (iPresent + iIncoming >= 2500 or iCurrent == iPrimaryFrontZone) then
+            local iBaseVal = iBenefit > 0 and iBenefit or (bCombinedCommitted and math.max(800, iResponse) or 0)
+            local iEffSide = 1
+            if not(bCombinedTargetMatch) then iEffSide = math.max(0.1, iSide) end
+            local iScore = (iBaseVal / (1 + math.max(0, iResponse) / math.max(1,iForce)) / math.max(0.1, iEffSide) + iDefense * 3) / (1 + math.max(0, iCost) / 300)
+            if bCombinedCommitted then
+                iScore = iScore * 2.5
+            elseif bHasLandExperimental and (iPresent + iIncoming >= 2500 or iCurrent == iPrimaryFrontZone) then
                 iScore = iScore * 1.35
             end
             if tPrevious and tPrevious.target == iCurrent then iScore = iScore * 1.25 end
             if not(tBest) or iScore > tBest.score or iScore == tBest.score and iCurrent < tBest.target then
                 tBest = {target=iCurrent, score=iScore, required=iRequired, response=iResponse,
-                    defense=iDefense, team=iTeam, plateau=iPlateau, source=iSource}
+                    defense=iDefense, team=iTeam, plateau=iPlateau, source=iSource, combinedPush=bCombinedCommitted}
             end
         end
         -- A covered or exhausted economy is not a reason to park the army.
         -- Keep a coherent forward march as the fallback to specific objectives.
         -- Progress stops at the enemy base line, or marches head for the corners behind enemy bases.
         local iProgress = math.min(1, tData[M28Map.refiModDistancePercent] or 0)-iSourceForward
-        if iProgress > 0.01 and (not(iRequiredTarget) or iCurrent == iRequiredTarget) and (bWaiveExcluded or not(tExcluded and tExcluded[iCurrent])) and not(tCommanderZones and tCommanderZones[iCurrent]) then
+        local bBlockCrossLaneAdvance = tBrainLane ~= nil and iSide >= 1.5 and not(bCombinedTargetMatch)
+            and (tBrainLane.ownCoreThreatened or tBrainLane.ownLaneEnemyThreat >= 600 or not(tBrainLane.laneStabilized))
+        if iProgress > 0.01 and not(bBlockCrossLaneAdvance) and (not(iRequiredTarget) or iCurrent == iRequiredTarget) and (bWaiveExcluded or not(tExcluded and tExcluded[iCurrent])) and not(tCommanderZones and tCommanderZones[iCurrent]) then
             -- Friendly units along the route or on their way lower the score, so marching groups spread over
             -- the map instead of every group taking the same best route; suppress scatter when facing a concentrated
             -- enemy deathball, defending a threatened core base, or moving land experimentals so forces consolidate.
@@ -1918,10 +2486,21 @@ function SelectLandSupportObjective(tUnits, iPlateau, iSource, iTeam, tPrevious,
     end
     if not(tBest) and not(iRequiredTarget) and tAlliedTargetForce then
         -- If nearby teammates already launched a wave onto a specific target zone, test joining that
-        -- exact target with combined force so teammates do not deadlock out of phase in DFGather.
+        -- exact target with combined force only when our own lane is safe/stabilized or authorized.
         local iBestJoinTarget, iBestJoinForce
         for iJoinZone, iJoinForce in tAlliedTargetForce do
-            if tZones[iJoinZone] and not(tExcluded and tExcluded[iJoinZone])
+            local tJoinZone = tZones[iJoinZone]
+            local bAllowJoin = tJoinZone ~= nil and not(tExcluded and tExcluded[iJoinZone])
+            if bAllowJoin and tBrainLane then
+                local tJoinData = tJoinZone[M28Map.subrefLZTeamData][iTeam]
+                local iJoinSide = GetLandZoneSideFactor(tJoinZone, tJoinData, tOwnBase)
+                local bJoinCombined = bInCombinedPush and tCombinedPush.targetZone == iJoinZone
+                if iJoinSide >= 1.5 and not(bJoinCombined)
+                        and (tBrainLane.ownCoreThreatened or tBrainLane.ownLaneEnemyThreat >= 1000 or not(tBrainLane.laneStabilized)) then
+                    bAllowJoin = false
+                end
+            end
+            if bAllowJoin
                     and (not(iBestJoinForce) or not(iBestJoinTarget) or iJoinForce > iBestJoinForce or (iJoinForce == iBestJoinForce and iJoinZone < iBestJoinTarget)) then
                 iBestJoinTarget, iBestJoinForce = iJoinZone, iJoinForce
             end
@@ -2414,11 +2993,19 @@ function GetLandObjectiveAssignments(tUnits, iPlateau, iSource, iTeam)
                 end
                 local bUrgentDefense = false
                 tGroup.defensePressure = tGroup.defensePressure or {}
+                local oGroupBrain = tMembers[1] and tMembers[1].GetAIBrain and tMembers[1]:GetAIBrain() or nil
+                local tGroupOwnBase = oGroupBrain and M28Map.GetPlayerStartPosition(oGroupBrain) or nil
+                local tGroupLane, tGroupLaneCache = oGroupBrain and GetBrainLaneState(oGroupBrain, iTeam, iPlateau) or nil, nil
+                local tGroupPush = tGroupLaneCache and UpdateTeamCombinedPush(iTeam, iPlateau, tGroupLaneCache) or nil
                 for iZone, tZone in tZones do
                     local tZoneTeam = tZone[M28Map.subrefLZTeamData][iTeam]
-                    local iPressure = M28Map.GetLandZoneDefensePriority(tZone,tZoneTeam,iPlateau,iTeam)
+                    local iRawPressure = M28Map.GetLandZoneDefensePriority(tZone,tZoneTeam,iPlateau,iTeam)
+                    local iZoneSide = tGroupOwnBase and GetLandZoneSideFactor(tZone, tZoneTeam, tGroupOwnBase) or 1
+                    local iZoneMob = (tZoneTeam[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tZoneTeam[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
+                    local iPressure = GetEffectiveLaneDefensePriority(iRawPressure, iZoneSide, tZoneTeam, iZoneMob, tGroupLane, tGroupPush, oGroupBrain, iZone)
                     if iPressure > math.max(500,(tGroup.defense or 0)*1.25,(tGroup.defensePressure[iZone] or 0)*1.25)
-                            or tZoneTeam[M28Map.refbACUInTrouble] and not(tGroup.commander) then
+                            or tZoneTeam[M28Map.refbACUInTrouble] and not(tGroup.commander)
+                                and (not(tGroupLane) or not(tGroupLane.ownCoreThreatened) or iZoneSide < 1.5) then
                         bUrgentDefense = true
                     end
                     -- Commander rescue is rechecked by actual arrival, not only a changed score.
@@ -2476,21 +3063,28 @@ function GetLandObjectiveAssignments(tUnits, iPlateau, iSource, iTeam)
     local tAvailPos = {}
     for _, oUnit in tAvailable do tAvailPos[oUnit] = oUnit:GetPosition() end
     while table.getn(tAvailable) > 0 and table.getn(tAssignments) < 3 do
-        local tCoherent, tOrigin = {}
+        local tCoherent, tOrigin, oSeedBrain = {}
         for _, oUnit in tAvailable do
-            if not(tTried[oUnit]) then tOrigin = tAvailPos[oUnit] or oUnit:GetPosition() break end
+            if not(tTried[oUnit]) then
+                tOrigin = tAvailPos[oUnit] or oUnit:GetPosition()
+                oSeedBrain = oUnit.GetAIBrain and oUnit:GetAIBrain() or nil
+                break
+            end
         end
         if not(tOrigin) then break end
         local sx, sz = tOrigin[1], tOrigin[3]
         local iCoherentCount = 0
         for _, oUnit in tAvailable do
-            local tPos = tAvailPos[oUnit]
-            if not(tPos) then tPos = oUnit:GetPosition(); tAvailPos[oUnit] = tPos end
-            local dx, dz = tPos[1] - sx, tPos[3] - sz
-            if dx * dx + dz * dz <= 2025 then
-                iCoherentCount = iCoherentCount + 1
-                tCoherent[iCoherentCount] = oUnit
-                tTried[oUnit] = true
+            local oUnitBrain = oUnit.GetAIBrain and oUnit:GetAIBrain() or nil
+            if not(oSeedBrain) or oUnitBrain == oSeedBrain then
+                local tPos = tAvailPos[oUnit]
+                if not(tPos) then tPos = oUnit:GetPosition(); tAvailPos[oUnit] = tPos end
+                local dx, dz = tPos[1] - sx, tPos[3] - sz
+                if dx * dx + dz * dz <= 2025 then
+                    iCoherentCount = iCoherentCount + 1
+                    tCoherent[iCoherentCount] = oUnit
+                    tTried[oUnit] = true
+                end
             end
         end
         -- Re-center up to twice on a dense physical wave's centroid so a 10-80 unit battle line
@@ -2508,7 +3102,8 @@ function GetLandObjectiveAssignments(tUnits, iPlateau, iSource, iTeam)
                 local iOriginCapSq = iCoherentCount > 8 and 11025 or 9025
                 local bAdded = false
                 for _, oUnit in tAvailable do
-                    if not(tTried[oUnit]) then
+                    local oUnitBrain = oUnit.GetAIBrain and oUnit:GetAIBrain() or nil
+                    if not(tTried[oUnit]) and (not(oSeedBrain) or oUnitBrain == oSeedBrain) then
                         local tPos = tAvailPos[oUnit]
                         local cdx, cdz = tPos[1] - cx, tPos[3] - cz
                         if cdx * cdx + cdz * cdz <= iCentroidRadiusSq then
@@ -2547,7 +3142,7 @@ function GetLandObjectiveAssignments(tUnits, iPlateau, iSource, iTeam)
                 tTried[oAlly] = true
             end
         end
-        local iCoherentCombinedForce, _, tCoherentAlliedTargets = GetCombinedAlliedWaveForce(tCoherent, iTeam, nil)
+        local iCoherentCombinedForce, _, tCoherentAlliedTargets = GetCombinedAlliedWaveForce(tCoherent, iTeam, nil, nil, iPlateau)
         local _, _, tAdmission = GetLandObjectiveAvoidance(tCoherent, iPlateau, iTeam, iCoherentCombinedForce)
         local bRemovedEmergency = false
         for i=table.getn(tCoherent),1,-1 do
@@ -2568,9 +3163,10 @@ function GetLandObjectiveAssignments(tUnits, iPlateau, iSource, iTeam)
             not(bRemovedEmergency) and tCoherentAlliedTargets or nil)
         if tPlan then
         local tSelected, tRemaining, iAssigned = {}, {}, 0
-        -- Commit decisive concentration (up to 1.85x enemy response) against defended targets
-        -- instead of slicing off a bare-minimum trickle and stranding the rest in the rear.
-        local iCommitRequired = (tPlan.response or 0) > 0 and math.max(tPlan.required, (tPlan.response or 0) * 1.85) or tPlan.required
+        -- Commit decisive concentration (1.45x enemy response, 1.20x on synchronized combined pushes or >=2x leads)
+        -- instead of demanding 1.85x overkill that stalls waves in DFGather.
+        local iCommitMult = (tPlan.combinedPush or (iCoherentCombinedForce >= (tPlan.response or 0) * 2.0)) and 1.20 or 1.45
+        local iCommitRequired = (tPlan.response or 0) > 0 and math.max(tPlan.required, (tPlan.response or 0) * iCommitMult) or tPlan.required
         local tReady = {}
         for _, oUnit in tCoherent do tReady[oUnit] = true end
         for _, oUnit in tAvailable do
@@ -2583,11 +3179,15 @@ function GetLandObjectiveAssignments(tUnits, iPlateau, iSource, iTeam)
         local tNextWave = {}
         if table.getn(tRemaining) > 0 then
             local tRemPos = tAvailPos[tRemaining[1]] or tRemaining[1]:GetPosition()
+            local oRemBrain = tRemaining[1].GetAIBrain and tRemaining[1]:GetAIBrain() or nil
             local rx, rz = tRemPos[1], tRemPos[3]
             for _, oUnit in tRemaining do
-                local tUPos = tAvailPos[oUnit] or oUnit:GetPosition()
-                local dx, dz = tUPos[1] - rx, tUPos[3] - rz
-                if dx * dx + dz * dz <= 2025 then table.insert(tNextWave,oUnit) end
+                local oUnitBrain = oUnit.GetAIBrain and oUnit:GetAIBrain() or nil
+                if not(oRemBrain) or oUnitBrain == oRemBrain then
+                    local tUPos = tAvailPos[oUnit] or oUnit:GetPosition()
+                    local dx, dz = tUPos[1] - rx, tUPos[3] - rz
+                    if dx * dx + dz * dz <= 2025 then table.insert(tNextWave,oUnit) end
+                end
             end
         end
         local tOther = table.getn(tNextWave) > 0 and SelectLandSupportObjective(tNextWave,iPlateau,iSource,iTeam,nil,tExcluded)
@@ -2607,7 +3207,7 @@ function GetLandObjectiveAssignments(tUnits, iPlateau, iSource, iTeam)
         if not(bRemovedEmergency) and table.getn(tSelected) == table.getn(tCoherent) then
             iSelectedCombinedForce = iCoherentCombinedForce + (tCoherentAlliedTargets and tCoherentAlliedTargets[tPlan.target] or 0)
         else
-            iSelectedCombinedForce = GetCombinedAlliedWaveForce(tSelected, iTeam, tPlan.target)
+            iSelectedCombinedForce = GetCombinedAlliedWaveForce(tSelected, iTeam, tPlan.target, nil, iPlateau)
         end
         local tDefenses, _, tAdmitted = GetLandObjectiveAvoidance(tSelected, iPlateau, iTeam, iSelectedCombinedForce)
         tPlan.defenses, tPlan.admitted = tDefenses, tAdmitted
@@ -2844,13 +3444,14 @@ function GetLandAssemblyPath(tStart, tGoal, tLayers, tDefenses, tDefenseIndex)
     return GetLandObjectiveEdge(tStart,tDestination,tLayers,tDefenses,nil,20,tDefenseIndex)
 end
 
--- @intent Maintains or computes a safe forward assembly route for undersized cohort tUnits on iPlateau/iSource/iTeam, rallying forward against contested fronts (pulling to base only for core/doorstep/major invasions) with 25s shared cache TTL.
+-- @intent Maintains or computes a safe lane-aware forward assembly route for undersized cohort tUnits on iPlateau/iSource/iTeam, crediting nearby allies and converging onto a shared M28CombinedPush stagingPos when active.
 -- @verify L2
 -- @param iPlateau : Int
 -- @param iSource : Int
 -- @param iTeam : Int
+-- @param iOptionalCombinedForce : Scalar?
 -- @requires iPlateau >= 1 and iSource >= 1 and iTeam >= 1
-function GetLandForwardAssembly(tUnits, iPlateau, iSource, iTeam, tDefenses, tDefenseIndex)
+function GetLandForwardAssembly(tUnits, iPlateau, iSource, iTeam, tDefenses, tDefenseIndex, iOptionalCombinedForce)
     if table.getn(tUnits)==0 or M28Overseer.bNoRushActive then return nil end
     local tZones = M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones]
     local tSource = tZones[iSource][M28Map.subrefLZTeamData][iTeam]
@@ -2864,7 +3465,7 @@ function GetLandForwardAssembly(tUnits, iPlateau, iSource, iTeam, tDefenses, tDe
                 and (not(tPrevious) or tPrevious.target~=iSource or tSource[M28Map.refbACUInTrouble]) then return nil end
     local tLayers = {}
     for _,oUnit in tUnits do tLayers[M28UnitInfo.GetUnitPathingType(oUnit)] = true end
-    local iForce = M28UnitInfo.GetCombatThreatRating(tUnits)
+    local iForce = iOptionalCombinedForce or GetCombinedAlliedWaveForce(tUnits, iTeam, nil, nil, iPlateau)
     -- Keep fixed defenses strictly avoided while gathering, but ignore trivial stray mobile raiders
     -- far weaker than this physical cohort so one scout/tank cannot push a large rally 80u back.
     if not(tDefenses) then
@@ -2872,7 +3473,20 @@ function GetLandForwardAssembly(tUnits, iPlateau, iSource, iTeam, tDefenses, tDe
         tDefenses, tDefenseIndex = tFreshDefenses, GetLandObjectiveAvoidanceIndex(tAvoidanceCache)
     end
     local aiBrain = tUnits[1]:GetAIBrain()
-    if tPrevious and tPrevious.plateau==iPlateau and UpdateLandObjectiveProgress(tPrevious) then
+    local tOrigin = tUnits[1]:GetPosition()
+    local tBrainLane, tLaneCache = GetBrainLaneState(aiBrain, iTeam, iPlateau)
+    local tCombinedPush = tLaneCache and UpdateTeamCombinedPush(iTeam, iPlateau, tLaneCache) or nil
+    local bInCombinedPush = tCombinedPush ~= nil and (tCombinedPush.leadBrain == aiBrain or tCombinedPush.helperBrain == aiBrain)
+    if bInCombinedPush and tCombinedPush.status == 'committed' and tCombinedPush.stagingPos
+            and M28Utilities.GetDistanceBetweenPositions(tOrigin, tCombinedPush.stagingPos) <= 130 then
+        -- Ready to launch synchronized attack via GetLandObjectiveAssignments on next cycle.
+        return nil
+    end
+    local bPreservePrev = tPrevious and tPrevious.plateau==iPlateau and UpdateLandObjectiveProgress(tPrevious)
+    if bPreservePrev and bInCombinedPush and tCombinedPush.status == 'staging' and tPrevious.target ~= tCombinedPush.targetZone then
+        bPreservePrev = false
+    end
+    if bPreservePrev then
         local bSafe, iFirst = true, table.getn(tPrevious.path)+1
         local tPrevFront = tPrevious.front
         if tPrevFront and tPrevFront.enemy then
@@ -2899,15 +3513,33 @@ function GetLandForwardAssembly(tUnits, iPlateau, iSource, iTeam, tDefenses, tDe
         end
         if bSafe then return tPrevious end
     end
-    local tOrigin = tUnits[1]:GetPosition()
     local iForward = tSource[M28Map.refiModDistancePercent] or 0
     local tOwnBase = M28Map.GetPlayerStartPosition(aiBrain)
+    local iPrimaryFrontZone, iMaxEnemyCluster, _, bConcentratedEnemyArmy = GetTeamPrimaryLandFront(iTeam, iPlateau, aiBrain)
+    -- When staging an active M28CombinedPush, route both AIs directly to the shared stagingPos so they physically merge.
+    if bInCombinedPush and tCombinedPush.status == 'staging' and tCombinedPush.stagingPos and tZones[tCombinedPush.targetZone] then
+        local tPushPath = GetLandAssemblyPath(tOrigin, tCombinedPush.stagingPos, tLayers, tDefenses, tDefenseIndex)
+        if tPushPath then
+            local tTgtMid = tZones[tCombinedPush.targetZone][M28Map.subrefMidpoint]
+            local tFront = {zone=tCombinedPush.targetZone, position={tTgtMid[1], tTgtMid[2], tTgtMid[3]}}
+            local tAssembly = {path=tPushPath, progress={}, origin={tOrigin[1], tOrigin[2], tOrigin[3]}, layers=tLayers,
+                plateau=iPlateau, team=iTeam, target=tCombinedPush.targetZone, assembly=true, combinedPush=true, front=tFront}
+            InitializeLandObjectiveProgress(tAssembly, tUnits)
+            return tAssembly
+        end
+    end
     local tCandidates = {}
     for iZone,tZone in tZones do
         local tData = tZone[M28Map.subrefLZTeamData][iTeam]
         local iProgress = (tData[M28Map.refiModDistancePercent] or 0)-iForward
-        local iDefense = M28Map.GetLandZoneDefensePriority(tZone,tData,iPlateau,iTeam)
-        if (iProgress >= -0.01 or iDefense > 0) and not(tZone[M28Map.subrefbPacifistArea])
+        local iRawDefense = M28Map.GetLandZoneDefensePriority(tZone,tData,iPlateau,iTeam)
+        local iSide = GetLandZoneSideFactor(tZone,tData,tOwnBase)
+        local iLocalMob = (tData[M28Map.subrefLZThreatEnemyMobileDFTotal] or 0) + (tData[M28Map.subrefLZThreatEnemyMobileIndirectTotal] or 0)
+        local iDefense = GetEffectiveLaneDefensePriority(iRawDefense, iSide, tData, iLocalMob, tBrainLane, tCombinedPush, aiBrain, iZone)
+        local bCombinedTgt = bInCombinedPush and tCombinedPush.targetZone == iZone
+        local bBlockCrossGather = tBrainLane ~= nil and iSide >= 1.5 and iDefense == 0 and not(bCombinedTgt)
+            and (tBrainLane.ownCoreThreatened or tBrainLane.ownLaneEnemyThreat >= 800 or not(tBrainLane.laneStabilized))
+        if not(bBlockCrossGather) and (iProgress >= -0.01 or iDefense > 0) and not(tZone[M28Map.subrefbPacifistArea])
                 and (not(M28Map.bIsCampaignMap) or M28Conditions.IsLocationInPlayableArea(tZone[M28Map.subrefMidpoint])) then
             local tGoal, iEnemyDistance, oFrontEnemy = tZone[M28Map.subrefMidpoint]
             for _,oEnemy in tData[M28Map.subrefTEnemyUnits] or {} do
@@ -2924,7 +3556,7 @@ function GetLandForwardAssembly(tUnits, iPlateau, iSource, iTeam, tDefenses, tDe
                 local iValue = M28Map.CalculateZoneValue(iPlateau,iZone,iTeam)
                     + (iEnemyDistance and math.min(600,iResponse) or 0) + math.max(0,iProgress)*400
                 local iScore = iValue / (1+math.max(0,M28Utilities.GetDistanceBetweenPositions(tOrigin,tGoal))/300)
-                    / (1+math.max(0,iResponse)/math.max(200,iForce)) / math.max(0.1,GetLandZoneSideFactor(tZone,tData,tOwnBase))
+                    / (1+math.max(0,iResponse)/math.max(200,iForce)) / math.max(0.1,iSide)
                 if iDefense > 0 then
                     -- An invading army is gathered against however large it is; that is what the wave is for.
                     iScore = iScore + iDefense / (1+M28Utilities.GetDistanceBetweenPositions(tOrigin,tGoal)/300)
@@ -2937,7 +3569,6 @@ function GetLandForwardAssembly(tUnits, iPlateau, iSource, iTeam, tDefenses, tDe
                     local iZoneFriendly = (tData[M28Map.subrefLZThreatAllyMobileDFTotal] or 0)
                         + (tData[M28Map.subrefLZThreatAllyMobileIndirectTotal] or 0)
                         + GetLandSupportIncomingThreat(tData)
-                    local _, iMaxEnemyCluster, _, bConcentratedEnemyArmy = GetTeamPrimaryLandFront(iTeam, iPlateau)
                     -- Only divert surplus reinforcements away after a front already exceeds 1.6x
                     -- resistance (or 2.2x / 1.6x cluster when facing a concentrated enemy army).
                     local iExcessLimit = bConcentratedEnemyArmy and math.max(iResponse * 2.2, (iMaxEnemyCluster or 0) * 1.6) or (iResponse * 1.6)
@@ -2946,7 +3577,6 @@ function GetLandForwardAssembly(tUnits, iPlateau, iSource, iTeam, tDefenses, tDe
                         iScore = iScore / (1 + iExcessFriendly / math.max(400, iForce))
                     end
                 end
-                local iPrimaryFrontZone = GetTeamPrimaryLandFront(iTeam, iPlateau)
                 if iPrimaryFrontZone and iZone == iPrimaryFrontZone and M28Utilities.GetDistanceBetweenPositions(tOrigin, tGoal) <= 450 then
                     iScore = iScore * 1.6
                 end
@@ -3076,8 +3706,11 @@ function IssueLandForwardGathering(tUnits, iPlateau, iLandZone, iTeam, tSpreadAv
     while table.getn(tWaiting)>0 do
         local tCohort,tOther = {},{}
         local tOrigin = tWaiting[1]:GetPosition()
+        local oCohortBrain = tWaiting[1].GetAIBrain and tWaiting[1]:GetAIBrain() or nil
         for _,oUnit in tWaiting do
-            if M28Utilities.GetDistanceBetweenPositions(tOrigin,oUnit:GetPosition())<=85 then
+            local oUnitBrain = oUnit.GetAIBrain and oUnit:GetAIBrain() or nil
+            if (not(oCohortBrain) or oUnitBrain == oCohortBrain)
+                    and M28Utilities.GetDistanceBetweenPositions(tOrigin,oUnit:GetPosition())<=85 then
                 table.insert(tCohort,oUnit)
             else table.insert(tOther,oUnit) end
         end
@@ -3092,8 +3725,11 @@ function IssueLandForwardGathering(tUnits, iPlateau, iLandZone, iTeam, tSpreadAv
             local tCentroid = {iSumX / iCohortN, tOrigin[2], iSumZ / iCohortN}
             local tRemaining = {}
             for _, oUnit in tOther do
+                local oUnitBrain = oUnit.GetAIBrain and oUnit:GetAIBrain() or nil
                 local tP = oUnit:GetPosition()
-                if M28Utilities.GetDistanceBetweenPositions(tCentroid, tP) <= 85 and M28Utilities.GetDistanceBetweenPositions(tOrigin, tP) <= 120 then
+                if (not(oCohortBrain) or oUnitBrain == oCohortBrain)
+                        and M28Utilities.GetDistanceBetweenPositions(tCentroid, tP) <= 85
+                        and M28Utilities.GetDistanceBetweenPositions(tOrigin, tP) <= 120 then
                     table.insert(tCohort, oUnit)
                 else
                     table.insert(tRemaining, oUnit)
@@ -3101,10 +3737,11 @@ function IssueLandForwardGathering(tUnits, iPlateau, iLandZone, iTeam, tSpreadAv
             end
             tOther = tRemaining
         end
-        local iCohortForce = M28UnitInfo.GetCombatThreatRating(tCohort)
+        local iCohortOwnForce = M28UnitInfo.GetCombatThreatRating(tCohort)
+        local iCohortForce = GetCombinedAlliedWaveForce(tCohort, iTeam, nil, iCohortOwnForce, iPlateau)
         local tAvoidance, _, _, tAvoidanceCache = GetLandObjectiveAvoidance(tCohort,iPlateau,iTeam,math.floor(iCohortForce*0.5),true)
         local tAvoidanceIndex = GetLandObjectiveAvoidanceIndex(tAvoidanceCache)
-        local tAssembly = GetLandForwardAssembly(tCohort,iPlateau,iLandZone,iTeam,tAvoidance,tAvoidanceIndex)
+        local tAssembly = GetLandForwardAssembly(tCohort,iPlateau,iLandZone,iTeam,tAvoidance,tAvoidanceIndex,iCohortForce)
         local bLocalReady = tAssembly and tAssembly.target==iLandZone
             and iCohortForce>=GetLandObjectiveResponse(
                 M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iLandZone],iPlateau,iTeam)*(1.35-GetLandStrategicAttackAdjustment(iTeam))
@@ -3150,6 +3787,40 @@ function IssueLandForwardGathering(tUnits, iPlateau, iLandZone, iTeam, tSpreadAv
     return tRemaining
 end
 
+
+-- @intent Computes deduplicated cross-zone-seam allied mobile DF combat threat within 75u of tAvailableCombatUnits (capped at 1.5x local threat) so armies straddling a land-zone boundary do not oscillate into GenRetr.
+-- @verify L2
+-- @param iLocalThreat : Scalar
+-- @param iTeam : Int
+-- @requires iLocalThreat >= 0 and iTeam >= 1
+-- @ensures result >= iLocalThreat
+function GetZoneSeamEffectiveCombatThreat(tAvailableCombatUnits, iLocalThreat, iTeam)
+    if not(tAvailableCombatUnits) or not(tAvailableCombatUnits[1]) or iLocalThreat <= 0 then return iLocalThreat end
+    local oRef = tAvailableCombatUnits[1]
+    local aiBrain = oRef.GetAIBrain and oRef:GetAIBrain()
+    if not(aiBrain and aiBrain.GetUnitsAroundPoint) then return iLocalThreat end
+    local tRefPos = oRef:GetPosition()
+    if not(tRefPos) then return iLocalThreat end
+    local tSeen = {}
+    for _, oU in tAvailableCombatUnits do tSeen[oU] = true end
+    local iCat = (_m28Cat and _m28Cat[1] or _m28InitCat and _m28InitCat()[1] or (categories.LAND*categories.MOBILE*(categories.DIRECTFIRE+categories.INDIRECTFIRE)
+        - categories.COMMAND - categories.EXPERIMENTAL - categories.ENGINEER - categories.SCOUT))
+    local tNear = aiBrain:GetUnitsAroundPoint(iCat, tRefPos, 75, 'Ally')
+    if not(tNear) then return iLocalThreat end
+    local fnUnitThreat = type(M28UnitInfo.GetUnitCombatThreat) == 'function' and M28UnitInfo.GetUnitCombatThreat
+    local iSeamBonus = 0
+    for _, oAlly in tNear do
+        if not(tSeen[oAlly]) and M28UnitInfo.IsUnitValid(oAlly) and oAlly:GetFractionComplete() == 1
+                and not(IsLandRetreatUnfinished(oAlly)) and not(oAlly:IsUnitState('Attached')) then
+            local oAB = oAlly.GetAIBrain and oAlly:GetAIBrain()
+            if oAB and oAB.M28Team == iTeam then
+                iSeamBonus = iSeamBonus + (fnUnitThreat and fnUnitThreat(oAlly) or M28UnitInfo.GetCombatThreatRating({oAlly}))
+            end
+        end
+    end
+    local iBonus = math.max(0, math.min(iSeamBonus, iLocalThreat * 1.5))
+    return iLocalThreat + iBonus
+end
 
 -- @intent Attempts to register a map plateau/land-zone exception for oUnit when its position lacks a zone (skipping amphibious/hover units on water), searching prior team assignments, expanding 1x-3x segment boxes, and a 1x1 pathable fallback; returns true if added.
 function GetUnitPlateauAndLandZoneOverride(oUnit)
@@ -13055,7 +13726,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                 local tNearestEnemyLZTeamData = tNearestEnemyLZData[M28Map.subrefLZTeamData][iTeam]
                                 iEnemyCombatThreat = math.max(iEnemyCombatThreat, tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] + tNearestEnemyLZTeamData[M28Map.subrefTThreatEnemyCombatTotal])
                                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': iEnemyCombatThreat after update='..iEnemyCombatThreat..'; iAvailableCombatUnitThreat='..iAvailableCombatUnitThreat..'; iFirebaseThreatAdjust='..iFirebaseThreatAdjust..'; threat of tSkirmisherDFEnemies='..M28UnitInfo.GetCombatThreatRating(tSkirmisherDFEnemies, true, false)..'; Mass value of skirmisher enemies='..M28UnitInfo.GetMassCostOfUnits(tSkirmisherDFEnemies, true)) end
-                                if iEnemyCombatThreat * 1.25 >= iAvailableCombatUnitThreat and (iFirebaseThreatAdjust == 0 or iEnemyCombatThreat >= iAvailableCombatUnitThreat) and not(bConsiderAttackingACU and oNearestEnemyToFriendlyBase.UnitId and EntityCategoryContains(categories.COMMAND, oNearestEnemyToFriendlyBase.UnitId) and M28UnitInfo.GetUnitHealthPercent(oNearestEnemyToFriendlyBase) <= 0.75) then
+                                if iEnemyCombatThreat * 1.25 >= GetZoneSeamEffectiveCombatThreat(tAvailableCombatUnits, iAvailableCombatUnitThreat, iTeam) and (iFirebaseThreatAdjust == 0 or iEnemyCombatThreat >= GetZoneSeamEffectiveCombatThreat(tAvailableCombatUnits, iAvailableCombatUnitThreat, iTeam)) and not(bConsiderAttackingACU and oNearestEnemyToFriendlyBase.UnitId and EntityCategoryContains(categories.COMMAND, oNearestEnemyToFriendlyBase.UnitId) and M28UnitInfo.GetUnitHealthPercent(oNearestEnemyToFriendlyBase) <= 0.75) then
                                     bAttackWithEverything = false
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Changing flag back to false due to enemy unit in a dif zone that has a significant threat in it') end
                                 end
@@ -13063,7 +13734,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                             --Extra check - if take threat of skirmisher enemies, is it higher than our available combat threat? (but ignore if we are attacking ACU)
                             if bAttackWithEverything and not(bConsiderAttackingACU and oNearestEnemyToFriendlyBase.UnitId and EntityCategoryContains(categories.COMMAND, oNearestEnemyToFriendlyBase.UnitId) and M28UnitInfo.GetUnitHealthPercent(oNearestEnemyToFriendlyBase) <= 0.75) then
                                 local iEnemyThreatBasedOnSkirmisherEnemies = M28UnitInfo.GetCombatThreatRating(tSkirmisherDFEnemies, true, false)
-                                if iEnemyThreatBasedOnSkirmisherEnemies * 1.5 > iAvailableCombatUnitThreat then
+                                if iEnemyThreatBasedOnSkirmisherEnemies * 1.5 > GetZoneSeamEffectiveCombatThreat(tAvailableCombatUnits, iAvailableCombatUnitThreat, iTeam) then
                                     --Do a detailed check based on skirmisher enemies that are close to being in range of the closest enemy unit
                                     local iMassOfNearbySkirmisherEnemies = 0
                                     for iEnemy, oEnemy in tSkirmisherDFEnemies do
@@ -13072,7 +13743,7 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                                         end
                                     end
                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Inconsistent enemy threat values so will play it safe and not attack if mass of enemy DF units near the nearest enemy is high enough, iMassOfNearbySkirmisherEnemies='..iMassOfNearbySkirmisherEnemies..'; iAvailableCombatUnitThreat='..iAvailableCombatUnitThreat..'; iEnemyThreatBasedOnSkirmisherEnemies='..iEnemyThreatBasedOnSkirmisherEnemies) end
-                                    if iMassOfNearbySkirmisherEnemies * 1.15 >= iAvailableCombatUnitThreat then
+                                    if iMassOfNearbySkirmisherEnemies * 1.15 >= GetZoneSeamEffectiveCombatThreat(tAvailableCombatUnits, iAvailableCombatUnitThreat, iTeam) then
                                         bAttackWithEverything = false
                                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Wont attack with everything afterall') end
                                     elseif iMassOfNearbySkirmisherEnemies * 2 >= iAvailableCombatUnitThreat then
@@ -13576,12 +14247,12 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
                             if tAssaultSources[oAssaultUnit] then bSourceCommitted = true end
                         end
                     end
-                    -- Entry reserves cover approach losses; do not demand the same unused reserve mid-push.
+                    -- Entry reserves cover approach losses; do not demand excessive unused reserve.
                     -- Reassess the surviving assembled force and any new enemy pressure every cycle.
-                    local iAssaultRequiredRatio = M28UnitInfo.GetCombatThreatRating(tCommittedAssault) > (iAssaultThreat + iAssaultCover) * 0.5 and 1.1 or 1.6
+                    local iAssaultRequiredRatio = M28UnitInfo.GetCombatThreatRating(tCommittedAssault) > (iAssaultThreat + iAssaultCover) * 0.5 and 1.1 or 1.35
                     local bAssaultWaveReady = iAssaultThreat + iAssaultCover >= math.max(1, iEnemyCombatThreat + iFirebaseThreatAdjust) * iAssaultRequiredRatio
                     -- Crossing a zone boundary must not strand the front ranks of an active winning push.
-                    if bSourceCommitted and iAssaultRequiredRatio < 1.6 and bAssaultWaveReady
+                    if bSourceCommitted and iAssaultRequiredRatio < 1.35 and bAssaultWaveReady
                             and EntityCategoryContains(M28UnitInfo.refCategoryPD, oNearestEnemyToFriendlyBase.UnitId) then
                         bAttackWithEverything = true
                     end
