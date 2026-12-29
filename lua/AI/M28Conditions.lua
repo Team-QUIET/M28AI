@@ -1201,7 +1201,9 @@ end
 function GetNumberOfConstructedUnitsMeetingCategoryInZone(tLZOrWZTeamData, iCategoryWanted)
     local tUnits = tLZOrWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]
     if not(tUnits) or not(tUnits[1]) then return 0 end
-    local bCanCache = type(iCategoryWanted) == 'userdata' and type(GetGameTimeSeconds) == 'function'
+    local fnTime = rawget(_G, 'GetGameTimeSeconds')
+    local sTimeType = type(fnTime)
+    local bCanCache = type(iCategoryWanted) == 'userdata' and (sTimeType == 'function' or sTimeType == 'cfunction')
     local iNow, iLen, tCache
     if bCanCache then
         iNow = GetGameTimeSeconds()
@@ -1243,7 +1245,9 @@ function GetNumberOfUnitsMeetingCategoryUnderConstructionInLandOrWaterZone(tLZTe
     local tAlliedUnits = tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]
     if not(tAlliedUnits) or not(tAlliedUnits[1]) then return 0 end
     local iAlreadyBuilding = 0
-    local iNow = type(GetGameTimeSeconds) == 'function' and GetGameTimeSeconds() or nil
+    local fnTime = rawget(_G, 'GetGameTimeSeconds')
+    local sTimeType = type(fnTime)
+    local iNow = (sTimeType == 'function' or sTimeType == 'cfunction') and fnTime() or nil
     local iLen = table.getn(tAlliedUnits)
     if bAllConstructionNotFactory then
         local tIncomplete
@@ -2428,6 +2432,22 @@ function WantMoreFactories(iTeam, iPlateau, iLandZone, bIgnoreMainEcoConditions)
             bWantMoreFactories = true
         end
     end
+    -- QUIET late-game per-brain Land Factory cap (prevents 20+ T3 Land Factory bloat from choking core base space and economy).
+    if bWantMoreFactories and M28Utilities.bQuietModActive and not(GetWantAirInsteadOfLand())
+            and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyLandFactoryTech] or 0) >= 2 then
+        local iBrainLandFacs = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryLandFactory)
+        local iBrainGrossMassPerSec = (aiBrain[M28Economy.refiGrossMassBaseIncome] or 0) * 10
+        local iQuietLandFacCap = math.min(10, math.max(4, math.floor(iBrainGrossMassPerSec / 75)))
+        if (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] or 0) >= 0.90
+                and (M28Team.tTeamData[iTeam][M28Team.refiConstructedExperimentalCount] or 0) >= 2 then
+            iQuietLandFacCap = math.min(12, iQuietLandFacCap + 2)
+        end
+        if iBrainLandFacs >= iQuietLandFacCap then
+            bWantMoreFactories = false
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': QUIET per-brain Land Factory cap reached ('..iBrainLandFacs..'/'..iQuietLandFacCap..')') end
+        end
+    end
+
     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': End of code, bWantMoreFactories='..tostring(bWantMoreFactories)) end
 
     if M28Diagnostics.ShouldLog('Budget', tLZTeamData[M28Map.reftiClosestFriendlyM28BrainIndex], 'decision:'..iPlateau..':'..iLandZone) then
@@ -2869,6 +2889,19 @@ function DoWeWantAirFactoryInsteadOfLandFactory(iTeam, tLZData, tLZTeamData, oOp
                 and iLandFactoriesHave >= 4
                 and iTeamAirFacCount < 4 * math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or 1)
                 and (TeamIsFarBehindOnAir(iTeam) or (aiBrain.M28AirSubteam and M28Factory.IsAirSubteamUrgentlyNeedingAirAA and M28Factory.IsAirSubteamUrgentlyNeedingAirAA(iTeam, aiBrain.M28AirSubteam)))
+
+        -- Never leave a strong-eco brain at 0 Air Factories (or <2 when lacking air control), even if a teammate has air factories.
+        local iBrainAirFacCount = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory)
+        if tLZTeamData[M28Map.subrefLZbCoreBase]
+                and iBrainAirFacCount < 2
+                and iLandFactoriesHave >= 2
+                and (aiBrain[M28Economy.refiGrossMassBaseIncome] or 0) >= 10
+                and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])
+                and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.50
+                and (iBrainAirFacCount == 0 or not(TeamHasAirControl(iTeam))) then
+            if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Brain has <2 air factories ('..iBrainAirFacCount..') with strong local eco and healthy energy, building local air factory') end
+            return true
+        end
 
         --Recently failed to build anything at air fac, and either dont have low power or are on the same island as the nearest enemy base, or have dangerous enemies nearby, or are overflowing mass
         if not(bUrgentAirFactoryScale) and GetGameTimeSeconds() - (M28Team.tTeamData[iTeam][M28Team.refiTimeLastHadNothingToBuildForAirFactory] or -100) <= 10 and (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] or 0) > 0
