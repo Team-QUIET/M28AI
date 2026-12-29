@@ -2073,26 +2073,93 @@ local function RefreshAdjacentResourceIncome(oUnit)
     end)
 end
 
--- @intent Incrementally reconcile `oUnit`'s native per-tick mass and energy production delta into brain/team totals (handling destruction, ownership transfer, paused mass fabs, storage adjacency refresh, power-completion cooldowns, power reclaim, and hydro upgrade loops).
+-- @intent Recompute per-brain and team-wide `refbBuiltParagon` flags for `iTeam` from live completed Paragons (excluding `oExcludeUnit` during destruction and keeping flags false in LOUD fixed-bonus mode), and fork `M28Building.RebalanceAfterParagonDestroyed` when `oLostParagonBrain` loses its last Paragon.
+-- @verify L2
+-- @param iTeam : Int?
+-- @param oLostParagonBrain : Brain?
+-- @param oExcludeUnit : Unit?
+function SyncTeamParagonState(iTeam, oLostParagonBrain, oExcludeUnit)
+    local tTeamData = iTeam and M28Team and M28Team.tTeamData and M28Team.tTeamData[iTeam]
+    if not(tTeamData) then return false end
+    local tBrains = tTeamData[M28Team.subreftoFriendlyActiveM28Brains]
+    if M28Utilities.bLoudModActive then
+        if tBrains then
+            for _, oBrain in tBrains do
+                if oBrain then oBrain[refbBuiltParagon] = false end
+            end
+        end
+        tTeamData[M28Team.refbBuiltParagon] = false
+        return false
+    end
+    local bTeamHasParagon = false
+    if tBrains then
+        for _, oBrain in tBrains do
+            if oBrain and not(oBrain.M28IsDefeated) then
+                local iParagonCount = 0
+                if M28UnitInfo.refCategoryParagon and oBrain.GetListOfUnits then
+                    local tParagons = oBrain:GetListOfUnits(M28UnitInfo.refCategoryParagon, false, true)
+                    if tParagons then
+                        for _, oParagon in tParagons do
+                            if oParagon ~= oExcludeUnit and M28UnitInfo.IsUnitValid(oParagon) and oParagon:GetFractionComplete() == 1 then
+                                iParagonCount = iParagonCount + 1
+                            end
+                        end
+                    end
+                end
+                oBrain[refbBuiltParagon] = (iParagonCount > 0)
+                if iParagonCount > 0 then
+                    bTeamHasParagon = true
+                end
+            elseif oBrain then
+                oBrain[refbBuiltParagon] = false
+            end
+        end
+    end
+    tTeamData[M28Team.refbBuiltParagon] = bTeamHasParagon
+    if oLostParagonBrain and not(oLostParagonBrain[refbBuiltParagon]) and not(oLostParagonBrain.M28IsDefeated)
+            and M28Building and M28Building.RebalanceAfterParagonDestroyed then
+        local fnFork = rawget(_G, 'ForkThread')
+        local sForkType = type(fnFork)
+        if sForkType == 'function' or sForkType == 'cfunction' then
+            fnFork(M28Building.RebalanceAfterParagonDestroyed, oLostParagonBrain, iTeam)
+        end
+    end
+    return bTeamHasParagon
+end
+
+-- @intent Incrementally reconcile `oUnit`'s native per-tick mass and energy production delta into brain/team totals (handling destruction, ownership transfer, Paragon lifecycle sync, paused mass fabs, storage adjacency refresh, power-completion cooldowns, power reclaim, and hydro upgrade loops).
 -- @verify L2
 -- @param oUnit : Unit?
 -- @param bDestroyed : Bool?
 function UpdateGrossIncomeForUnit(oUnit, bDestroyed)
     if not(oUnit) then return end
     local tRecorded = oUnit[reftRecordedResourceIncome]
+    local bIsParagon = (M28UnitInfo.refCategoryParagon ~= nil and oUnit.UnitId ~= nil and EntityCategoryContains(M28UnitInfo.refCategoryParagon, oUnit.UnitId))
     if bDestroyed then
+        local oPrevBrain = tRecorded and tRecorded.brain
+        if not(oPrevBrain) and oUnit.GetAIBrain then oPrevBrain = oUnit:GetAIBrain() end
         RemoveRecordedResourceIncome(oUnit)
+        if bIsParagon and oPrevBrain and oPrevBrain.M28Team then
+            SyncTeamParagonState(oPrevBrain.M28Team, oPrevBrain, oUnit)
+        end
         if oUnit.M28EconomyAdjacencyPosition then RefreshAdjacentResourceIncome(oUnit) end
         return
     end
     if not(M28UnitInfo.IsUnitValid(oUnit)) or oUnit:GetFractionComplete() < 1 then return end
     if not(oUnit.EntityId) then oUnit.EntityId = oUnit:GetEntityId() end
     local aiBrain = oUnit:GetAIBrain()
+    local oPrevOwnerBrain = nil
     if tRecorded and tRecorded.brain ~= aiBrain then
+        oPrevOwnerBrain = tRecorded.brain
         RemoveRecordedResourceIncome(oUnit)
         tRecorded = nil
     end
-    if not(aiBrain.M28AI) then return end
+    if not(aiBrain.M28AI) then
+        if bIsParagon and oPrevOwnerBrain and oPrevOwnerBrain.M28Team then
+            SyncTeamParagonState(oPrevOwnerBrain.M28Team, oPrevOwnerBrain, oUnit)
+        end
+        return
+    end
     if EntityCategoryContains(M28UnitInfo.refCategoryMassStorage, oUnit.UnitId) then
         if not(oUnit.M28EconomyAdjacencyPosition) then
             oUnit.M28EconomyAdjacencyPosition = oUnit:GetPosition()
@@ -2119,6 +2186,13 @@ function UpdateGrossIncomeForUnit(oUnit, bDestroyed)
     oUnit[refoBrainRecordedForEconomy] = aiBrain
     aiBrain[reftoRecordedEconomyUnits] = aiBrain[reftoRecordedEconomyUnits] or {}
     aiBrain[reftoRecordedEconomyUnits][oUnit.EntityId] = oUnit
+
+    if bIsParagon then
+        if oPrevOwnerBrain and oPrevOwnerBrain.M28Team and oPrevOwnerBrain.M28Team ~= aiBrain.M28Team then
+            SyncTeamParagonState(oPrevOwnerBrain.M28Team, oPrevOwnerBrain, oUnit)
+        end
+        SyncTeamParagonState(aiBrain.M28Team, nil, nil)
+    end
 
     if not(tRecorded) and EntityCategoryContains(categories.STRUCTURE, oUnit.UnitId) then
         oUnit.M28EconomyAdjacencyPosition = oUnit:GetPosition()
@@ -3024,6 +3098,15 @@ function ManageMassStalls(iTeam)
                                         elseif EntityCategoryContains(M28UnitInfo.refCategoryFactory, oUnit.UnitId) and (not(oUnit:IsUnitState('Upgrading') or oUnit:IsUnitState('BeingUpgraded')) or not(oUnit.GetWorkProgress) or (oUnit:GetWorkProgress() or 0) <= 0 or (oUnit:GetWorkProgress() or 0) >= 1) then
                                             -- Do not hard-pause non-upgrading combat factories during mass stalls; GetFactoryProductionAdmission
                                             -- throttles new builds cleanly between units without freezing half-built units on pads.
+                                            bApplyActionToUnit = false
+                                        elseif EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oUnit.UnitId) and (oUnit:IsUnitState('Upgrading') or oUnit:IsUnitState('BeingUpgraded'))
+                                                and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingEnergy])
+                                                and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.50
+                                                and (((oBrain[refiOurHighestAirFactoryTech] or 0) < (M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] or 0))
+                                                    or ((M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] or 0) < (M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] or 0))
+                                                    or (oBrain.M28AirSubteam and M28Factory.IsAirSubteamUrgentlyNeedingAirAA and M28Factory.IsAirSubteamUrgentlyNeedingAirAA(iTeam, oBrain.M28AirSubteam))) then
+                                            -- Exempt upgrading Air Factories from mass-stall hard-pausing when energy is healthy
+                                            -- and our brain/team lags enemy air tech or urgently needs AirAA.
                                             bApplyActionToUnit = false
                                             --Factories, ACU and engineers - dont pause if >=85% done, or if is land factory that hasn't built many units (so e.g. if have just placed a land factory on a core expansion we dont immediately pause it)
                                         elseif oUnit.GetWorkProgress and EntityCategoryContains((_m28Cat and _m28Cat[25] or _m28InitCat and _m28InitCat()[25] or (M28UnitInfo.refCategoryEngineer + categories.COMMAND + M28UnitInfo.refCategoryFactory)), oUnit.UnitId) and ((oUnit:GetWorkProgress() or 0) >= 0.85 or ((oUnit:GetWorkProgress() or 0) >= 0.8 and oUnit.GetFocusUnit and oUnit:GetFocusUnit() and oUnit:GetFocusUnit().UnitId and EntityCategoryContains(M28UnitInfo.refCategoryExperimentalLevel, oUnit:GetFocusUnit().UnitId)) or (EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oUnit.UnitId) and (oUnit[M28Factory.refiTotalBuildCount] or 0) <= iMinBuildCountBeforePausingHQ and (not(M28Utilities.bLoudModActive or M28Utilities.bQuietModActive) or oBrain[refiOurHighestLandFactoryTech] <= M28UnitInfo.GetUnitTechLevel(oUnit)))) then

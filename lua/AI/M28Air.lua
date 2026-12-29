@@ -2107,13 +2107,19 @@ local function GetAirExperimentalEscortPoint(iAirSubteam)
     return {tPosition[1], tPosition[2], tPosition[3]}
 end
 
--- @intent Return a forward screening anchor 45u behind iTeam's active friendly land experimental or largest friendly land army on our half/contested front (modDist <= 0.60), or nil if none qualifies.
+-- @intent Return a forward screening anchor 45u behind iTeam's active friendly land experimental or largest friendly land army (modDist <= 0.60 with air control, or <= 0.42 preferring allied ground AA when contested), or nil if none qualifies.
 -- @verify L2
 -- @param iTeam : Int
 -- @param iAirSubteam : Int
-local function GetForwardArmyAirScreenPoint(iTeam, iAirSubteam)
+-- @param bHaveAirControl : Bool?
+local function GetForwardArmyAirScreenPoint(iTeam, iAirSubteam, bHaveAirControl)
     local tSubteam = M28Team and M28Team.tAirSubteamData and M28Team.tAirSubteamData[iAirSubteam]
     if not(tSubteam) or not(M28Map) or not(M28Map.tAllPlateaus) then return nil end
+    local bSafeAirControl = (bHaveAirControl ~= nil) and bHaveAirControl or (tSubteam[M28Team.refbHaveAirControl] == true)
+    local iOurAirAA = tSubteam[M28Team.subrefiOurAirAAThreat] or 0
+    local iEnemyAirAA = (M28Team.tTeamData and M28Team.tTeamData[iTeam] and M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat]) or 0
+    local bCanPushForwardScreen = (iEnemyAirAA <= 0) or (bSafeAirControl and iOurAirAA >= iEnemyAirAA * 1.05)
+    local iMaxModDist = bCanPushForwardScreen and 0.60 or 0.42
     local tRear = tSubteam[M28Team.reftAirSubRallyPoint] or tSubteam[M28Team.reftAirSubSupportPoint]
     local tAnchorPos = nil
     local iBestScore = 0
@@ -2130,8 +2136,9 @@ local function GetForwardArmyAirScreenPoint(iTeam, iAirSubteam)
                             local tPos = oExp:GetPosition()
                             local _, tLZTeam = M28Map.GetLandOrWaterZoneData(tPos, true, iTeam)
                             local iMod = (tLZTeam and tLZTeam[M28Map.refiModDistancePercent]) or 0.5
-                            if iMod <= 0.60 then
-                                local iScore = 50000 + ((tLZTeam and tLZTeam[M28Map.subrefLZTThreatAllyCombatTotal]) or 0)
+                            if iMod <= iMaxModDist then
+                                local iAABonus = (not(bCanPushForwardScreen) and tLZTeam) and ((tLZTeam[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0) * 4) or 0
+                                local iScore = 50000 + ((tLZTeam and tLZTeam[M28Map.subrefLZTThreatAllyCombatTotal]) or 0) + iAABonus
                                 local iId = oExp.EntityId or 0
                                 if iScore > iBestScore or (iScore == iBestScore and (not(iBestTieId) or iId < iBestTieId)) then
                                     iBestScore = iScore
@@ -2153,11 +2160,12 @@ local function GetForwardArmyAirScreenPoint(iTeam, iAirSubteam)
             if tZones then
                 for iLZ, tLZData in tZones do
                     local tLZTeam = tLZData and tLZData[M28Map.subrefLZTeamData] and tLZData[M28Map.subrefLZTeamData][iTeam]
-                    if tLZTeam and (tLZTeam[M28Map.refiModDistancePercent] or 1) <= 0.60 then
+                    if tLZTeam and (tLZTeam[M28Map.refiModDistancePercent] or 1) <= iMaxModDist then
                         local iAllyMobile = (tLZTeam[M28Map.subrefLZThreatAllyMobileDFTotal] or 0) + (tLZTeam[M28Map.subrefLZThreatAllyMobileIndirectTotal] or 0)
                         if iAllyMobile >= 2500 then
                             local iBonus = (tLZTeam[M28Map.subrefLZbCoreBase] and (tLZTeam[M28Map.subrefTThreatEnemyCombatTotal] or 0) >= 1500) and 20000 or 0
-                            local iScore = iAllyMobile + iBonus
+                            local iAABonus = not(bCanPushForwardScreen) and ((tLZTeam[M28Map.subrefLZOrWZThreatAllyGroundAA] or 0) * 4) or 0
+                            local iScore = iAllyMobile + iBonus + iAABonus
                             local iKey = iPlateau * 10000 + iLZ
                             if iScore > iBestScore or (iScore == iBestScore and (not(iBestTieId) or iKey < iBestTieId)) then
                                 iBestScore = iScore
@@ -6114,13 +6122,24 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
 
     local iAdjacentGroundAAMax = math.min(1000, M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] * 0.15) --Even if we want to consider attacking adjacent zones, thsi is the max groundAA to permit
 
-    --Update if we have air control and/or are far behind on air
+    --Update if we have air control and/or are far behind on air (P15-A3 0.65->0.85 ramp preserved + QUIET P7-A4 stat-threat & Penetrator/tech-lag calibration)
     local iFarBehindFactor = 0.65
     local iAirControlFactor = 1.15
-    if M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] >= 25000 then
-        local iEnemyThreatOverThreshold = M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] - 25000
+    local iEnemyAirThreat = M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] or 0
+    local iOurAirThreat = M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] or 0
+    if iEnemyAirThreat >= 25000 then
+        local iEnemyThreatOverThreshold = iEnemyAirThreat - 25000
         iFarBehindFactor = math.min(0.85, 0.65 + iEnemyThreatOverThreshold / 250000)
         iAirControlFactor = math.min(1.35, iAirControlFactor + iEnemyThreatOverThreshold / 250000)
+    elseif M28Utilities.bQuietModActive and iEnemyAirThreat >= 12000 then
+        local iEnemyThreatOverThreshold = iEnemyAirThreat - 12000
+        iFarBehindFactor = math.min(0.85, 0.65 + iEnemyThreatOverThreshold / 13000 * 0.20)
+        iAirControlFactor = math.min(1.35, iAirControlFactor + iEnemyThreatOverThreshold / 13000 * 0.20)
+    end
+    if ((M28Team.tTeamData[iTeam][M28Team.subrefiHighestEnemyAirTech] or 0) > (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyAirFactoryTech] or 0))
+            or ((M28Team.tTeamData[iTeam][M28Team.refiEnemyPenetratorT3AirThreat] or 0) >= 15000 and iOurAirThreat < math.max(3000, iEnemyAirThreat * 1.15)) then
+        iFarBehindFactor = math.min(0.95, iFarBehindFactor + 0.15)
+        iAirControlFactor = math.min(1.55, iAirControlFactor + 0.18)
     end
     if M28Team.tTeamData[iTeam][M28Team.refiAirAAKills] < M28Team.tTeamData[iTeam][M28Team.refiAirAALossesToAir] and M28Team.tTeamData[iTeam][M28Team.refiAirAALossesToAir] >= 1000 then
         local iAdjustValue = 0.1 * math.min(1.7, (M28Team.tTeamData[iTeam][M28Team.refiAirAALossesToAir] - M28Team.tTeamData[iTeam][M28Team.refiAirAAKills]) / 20000)
@@ -6146,12 +6165,8 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
     end
     M28Team.tAirSubteamData[iAirSubteam][M28Team.refiFarBehindFactor] = iFarBehindFactor
 
-    --FarBehindOnAir check: Either enemy exceeds tech-scaled threshold, OR we have a severe ratio disadvantage
-    --Lowered threshold from 200 to 100 per tech^2 to catch cases like enemy=579, our=96 at T2 (was requiring 800, now requires 400)
-    --Added ratio check: if enemy has at least 200 air threat and we have less than 20% of theirs, we're far behind
-    local iEnemyAirThreat = M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat]
-    local iOurAirThreat = M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat]
-    local iTechThreshold = 100 * M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] * M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech]
+    --FarBehindOnAir check: Either enemy exceeds tech-scaled threshold (450 at T3 ~4 ASFs under P7-A4 stat scale), OR we have a severe ratio disadvantage
+    local iTechThreshold = (M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] >= 3) and 450 or (100 * M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech] * M28Team.tTeamData[iTeam][M28Team.subrefiHighestFriendlyFactoryTech])
     local bEnemyExceedsThreshold = iEnemyAirThreat >= iTechThreshold
     local bSevereRatioDisadvantage = iEnemyAirThreat >= 200 and iOurAirThreat < iEnemyAirThreat * 0.2
     if (bEnemyExceedsThreshold or bSevereRatioDisadvantage) and iOurAirThreat < iEnemyAirThreat * iFarBehindFactor then
@@ -7532,7 +7547,7 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                                     if M28Utilities.IsTableEmpty(tEscortIdlePoint) == false then
                                         tIdleAnchorCandidate = tEscortIdlePoint
                                     elseif not(tExperimentalEscortPoint) then
-                                        tForwardScreenPoint = GetForwardArmyAirScreenPoint(iTeam, iAirSubteam)
+                                        tForwardScreenPoint = GetForwardArmyAirScreenPoint(iTeam, iAirSubteam, M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl])
                                         if M28Utilities.IsTableEmpty(tForwardScreenPoint) == false then
                                             tIdleAnchorCandidate = tForwardScreenPoint
                                         end
@@ -7590,7 +7605,9 @@ function ManageAirAAUnits(iTeam, iAirSubteam)
                                                 end
                                             else
                                                 if M28Utilities.IsTableEmpty(tMovePoint) == false then
-                                                    if tForwardScreenPoint and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tMovePoint) <= 55 then
+                                                    if tForwardScreenPoint and M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl]
+                                                            and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] or 0) >= (M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] or 0) * 1.05
+                                                            and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), tMovePoint) <= 55 then
                                                         M28Orders.IssueTrackedAggressiveMove(oUnit, tMovePoint, iIdleMoveReissueDistance, false, 'AAScreen', false)
                                                     else
                                                         M28Orders.IssueTrackedMove(oUnit, tMovePoint, iIdleMoveReissueDistance, false, 'AAIdle', false)

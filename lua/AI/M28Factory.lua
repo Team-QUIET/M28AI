@@ -11755,12 +11755,12 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Priority AirAA for experimental bomber or other exp air, our bomber threat='..iTeamBomberThreat..'; Our AirAA threat='..iTeamAirAAThreat..'; Our gunship threat='..iTeamGunshipThreat..'; Have air control='..tostring(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl])) end
                 if iTeamBomberThreat + iTeamExpBomberThreat >= math.max(10000, iTeamAirAAThreat * 1.25) or (not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl]) and iTeamGunshipThreat + iTeamBomberThreat + iTeamExpBomberThreat >= math.max(22500, math.min(40000, iTeamAirAAThreat * 1.3))) then
                     if ConsiderBuildingCategory((_m28Cat and _m28Cat[99] or _m28InitCat and _m28InitCat()[99] or (M28UnitInfo.refCategoryAirAA * categories.TECH3))) then return sBPIDToBuild end
-                elseif iTeamAirAAThreat <= 30000 and (not(bHaveClearAirControl) or iTeamAirAAThreat <= 10000) then
+                elseif iTeamAirAAThreat <= 12000 and (not(bHaveClearAirControl) or iTeamAirAAThreat <= 3500) then
                     --Are we building an ahwassa, czar or soulripper that is 25%+ constructed?
                     local tAirExpInZone = EntityCategoryFilterDown((_m28Cat and _m28Cat[127] or _m28InitCat and _m28InitCat()[127] or (M28UnitInfo.refCategoryAirToGround * categories.EXPERIMENTAL)), tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits])
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if we want to get AirAA to support under construction experimental air, Is table of ahwassa/exp air in zone empty='..tostring(M28Utilities.IsTableEmpty(tAirExpInZone))) end
                     if M28Utilities.IsTableEmpty(tAirExpInZone) == false then
-                        if iTeamAirAAThreat <= 5000 or (M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir] and iTeamAirAAThreat <= 15000) then
+                        if iTeamAirAAThreat <= 2500 or (M28Team.tAirSubteamData[iAirSubteam][M28Team.refbFarBehindOnAir] and iTeamAirAAThreat <= 7500) then
                             if ConsiderBuildingCategory((_m28Cat and _m28Cat[99] or _m28InitCat and _m28InitCat()[99] or (M28UnitInfo.refCategoryAirAA * categories.TECH3))) then return sBPIDToBuild end
                         else
                             local bPartwayDone = false
@@ -12281,7 +12281,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                 end
 
                 if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Will consider getting AirAA in proportion to gunship threat now, iAirAACountOfSearchCategory='..iAirAACountOfSearchCategory..'; Gross mass='..M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass]..';  M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat]='.. M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurT1ToT3BomberThreat]..'; (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0)='..(M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurExpBomberThreat] or 0)..'; M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat]='..M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurGunshipThreat]..'; M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat]='..M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat]..'; iAirAAWanted='..iAirAAWanted) end
-                if iAirAACountOfSearchCategory < 400 and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] < iAirAAWanted and (not (bHaveLowMass) or not (bHaveClearAirControl) or (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] < 30000 and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] < iAirAAWanted * 0.7)) then
+                if iAirAACountOfSearchCategory < 400 and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] < iAirAAWanted and (not (bHaveLowMass) or not (bHaveClearAirControl) or (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] < 12000 and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] < iAirAAWanted * 0.7)) then
                     --Cap total number of AirAA built bsaed on enemy threat
                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Getting AirAA units') end
                     if iAirAASearchCategory and ConsiderBuildingCategory(iAirAASearchCategory) then return sBPIDToBuild end
@@ -12404,7 +12404,7 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
 
                 --AirAA if we have significant sub threat and enemy has torp bombers, and we lack air control
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
-                if not (M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl]) and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] <= 10000 and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] <= 1000 or M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat] > 0) then
+                if not (M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl]) and M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] <= 4500 and (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] <= 1000 or M28Team.tTeamData[iTeam][M28Team.refiEnemyTorpBombersThreat] > 0) then
                     if iFactoryTechLevel >= 3 or not(M28Team.tAirSubteamData[iAirSubteam][M28Team.refbOnlyGetASFs]) then
                         if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering if we have significanlty more sub threat than our AirAA threat, and enemy has torp bombers, in which case will get more airaa') end
                         local tOurSubs = aiBrain:GetListOfUnits(M28UnitInfo.refCategorySubmarine, false, true)
@@ -12429,13 +12429,18 @@ function GetBlueprintToBuildForAirFactory(aiBrain, oFactory)
                     if ConsiderBuildingCategory(M28UnitInfo.refCategoryAirScout) then return sBPIDToBuild end
                 end
 
-                --T3 bomber if have high mass and are at T3 (gunships disabled per P13-A1)
+                --T3 bomber if have high mass or sustained air superiority with healthy mass (gunships disabled per P13-A1)
                 iCurrentConditionToTry = iCurrentConditionToTry + 1
-                if not (bHaveLowMass) and iFactoryTechLevel >= 3 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 5000 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.75 then
+                if not (bHaveLowMass) and iFactoryTechLevel >= 3 and ((M28Team.tTeamData[iTeam][M28Team.subrefiTeamMassStored] >= 5000 and M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] >= 0.75)
+                        or ((M28Team.tAirSubteamData[iAirSubteam][M28Team.refbHaveAirControl] or (M28Team.tAirSubteamData[iAirSubteam][M28Team.subrefiOurAirAAThreat] or 0) >= math.max(1500, (M28Team.tTeamData[iTeam][M28Team.refiEnemyAirAAThreat] or 0) * 1.15))
+                            and not(M28Team.tTeamData[iTeam][M28Team.subrefbTeamIsStallingMass])
+                            and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored] or 0) >= 0.35
+                            and (M28Team.tTeamData[iTeam][M28Team.subrefiTeamGrossMass] or 0) >= 25 * math.max(1, M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] or 1)
+                            and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryBomber) < 8)) then
                     if tLZTeamData[M28Map.subrefTbWantBP] and (iEngineersUnderConstruction < 4 or iPercentOfFactoriesBuildingEngineers < M28Team.tTeamData[iTeam][M28Team.subrefiTeamAverageMassPercentStored]) then
                         if ConsiderBuildingCategory(M28UnitInfo.refCategoryEngineer) then return sBPIDToBuild end --redundancy
                     end
-                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': High mass so want a strat bomber') end
+                    if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': High mass or air control so want a strat bomber') end
                     if ConsiderBuildingCategory(iNormalBomberCategoryToBuild) then return sBPIDToBuild end
                 end
 

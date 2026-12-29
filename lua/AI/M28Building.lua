@@ -4766,7 +4766,7 @@ function ConsiderGiftingPowerToTeammateForAdjacency(oUnit)
     end
 end
 
--- @intent One-shot post-completion Paragon team-pooling handler: gifts surplus Paragons (>=2) to a teammate; otherwise consolidates mass-consuming factories/silos/unupgraded SACUs/non-template shields/engineers onto the Paragon owner, gifts T3 mexes + adjacent mass storage + T1/T2 PGens + RAS SACUs + mass fabs + half of T3 PGens (iGiftThreshold=2, P10-A4) to a teammate, and unpauses energy-paused team units.
+-- @intent One-shot post-completion Paragon team-pooling handler: syncs `refbBuiltParagon`, gifts surplus Paragons (>=2) to a teammate; otherwise consolidates mass-consuming factories/silos/unupgraded SACUs/non-template shields/engineers onto the Paragon owner (retaining >=2 Air Factories per teammate), gifts surplus T3 mexes (retaining >=4 on Paragon owner) + adjacent mass storage + T1/T2 PGens + RAS SACUs + mass fabs + half of T3 PGens (iGiftThreshold=2, P10-A4) to a teammate, and unpauses energy-paused team units.
 -- @verify L2
 -- @param oParagon : Object
 function JustBuiltParagon(oParagon)
@@ -4780,6 +4780,9 @@ function JustBuiltParagon(oParagon)
             oParagon['M28BuiltParagon'] = true
             local aiBrain = oParagon:GetAIBrain()
             local iTeam = aiBrain.M28Team
+            if M28Economy and M28Economy.SyncTeamParagonState then
+                M28Economy.SyncTeamParagonState(iTeam, nil, nil)
+            end
             local oOtherBrain
             local bGiftedParagonToOtherBrain = false
             if M28Team.tTeamData[iTeam][M28Team.subrefiActiveM28BrainCount] > 1 then
@@ -4828,13 +4831,33 @@ function JustBuiltParagon(oParagon)
                         if not(oBrain == aiBrain) and not(oBrain.M28IsDefeated) then
                             if oBrain[M28Economy.refiGrossMassBaseIncome] <= 500 then
                                 oOtherBrain = oBrain
-                                --Gift all non-land factories (retain land so we still build some units), fatboys, nukes, SMD, aircraft carriers
+                                --Gift non-land factories (retain land + >=2 highest-tech Air Factories per teammate), fatboys, nukes, SMD, aircraft carriers
                                 local tFactoriesToGift = oBrain:GetListOfUnits((_m28Cat and _m28Cat[29] or _m28InitCat and _m28InitCat()[29] or (M28UnitInfo.refCategoryNavalFactory + M28UnitInfo.refCategoryAirFactory + M28UnitInfo.refCategoryQuantumGateway + M28UnitInfo.refCategorySML + M28UnitInfo.refCategorySMD + M28UnitInfo.refCategoryFatboy + M28UnitInfo.refCategoryCarrier + M28UnitInfo.refCategoryHive + M28UnitInfo.refCategoryRadar)), false, true)
                                 local tUnitsToGift = {}
                                 if M28Utilities.IsTableEmpty(tFactoriesToGift) == false then
+                                    local tAirFacsOwned = {}
                                     for iUnit, oUnit in tFactoriesToGift do
                                         if M28UnitInfo.IsUnitValid(oUnit) and oUnit:GetFractionComplete() == 1 then
-                                            table.insert(tUnitsToGift, oUnit)
+                                            if EntityCategoryContains(M28UnitInfo.refCategoryAirFactory, oUnit.UnitId) then
+                                                table.insert(tAirFacsOwned, oUnit)
+                                            else
+                                                table.insert(tUnitsToGift, oUnit)
+                                            end
+                                        end
+                                    end
+                                    -- Always retain at least 2 Air Factories (prioritizing highest tech / HQ) on each non-Paragon teammate.
+                                    if table.getn(tAirFacsOwned) > 2 then
+                                        table.sort(tAirFacsOwned, function(a, b)
+                                            local iTechA = M28UnitInfo.GetUnitTechLevel(a) or 0
+                                            local iTechB = M28UnitInfo.GetUnitTechLevel(b) or 0
+                                            if iTechA ~= iTechB then return iTechA > iTechB end
+                                            local bHQA = EntityCategoryContains(M28UnitInfo.refCategoryAirHQ, a.UnitId) and 1 or 0
+                                            local bHQB = EntityCategoryContains(M28UnitInfo.refCategoryAirHQ, b.UnitId) and 1 or 0
+                                            if bHQA ~= bHQB then return bHQA > bHQB end
+                                            return tostring(a.EntityId or '') < tostring(b.EntityId or '')
+                                        end)
+                                        for iAirIdx = 3, table.getn(tAirFacsOwned) do
+                                            table.insert(tUnitsToGift, tAirFacsOwned[iAirIdx])
                                         end
                                     end
                                 end
@@ -4942,21 +4965,40 @@ function JustBuiltParagon(oParagon)
                 if oFirstHumanBrain then oOtherBrain = oFirstHumanBrain else oOtherBrain = oFirstTeammateBrain end
             end
             if oOtherBrain and not(bGiftedParagonToOtherBrain) then
-                local tUnitsToGift = aiBrain:GetListOfUnits((_m28Cat and _m28Cat[31] or _m28InitCat and _m28InitCat()[31] or (M28UnitInfo.refCategoryT3Mex + M28UnitInfo.refCategoryT1Power + M28UnitInfo.refCategoryT2Power + M28UnitInfo.refCategoryRASSACU + M28UnitInfo.refCategoryMassFab)), false, true)
-                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering gifting t3 mexes an any storage by such mexes to teammates') end
-                if M28Utilities.IsTableEmpty(tUnitsToGift) then
-                    tUnitsToGift = {}
+                local tRawEcoUnits = aiBrain:GetListOfUnits((_m28Cat and _m28Cat[31] or _m28InitCat and _m28InitCat()[31] or (M28UnitInfo.refCategoryT3Mex + M28UnitInfo.refCategoryT1Power + M28UnitInfo.refCategoryT2Power + M28UnitInfo.refCategoryRASSACU + M28UnitInfo.refCategoryMassFab)), false, true)
+                local tUnitsToGift = {}
+                local tKeptT3MexSet = {}
+                local iRetainedT3Mexes = 0
+                if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Considering gifting surplus t3 mexes (retaining >=4) and adjacent storage to teammates') end
+                if M28Utilities.IsTableEmpty(tRawEcoUnits) == false then
+                    for _, oUnit in tRawEcoUnits do
+                        if M28UnitInfo.IsUnitValid(oUnit) and EntityCategoryContains(M28UnitInfo.refCategoryT3Mex, oUnit.UnitId) and iRetainedT3Mexes < 4 then
+                            iRetainedT3Mexes = iRetainedT3Mexes + 1
+                            tKeptT3MexSet[oUnit] = true
+                        else
+                            table.insert(tUnitsToGift, oUnit)
+                        end
+                    end
                 end
                 local tMassStorage = aiBrain:GetListOfUnits( M28UnitInfo.refCategoryMassStorage, false, true)
                 if M28Utilities.IsTableEmpty(tMassStorage) == false then
                     for iUnit, oUnit in tMassStorage do
-                        --Is it near T3 mex?
+                        --Is it near a gifted T3 mex?
                         local rSearchRectangle = M28Utilities.GetRectAroundLocation(oUnit:GetPosition(), 2.749)
                         local tNearbyUnits = GetUnitsInRect(rSearchRectangle) --at 1.5 end up with storage thats not adjacent being gifted in some cases but not in others; at 1 none of it gets gifted; the mass storage should be exactly 2 from the mex; however even at 2.1, 2.25 and 2.499 had cases where the mex wasnt identified so will try 2.75 since distances can vary/be snapped to the nearest 0.5 I think
                         if M28Utilities.IsTableEmpty(tNearbyUnits) == false then
                             local tNearbyT3Mex = EntityCategoryFilterDown(M28UnitInfo.refCategoryT3Mex, tNearbyUnits)
                             if M28Utilities.IsTableEmpty(tNearbyT3Mex) == false then
-                                table.insert(tUnitsToGift, oUnit)
+                                local bNearGiftedMex = false
+                                for _, oNearMex in tNearbyT3Mex do
+                                    if not(tKeptT3MexSet[oNearMex]) then
+                                        bNearGiftedMex = true
+                                        break
+                                    end
+                                end
+                                if bNearGiftedMex then
+                                    table.insert(tUnitsToGift, oUnit)
+                                end
                             end
                         end
                     end
@@ -5004,6 +5046,84 @@ function JustBuiltParagon(oParagon)
                             M28UnitInfo.PauseOrUnpauseEnergyUsage(oUnit, false, iTeam)
                         end
                     end
+                end
+            end
+        end
+    end
+end
+
+-- @intent After a brain loses its last Paragon, rebalance surplus allied T3 Mexes back to it (if <=5 T3 Mexes, up to 10 while leaving ally >=8) and transfer up to 2 completed non-HQ Air Factories to any allied M28 brain with 0 Air Factories (leaving donor >=2).
+-- @verify L2
+-- @param aiBrain : Brain
+-- @param iTeam : Int
+function RebalanceAfterParagonDestroyed(aiBrain, iTeam)
+    local fnWait = rawget(_G, 'WaitTicks')
+    local sWaitType = type(fnWait)
+    if sWaitType == 'function' or sWaitType == 'cfunction' then
+        fnWait(1)
+    end
+    if not(aiBrain) or aiBrain.M28IsDefeated or aiBrain[M28Economy.refbBuiltParagon] then return end
+    local tTeamData = iTeam and M28Team and M28Team.tTeamData and M28Team.tTeamData[iTeam]
+    local tBrains = tTeamData and tTeamData[M28Team.subreftoFriendlyActiveM28Brains]
+    if not(tBrains) then return end
+
+    -- 1. Rebalance surplus T3 Mexes back to the brain that lost its Paragon.
+    local iOwnerT3Mexes = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryT3Mex)
+    if iOwnerT3Mexes <= 5 then
+        for _, oAlly in tBrains do
+            if oAlly and oAlly ~= aiBrain and not(oAlly.M28IsDefeated) and not(oAlly[M28Economy.refbBuiltParagon]) then
+                local tAllyMexes = oAlly:GetListOfUnits(M28UnitInfo.refCategoryT3Mex, false, true)
+                local tCompletedMexes = {}
+                if tAllyMexes then
+                    for _, oMex in tAllyMexes do
+                        if M28UnitInfo.IsUnitValid(oMex) and oMex:GetFractionComplete() == 1 then
+                            table.insert(tCompletedMexes, oMex)
+                        end
+                    end
+                end
+                local iAllyCount = table.getn(tCompletedMexes)
+                if iAllyCount >= 12 and iOwnerT3Mexes < 10 then
+                    local iWant = math.min(10 - iOwnerT3Mexes, math.floor((iAllyCount - 8) * 0.5))
+                    if iWant > 0 then
+                        local tTransferMexes = {}
+                        for iIdx = 1, iWant do
+                            table.insert(tTransferMexes, tCompletedMexes[iIdx])
+                        end
+                        M28Team.TransferUnitsToPlayer(tTransferMexes, aiBrain:GetArmyIndex(), false)
+                        iOwnerT3Mexes = iOwnerT3Mexes + iWant
+                    end
+                end
+            end
+        end
+    end
+
+    -- 2. Rebalance surplus completed non-HQ Air Factories to any allied M28 brain left with 0 Air Factories.
+    local tOwnerAirFacs = aiBrain:GetListOfUnits(M28UnitInfo.refCategoryAirFactory, false, true)
+    local tDonatableAir = {}
+    local iTotalOwnerAir = 0
+    if tOwnerAirFacs then
+        for _, oFac in tOwnerAirFacs do
+            if M28UnitInfo.IsUnitValid(oFac) and oFac:GetFractionComplete() == 1 then
+                iTotalOwnerAir = iTotalOwnerAir + 1
+                if not(EntityCategoryContains(M28UnitInfo.refCategoryAirHQ, oFac.UnitId)) and not(oFac:IsUnitState('Upgrading')) then
+                    table.insert(tDonatableAir, oFac)
+                end
+            end
+        end
+    end
+    if iTotalOwnerAir >= 4 and table.getn(tDonatableAir) > 0 then
+        local iNextDonate = 1
+        for _, oAlly in tBrains do
+            if oAlly and oAlly ~= aiBrain and not(oAlly.M28IsDefeated) and oAlly:GetCurrentUnits(M28UnitInfo.refCategoryAirFactory) == 0 then
+                local iMaxCanGive = math.min(2, iTotalOwnerAir - 2, table.getn(tDonatableAir) - iNextDonate + 1)
+                if iMaxCanGive > 0 then
+                    local tGiveAir = {}
+                    for iK = 1, iMaxCanGive do
+                        table.insert(tGiveAir, tDonatableAir[iNextDonate])
+                        iNextDonate = iNextDonate + 1
+                        iTotalOwnerAir = iTotalOwnerAir - 1
+                    end
+                    M28Team.TransferUnitsToPlayer(tGiveAir, oAlly:GetArmyIndex(), false)
                 end
             end
         end
