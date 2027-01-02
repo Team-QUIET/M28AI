@@ -24734,6 +24734,28 @@ function TryRetireObsoleteLowTechEngineersForBrain(aiBrain, iTeam, iPlateauOrZer
                         if iMaxT1Kills <= 0 or iEngineersKilled >= iMaxCycleKills then break end
                     end
                 end
+                -- Late-game excess T1 cleanup (V312): when >= 12 T3+ engineers exist and >= 35 T1 engineers
+                -- are still tied up in non-critical assists (like 70-86 T1 engis in Le Jintero), retire up to 2/cycle.
+                if iMaxT1Kills > 0 and iEngineersKilled < iMaxCycleKills and iBrainT3Plus >= 12 and iBrainT1 >= 35 then
+                    local iAssistRetireBudget = math.min(2, iMaxT1Kills, iMaxCycleKills - iEngineersKilled)
+                    for _, oUnit in tT1List do
+                        if M28UnitInfo.IsUnitValid(oUnit) and oUnit:GetAIBrain() == aiBrain
+                                and not(oUnit[refbPrimaryBuilder])
+                                and (not(oUnit[M28UnitInfo.refbCampaignTriggerAdded]) or not(M28Map.bIsCampaignMap))
+                                and not(oUnit:IsUnitState('Reclaiming')) and not(oUnit:IsUnitState('Capturing'))
+                                and not(oUnit:IsUnitState('Attached')) then
+                            local oFocus = oUnit.GetFocusUnit and oUnit:GetFocusUnit()
+                            local bCriticalFocus = M28UnitInfo.IsUnitValid(oFocus) and oFocus.UnitId
+                                and EntityCategoryContains(categories.MASSEXTRACTION + categories.ENERGYPRODUCTION + categories.FACTORY + categories.EXPERIMENTAL, oFocus.UnitId)
+                            if not(bCriticalFocus) then
+                                M28Orders.IssueTrackedKillUnit(oUnit)
+                                iEngineersKilled = iEngineersKilled + 1
+                                iAssistRetireBudget = iAssistRetireBudget - 1
+                                if iAssistRetireBudget <= 0 or iEngineersKilled >= iMaxCycleKills then break end
+                            end
+                        end
+                    end
+                end
             end
         end
     end

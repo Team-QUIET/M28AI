@@ -1452,7 +1452,9 @@ function ShouldRetireFactoryAfterNoBuild(aiBrain, oFactory, tLZOrWZTeamData, iPl
             local bCoreUpgradableSupportFactory = (tLZOrWZTeamData[M28Map.subrefLZbCoreBase] or false)
                 and categories.SUPPORTFACTORY and EntityCategoryContains(categories.SUPPORTFACTORY, oFactory.UnitId)
                 and not(aiBrain[M28Overseer.refbCloseToUnitCap])
-                and (iHigherTechFactoriesInZone < 2 or (not(bOverFactoryMassBudget) and iHigherTechFactoriesInZone < 4))
+                and (iHigherTechFactoriesInZone < 2
+                    or (not(bOverFactoryMassBudget) and iHigherTechFactoriesInZone < 4)
+                    or (iFactoryTechLevel == 2 and GetGameTimeSeconds() < 1300 and iHigherTechFactoriesInZone < 3))
             if bCoreUpgradableSupportFactory then
                 sVetoReason = 'CoreSupportFactoryAwaitingUpgrade'
             elseif iHigherTechFactoriesInZone == 0 and iHigherTechFactoriesTeam < iTeamReplacementRequirement then
@@ -8450,7 +8452,9 @@ local function IsCombinedCombatBudgetAvailable(aiBrain, oFactory, sBlueprint, iM
         + categories.NAVAL * categories.MOBILE)
         - categories.ENGINEER - categories.SCOUT - categories.EXPERIMENTAL)))
     local bLand = not(bAir or EntityCategoryContains(categories.NAVAL, sBlueprint))
+    local iRawMassDrain = iMassDrain
     iMassDrain, iEnergyDrain = GetFactoryAssistedCombatDrain(oFactory, sBlueprint, iMassDrain, iEnergyDrain, oAdditionalEngineer)
+    local bCandidateUnassisted = not(oAdditionalEngineer) and iMassDrain <= iRawMassDrain + 0.0001
     local iLandMass = bLand and iMassDrain or 0
     for _, oOther in toManagedFactories or GetTeamManagedFactories(aiBrain, aiBrain.M28Team) do
         if oOther ~= oFactory and not(oOther[M28UnitInfo.refbPaused] or oOther:IsPaused()) then
@@ -8485,14 +8489,24 @@ local function IsCombinedCombatBudgetAvailable(aiBrain, oFactory, sBlueprint, iM
     -- The navy's half of a water map's shift is reserved for naval production; air and land stay below it.
     local iWaterMapShift = GetWaterMapShareShift(aiBrain)
     local bNaval = not(bLand) and not(bAir)
-    local bMassAvailable = iMassDrain + iLandHeadroom <= iGrossMass * (iCombatMassShare - (bNaval and 0 or iWaterMapShift))
+    -- Option A (V312): On mature land-map economies (>=150 m/s team and >=100 m/s/brain) with unstalled
+    -- energy, raise combined combat ceiling from 45% to 55% for T3 land combat and unassisted air combat
+    -- so multi-factory T3 land and T2/T3 air streams are not choked by 35% land headroom.
+    local iActiveBrains = math.max(1, tTeamData[M28Team.subrefiActiveM28BrainCount] or 1)
+    local iGrossMassPerBrain = iGrossMass / iActiveBrains
+    local bT3LandBlueprint = bLand and categories.TECH3 and EntityCategoryContains(categories.TECH3, sBlueprint)
+    local bMatureCombatBoost = iWaterMapShift == 0 and iGrossMass >= 15 and iGrossMassPerBrain >= 10
+        and not(tTeamData[M28Team.subrefbTeamIsStallingEnergy])
+        and (bT3LandBlueprint or (bAir and bCandidateUnassisted))
+    local iEffectiveCombatMassShare = bMatureCombatBoost and math.max(iCombatMassShare, 0.55) or iCombatMassShare
+    local bMassAvailable = iMassDrain + iLandHeadroom <= iGrossMass * (iEffectiveCombatMassShare - (bNaval and 0 or iWaterMapShift))
         and not(bLand and iWaterMapShift > 0 and iLandMass > iGrossMass * iLandMassShare * iWaterMapLandShareFactor)
     local iEffectiveEnergyShare = (bAirDefence and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.60) and math.max(iCombatEnergyShare, 0.65) or iCombatEnergyShare
     local bEnergyAvailable = iEnergyDrain <= (tTeamData[M28Team.subrefiTeamGrossEnergy] or 0) * iEffectiveEnergyShare
     return bMassAvailable and bEnergyAvailable, bMassAvailable, iLandHeadroom, bEnergyAvailable, iLandMass
 end
 
--- @intent Return (bReserved, bMassAvailable) allowing bounded continuous land combat production (including unassisted 90-240s T1 opening window up to 35% share, and post-240s 20%/35% shares) while protecting energy reserves.
+-- @intent Return (bReserved, bMassAvailable) allowing bounded continuous land combat production (including unassisted 90-240s T1 opening window up to 35% share, post-240s 20%/35% shares, and Option A V312 mature T3 48% share with per-brain fairness) while protecting energy reserves.
 -- @verify L2
 -- @param aiBrain : Object
 -- @param oFactory : Object
@@ -8503,7 +8517,9 @@ end
 local function CanReserveContinuousLandProduction(aiBrain, oFactory, sBlueprint, iMassDrain, iEnergyDrain, toManagedFactories)
     if M28Map.bIsCampaignMap or not(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand])
             or not(EntityCategoryContains(M28UnitInfo.refCategoryLandFactory, oFactory.UnitId)) then return false end
-    local bT1 = M28UnitInfo.GetBlueprintTechLevel(sBlueprint) == 1
+    local iTechLevel = M28UnitInfo.GetBlueprintTechLevel(sBlueprint)
+    local bT1 = iTechLevel == 1
+    local bT3 = iTechLevel == 3
     local iNow = GetGameTimeSeconds()
     local iWorkers = aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer)
     local bEarlyT1Window = bT1 and iNow >= 90 and iNow < 240 and iWorkers >= 4
@@ -8514,10 +8530,11 @@ local function CanReserveContinuousLandProduction(aiBrain, oFactory, sBlueprint,
             or (GetIntermediateLandUnitCategories(sBlueprint) and (not(EntityCategoryContains(categories.TECH3, sBlueprint)) or (GetIntermediateLandBuildAllowance(oFactory, sBlueprint, true, true) or 0) < 1)) then return false end
     local tTeamData = M28Team.tTeamData[aiBrain.M28Team]
     local bCombinedAvailable, bCombinedMassAvailable = IsCombinedCombatBudgetAvailable(aiBrain, oFactory, sBlueprint, iMassDrain, iEnergyDrain, nil, toManagedFactories)
-    if not(bCombinedMassAvailable) then return false end
     local iBaseMassDrain = iMassDrain
     iMassDrain, iEnergyDrain = GetFactoryAssistedCombatDrain(oFactory, sBlueprint, iMassDrain, iEnergyDrain)
-    if bEarlyT1Window and iMassDrain > iBaseMassDrain + 0.0001 then return false end
+    local bCandidateUnassisted = iMassDrain <= iBaseMassDrain + 0.0001
+    if bEarlyT1Window and not(bCandidateUnassisted) then return false end
+    local iOwnBrainMassDrain = iMassDrain
     for _, oOtherFactory in toManagedFactories or GetTeamManagedFactories(aiBrain, aiBrain.M28Team) do
         if oOtherFactory ~= oFactory and not(oOtherFactory[M28UnitInfo.refbPaused] or oOtherFactory:IsPaused()) then
             local tQueue = GetQueuedFactoryBlueprints(oOtherFactory)
@@ -8534,22 +8551,38 @@ local function CanReserveContinuousLandProduction(aiBrain, oFactory, sBlueprint,
                 iOtherEnergy = math.max(iOtherEnergy, oOtherFactory:GetConsumptionPerSecondEnergy() * 0.1)
             end
             iMassDrain, iEnergyDrain = iMassDrain + iOtherMass, iEnergyDrain + iOtherEnergy
+            if oOtherFactory.GetAIBrain and oOtherFactory:GetAIBrain() == aiBrain then
+                iOwnBrainMassDrain = iOwnBrainMassDrain + iOtherMass
+            end
         end
     end
+    local iGrossMass = tTeamData[M28Team.subrefiTeamGrossMass] or 0
+    local iActiveBrains = math.max(1, tTeamData[M28Team.subrefiActiveM28BrainCount] or 1)
+    local iGrossMassPerBrain = iGrossMass / iActiveBrains
+    local bMatureT3Eco = bT3 and iGrossMassPerBrain >= 10 and not(tTeamData[M28Team.subrefbTeamIsStallingEnergy])
+    -- Option A (V312): Mature T3 land combat scales up to 48% mass share, and on multi-brain teams
+    -- each brain gets a guaranteed fair T3 unassisted slice so one teammate cannot starve another.
+    local bPerBrainT3Fairness = bMatureT3Eco and iActiveBrains >= 2 and bCandidateUnassisted
+        and iOwnBrainMassDrain <= iGrossMassPerBrain * 0.48
+        and iMassDrain <= iGrossMass * 0.55
+    if not(bCombinedMassAvailable) and not(bPerBrainT3Fairness) then return false end
     -- Keep a bounded combat stream alongside workers and income upgrades at the unlocked tech.
     -- In the 90-240s T1 opening window allow unassisted land factories up to iLandMassShare (35%)
     -- so teammates in 3v3/4v4 can each queue opening tanks while preserving air's headroom.
-    local iShareCap = bEarlyT1Window and iLandMassShare or (bT1 and iT1LandMassShare or iLandMassShare)
-    local bMassAvailable = iMassDrain <= (tTeamData[M28Team.subrefiTeamGrossMass] or 0) * iShareCap
-    local iMinEnergyRatio = bEarlyT1Window and 0.20 or 0.5
+    local iShareCap = bEarlyT1Window and iLandMassShare or (bT1 and iT1LandMassShare or (bMatureT3Eco and 0.48 or iLandMassShare))
+    local bMassAvailable = iMassDrain <= iGrossMass * iShareCap or bPerBrainT3Fairness
+    local bT3EnergyHealthy = bMatureT3Eco and (tTeamData[M28Team.subrefiTeamNetEnergy] or 0) >= 0
+    local iMinEnergyRatio = bEarlyT1Window and 0.20 or (bT3EnergyHealthy and 0.35 or 0.5)
+    local iMaxEnergyShare = bT1 and 0.3 or (bMatureT3Eco and 0.48 or 0.4)
+    local bEffectiveCombined = bCombinedAvailable or (bPerBrainT3Fairness and iEnergyDrain <= (tTeamData[M28Team.subrefiTeamGrossEnergy] or 0) * iCombatEnergyShare)
     -- Expose funded mass demand even when power prevents starting the queue.
-    return bMassAvailable and bCombinedAvailable
+    return bMassAvailable and bEffectiveCombined
         and not(bEarlyT1Window and (tTeamData[M28Team.subrefbTeamIsStallingEnergy] or tTeamData[M28Team.subrefbTeamIsStallingMass]))
         and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= iMinEnergyRatio
-        and iEnergyDrain <= (tTeamData[M28Team.subrefiTeamGrossEnergy] or 0) * (bT1 and 0.3 or 0.4), bMassAvailable
+        and iEnergyDrain <= (tTeamData[M28Team.subrefiTeamGrossEnergy] or 0) * iMaxEnergyShare, bMassAvailable
 end
 
--- @intent Return true to reserve mass (<=20% gross mass, >=35% stored energy) for one T3 land factory's first 3 T3 combat units once >=1 T3 engineer exists and no other factory queues T3 combat.
+-- @intent Return true to reserve mass (<=20% gross mass, >=35% stored energy) for one T3 land factory per brain's first 3 T3 combat units once >=1 T3 engineer exists and no other factory on the same brain queues T3 combat.
 -- @verify L2
 -- @param aiBrain : Object
 -- @param oFactory : Object
@@ -8569,9 +8602,11 @@ local function CanReserveInitialT3CombatProduction(aiBrain, oFactory, sBlueprint
     iMassDrain, iEnergyDrain = GetFactoryAssistedCombatDrain(oFactory, sBlueprint, iMassDrain, iEnergyDrain)
     if iMassDrain > (tTeamData[M28Team.subrefiTeamGrossMass] or 0) * 0.2
             or (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) < 0.35 then return false end
-    -- One initial T3 combat queue may share mass with construction; energy admission still applies.
+    -- One initial T3 combat queue per brain may share mass with construction; energy admission still applies.
     for _, oOtherFactory in toManagedFactories or GetTeamManagedFactories(aiBrain, aiBrain.M28Team) do
-        if oOtherFactory ~= oFactory and GetFactoryIssuedQueueCountByCategory(oOtherFactory, iCombatCategory) > 0 then return false end
+        if oOtherFactory ~= oFactory
+                and (not(oOtherFactory.GetAIBrain) or oOtherFactory:GetAIBrain() == aiBrain)
+                and GetFactoryIssuedQueueCountByCategory(oOtherFactory, iCombatCategory) > 0 then return false end
     end
     return true
 end
@@ -8837,6 +8872,10 @@ GetFactoryProductionAdmission = function(aiBrain, oFactory, sBlueprint, oAdditio
     end
     -- Only evaluate unassisted continuous-land fallback when projected mass shortfall would reject
     -- the build, avoiding a redundant full-team factory scan on every affordable land order.
+    local bFundedT3Mature = categories.TECH3 and EntityCategoryContains(categories.TECH3, sBlueprint)
+        and iGrossMassPerBrain >= 10 and (tTeamData[M28Team.subrefiTeamNetEnergy] or 0) >= 0
+    local iFundedMinEnergyRatio = bFundedT3Mature and 0.35 or 0.45
+    local iFundedLandShare = bFundedT3Mature and 0.48 or iLandMassShare
     if not(bMassAllowed) and not(bContinuousAirReserve) and not(bEngineerReserve)
             and not(bInitialT3CombatReserve) and not(bContinuousLandReserve) and not(bSharedCombat)
             and not(oAdditionalEngineer) and tDetails.iCandidateMassDrain <= iCandidateMassDrain + 0.0001
@@ -8847,10 +8886,10 @@ GetFactoryProductionAdmission = function(aiBrain, oFactory, sBlueprint, oAdditio
             and (not(GetIntermediateLandUnitCategories) or not(GetIntermediateLandUnitCategories(sBlueprint))
                 or (EntityCategoryContains(categories.TECH3, sBlueprint) and (GetIntermediateLandBuildAllowance(oFactory, sBlueprint, true, true) or 0) >= 1))
             and GetGameTimeSeconds() >= 240 and aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryEngineer) >= 8
-            and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= 0.45
+            and (tTeamData[M28Team.subrefiTeamAverageEnergyPercentStored] or 0) >= iFundedMinEnergyRatio
             and type(IsCombinedCombatBudgetAvailable) == 'function' then
         local bLandCombined, _, _, _, iLandMass = IsCombinedCombatBudgetAvailable(aiBrain, oFactory, sBlueprint, iCandidateMassDrain, iCandidateEnergyDrain, nil, toManagedFactories)
-        bContinuousLandFunded = bLandCombined and (iLandMass or 0) <= (tTeamData[M28Team.subrefiTeamGrossMass] or 0) * iLandMassShare
+        bContinuousLandFunded = bLandCombined and (iLandMass or 0) <= (tTeamData[M28Team.subrefiTeamGrossMass] or 0) * iFundedLandShare
     end
     if not(bMassAllowed) and not(bContinuousAirReserve or bUrgentAssistedAirReserve or bContinuousLandFunded or bEngineerReserve or bInitialT3CombatReserve or bContinuousLandReserve) then
         return FinishAdmission(false, 'ProjectedMassShortfall')
@@ -8974,8 +9013,32 @@ GetEconomyAdmittedFactoryProductionBlueprint = function(aiBrain, oFactory, sBlue
             - M28UnitInfo.refCategoryLightAttackBot - M28UnitInfo.refCategoryProtectorBot
             - categories.ENGINEER - categories.COMMAND))
         local iTech = GetLandProductionTech(oFactory)
+        local bMatureT3Heavy = iTech == 3 and type(GetT3LandHeavyShare) == 'function' and GetT3LandHeavyShare(aiBrain) == 1
+        if bMatureT3Heavy and M28UnitInfo.refCategoryT35Units then
+            -- Mature T3 cannot fall back to obsolete light T3 (MatureHeavyT3Replacement); try cheaper eligible heavy T3 units first.
+            local iHeavyCat = GetOrdinaryT3LandCategory() * M28UnitInfo.refCategoryT35Units
+            local tBlacklist = M28Team.tLandSubteamData and aiBrain.M28LandSubteam
+                and M28Team.tLandSubteamData[aiBrain.M28LandSubteam]
+                and M28Team.tLandSubteamData[aiBrain.M28LandSubteam][M28Team.subrefBlueprintBlacklist] or {}
+            local tHeavyCandidates = {}
+            for _, sCand in EntityCategoryGetUnitList(iHeavyCat) do
+                local tBP = __blueprints[sCand]
+                if sCand ~= sBlueprint and tBP and tBP.Economy
+                        and (not(aiBrain[reftBlueprintPriorityOverride]) or (aiBrain[reftBlueprintPriorityOverride][sCand] or 0) >= 0)
+                        and not(tBlacklist[sCand])
+                        and oFactory:CanBuild(sCand)
+                        and not(M28UnitInfo.IsUnitRestricted(sCand, aiBrain:GetArmyIndex())) then
+                    table.insert(tHeavyCandidates, { bp = sCand, mass = tBP.Economy.BuildCostMass or 0 })
+                end
+            end
+            table.sort(tHeavyCandidates, function(a, b) return a.mass < b.mass or (a.mass == b.mass and a.bp < b.bp) end)
+            for _, tCand in tHeavyCandidates do
+                local bHeavyAllowed, sHeavyReason = GetFactoryProductionAdmission(aiBrain, oFactory, tCand.bp)
+                if bHeavyAllowed then return tCand.bp, 'MatureHeavyT3Alternative-'..sHeavyReason end
+            end
+        end
         local sFallback
-        if iTech >= 1 then
+        if iTech >= 1 and not(bMatureT3Heavy) then
             -- Use normal priorities, not the cheapest unit: the cheapest can be a weak specialist (e.g. the 5 DPS Caiman over the Striker).
             sFallback = GetBlueprintThatCanBuildOfCategory(aiBrain, iRegularCategory * M28UnitInfo.ConvertTechLevelToCategory(iTech), oFactory, nil, nil, nil, nil, false)
         end
@@ -8996,8 +9059,11 @@ GetEconomyAdmittedFactoryProductionBlueprint = function(aiBrain, oFactory, sBlue
                 local sEngFallback = GetBlueprintThatCanBuildOfCategory(aiBrain, M28UnitInfo.refCategoryEngineer * M28UnitInfo.ConvertTechLevelToCategory(iFacTech), oFactory, nil, nil, nil, nil, false)
                 if sEngFallback then
                     local bEngAllowed, sEngReason = GetFactoryProductionAdmission(aiBrain, oFactory, sEngFallback)
-                    local bAllowNonRecoveryEngFallback = (iFacTech == 1 and not(ShouldPrioritizeOpeningLandCombat(aiBrain)))
-                        or (iFacTech > 1 and not(oFactory[refsLastBlueprintBuilt] and EntityCategoryContains(M28UnitInfo.refCategoryEngineer, oFactory[refsLastBlueprintBuilt])))
+                    local bT3EngAlreadyStocked = iFacTech >= 3 and iCurrentTechEngineers >= 4
+                        and sEngReason ~= 'EngineerRecovery' and sEngReason ~= 'EngineerLocalRecovery'
+                    local bAllowNonRecoveryEngFallback = not(bT3EngAlreadyStocked)
+                        and ((iFacTech == 1 and not(ShouldPrioritizeOpeningLandCombat(aiBrain)))
+                            or (iFacTech > 1 and not(oFactory[refsLastBlueprintBuilt] and EntityCategoryContains(M28UnitInfo.refCategoryEngineer, oFactory[refsLastBlueprintBuilt]))))
                     if bEngAllowed and (sEngReason == 'EngineerRecovery' or bAllowNonRecoveryEngFallback) then
                         return sEngFallback, 'AdmittedEngineerFallback-'..sEngReason
                     end
@@ -9683,6 +9749,28 @@ local function GetFactoryQueuePreemptingMAABlueprint(aiBrain, oFactory)
     return sBlueprintToBuild, tMAAQueueState, iFirstMAAQueuedIndex
 end
 
+-- @intent Return true iff oFactory is actively building a non-upgrade, permitted unit at >= 20% work progress so upgrade preemption finishes the unit instead of scrapping invested mass/build time.
+-- @verify L2
+-- @param oFactory : Object?
+local function ShouldPreserveInProgressFactoryUnit(oFactory)
+    if not(M28UnitInfo.IsUnitValid(oFactory)) or not(IsFactoryActivelyBuilding(oFactory)) then
+        return false
+    end
+    local iWorkProgress = oFactory.GetWorkProgress and (oFactory:GetWorkProgress() or 0) or 0
+    if iWorkProgress < 0.20 then
+        return false
+    end
+    local oFocus = oFactory.GetFocusUnit and oFactory:GetFocusUnit()
+    if M28UnitInfo.IsUnitValid(oFocus) and oFocus.UnitId then
+        if string.lower(oFocus.UnitId) == 'xrl0302'
+                or (M28UnitInfo.refCategoryGunship and EntityCategoryContains(M28UnitInfo.refCategoryGunship, oFocus.UnitId))
+                or (M28UnitInfo.refCategoryFactory and EntityCategoryContains(M28UnitInfo.refCategoryFactory, oFocus.UnitId)) then
+            return false
+        end
+    end
+    return true
+end
+
 -- @intent Invalidate oFactory's build plan and issue IssueTrackedClearCommands if the factory has live build orders or is actively building.
 -- @verify L2
 -- @param oFactory : Object?
@@ -9723,7 +9811,7 @@ local function ClearCompletedObsoleteLandQueue(oFactory, sBlueprint)
     return true
 end
 
--- @intent If oFactory has active build orders, record the admitted upgrade as pending and clear queued unit production (returning true); otherwise clear plans and return false so the upgrade can start immediately.
+-- @intent If oFactory has active build orders, record the admitted upgrade as pending and either preserve a >=20% in-progress unit (trimming speculative queue entries) or clear queued production (returning true); otherwise clear plans and return false so the upgrade can start immediately.
 -- @verify L2
 -- @param oFactory : Object
 -- @param sUpgradeBlueprint : String
@@ -9738,7 +9826,11 @@ function DeferAdmittedFactoryUpgrade(oFactory, sUpgradeBlueprint, sReasonRef)
     end
 
     RecordPendingFactoryUpgrade(oFactory, sUpgradeBlueprint)
-    ClearFactoryProductionQueue(oFactory)
+    if ShouldPreserveInProgressFactoryUnit(oFactory) then
+        TrimFactoryBuildPlanToIssuedOrders(oFactory)
+    else
+        ClearFactoryProductionQueue(oFactory)
+    end
 
     local sFunctionRef = 'DeferAdmittedFactoryUpgrade'
     local bDebugMessages, tDebugContext = M28Profiler.GetDebugControl(M28Profiler.refDebugChannelFactory, sFunctionRef)
@@ -9818,7 +9910,11 @@ local function TryStartPendingFactoryUpgrade(aiBrain, oFactory, sFunctionRef, bD
     end
 
     if (GetFactoryActualBuildOrderCount(oFactory) or 0) > 0 or IsFactoryActivelyBuilding(oFactory) then
-        ClearFactoryProductionQueue(oFactory)
+        if ShouldPreserveInProgressFactoryUnit(oFactory) then
+            TrimFactoryBuildPlanToIssuedOrders(oFactory)
+        else
+            ClearFactoryProductionQueue(oFactory)
+        end
         if bDebugMessages == true then
             M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Pending factory upgrade is suppressing normal production while existing work clears. Factory='..oFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFactory)..'; UpgradeBlueprint='..sPendingUpgradeBlueprint..'; ActualBuildOrders='..(GetFactoryActualBuildOrderCount(oFactory) or 0)..'; WorkProgress='..(oFactory:GetWorkProgress() or 0)..'; State='..M28UnitInfo.GetUnitState(oFactory)..'; Time='..GetGameTimeSeconds())
         end
@@ -10077,7 +10173,11 @@ function TryManageActiveFactoryBuildQueue(aiBrain, oFactory)
     local sPendingUpgradeBlueprint = GetPendingFactoryUpgradeBlueprint(oFactory)
     if sPendingUpgradeBlueprint then
         if iBuildOrders > 0 then
-            ClearFactoryProductionQueue(oFactory)
+            if ShouldPreserveInProgressFactoryUnit(oFactory) then
+                TrimFactoryBuildPlanToIssuedOrders(oFactory)
+            else
+                ClearFactoryProductionQueue(oFactory)
+            end
         end
         if bDebugMessages == true then
             M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Pending factory upgrade owns this factory queue. Factory='..oFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFactory)..'; UpgradeBlueprint='..sPendingUpgradeBlueprint..'; ActualBuildOrders='..(GetFactoryActualBuildOrderCount(oFactory) or 0)..'; FactoryActivelyBuilding='..tostring(bFactoryActivelyBuilding)..'; WorkProgress='..(oFactory:GetWorkProgress() or 0)..'; State='..M28UnitInfo.GetUnitState(oFactory)..'; Time='..GetGameTimeSeconds())
@@ -10129,6 +10229,10 @@ function TryManageActiveFactoryBuildQueue(aiBrain, oFactory)
         if SetPendingFactoryUpgrade(aiBrain, oFactory, sUpgradeBlueprint, 'FactoryQueuePreempt') then
             if bDebugMessages == true then
                 M28Profiler.DebugLog(tDebugContext, 'M28FactoryQueueUpgradePreempt: Factory='..oFactory.UnitId..M28UnitInfo.GetUnitLifetimeCount(oFactory)..'; UpgradeBlueprint='..sUpgradeBlueprint..'; ActualBuildOrders='..(GetFactoryActualBuildOrderCount(oFactory) or 0)..'; PlanLength='..table.getn(tBuildPlan or {})..'; IssuedCount='..(oFactory[refiFactoryBuildPlanIssuedCount] or 0)..'; WorkProgress='..(oFactory:GetWorkProgress() or 0)..'; State='..M28UnitInfo.GetUnitState(oFactory)..'; Time='..GetGameTimeSeconds())
+            end
+            if ShouldPreserveInProgressFactoryUnit(oFactory) then
+                TrimFactoryBuildPlanToIssuedOrders(oFactory)
+                return true
             end
             ClearFactoryProductionQueue(oFactory)
             return false

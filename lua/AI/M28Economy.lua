@@ -3195,6 +3195,11 @@ function ManageMassStalls(iTeam)
                                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Wont apply action to unit as it is PD/Arti/Experimental') end
                                                                     bApplyActionToUnit = false
                                                                     if oUnit[M28UnitInfo.refbPaused] then M28UnitInfo.PauseOrUnpauseMassUsage(oUnit, false, iTeam, iCategoryCount) end
+                                                                elseif oFocusUnit:GetFractionComplete() >= 0.5 and oFocusUnit:GetFractionComplete() < 1
+                                                                        and EntityCategoryContains((M28UnitInfo.refCategoryFactory + categories.MASSEXTRACTION) * categories.TECH3, oFocusUnit.UnitId) then
+                                                                    -- Preserve nearly-completed T3 HQ/factory and T3 Mex assists during temporary mass stalls.
+                                                                    bApplyActionToUnit = false
+                                                                    if oUnit[M28UnitInfo.refbPaused] then M28UnitInfo.PauseOrUnpauseMassUsage(oUnit, false, iTeam, iCategoryCount) end
                                                                 elseif iActionRef == M28Engineer.refActionBuildLandFactory and EntityCategoryContains((_m28Cat and _m28Cat[27] or _m28InitCat and _m28InitCat()[27] or (M28UnitInfo.refCategoryLandFactory - categories.TECH3)), oFocusUnit.UnitId) and oBrain[refiGrossMassBaseIncome] >= 1.4 then
                                                                     local tEngiZone, tEngiTeamData = M28Map.GetLandOrWaterZoneData(oUnit:GetPosition(), true, iTeam)
                                                                     if bDebugMessages == true then M28Profiler.DebugLog(tDebugContext, sFunctionRef..': Are building al and fac, wont pause if not in core zone, tEngiTeamData[M28Map.subrefLZbCoreBase]='..tostring(tEngiTeamData[M28Map.subrefLZbCoreBase] or false)) end
@@ -3225,7 +3230,11 @@ function ManageMassStalls(iTeam)
                                                             bApplyActionToUnit = false
                                                             M28Team.TransferUnitsToPlayer({ oUnit }, oBrainWithParagon:GetArmyIndex(), false)
                                                         end
-                                                        if bApplyActionToUnit and bConsiderReclaimingEngineer and not(oUnit[M28Engineer.refbPrimaryBuilder]) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), M28Map.PlayerStartPoints[oBrain:GetArmyIndex()]) <= 90 then
+                                                        local oReclaimFocus = oUnit.GetFocusUnit and oUnit:GetFocusUnit()
+                                                        local bProtectHighTechUpgradeAssist = M28UnitInfo.IsUnitValid(oReclaimFocus)
+                                                            and oReclaimFocus:GetFractionComplete() >= 0.25 and oReclaimFocus:GetFractionComplete() < 1
+                                                            and EntityCategoryContains((M28UnitInfo.refCategoryFactory + categories.MASSEXTRACTION) * (categories.TECH2 + categories.TECH3), oReclaimFocus.UnitId)
+                                                        if bApplyActionToUnit and bConsiderReclaimingEngineer and not(bProtectHighTechUpgradeAssist) and not(oUnit[M28Engineer.refbPrimaryBuilder]) and M28Utilities.GetDistanceBetweenPositions(oUnit:GetPosition(), M28Map.PlayerStartPoints[oBrain:GetArmyIndex()]) <= 90 then
                                                             --Is there reclaim near the engineer? If so redirect to reclaim; only Ctrl-K at extreme excess (>= 40/brain, P4-A3), otherwise leave bApplyActionToUnit = true so it pauses cleanly.
                                                             local oBP = oUnit:GetBlueprint()
                                                             if oBP.Economy.BuildCostMass < 500 and oBP.Economy.MaxBuildDistance then --redundancy so we dont ctrl-K SACUs or a unit with no build radius
